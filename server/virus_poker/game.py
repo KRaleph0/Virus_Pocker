@@ -53,7 +53,6 @@ class Player:
     id: int
     hand: list[Card] = field(default_factory=list)
     quarantine: list[Card] = field(default_factory=list)
-    hidden: set[int] = field(default_factory=set)  # 루트킷으로 숨긴 격리소 카드 id
     exploit: ExploitCard | None = None
     firewall_until: int | None = None  # 이 턴 번호까지 방화벽 유지
     quarantine_count: int = 0          # 드로우 주기 계산용 누적 격리 횟수
@@ -219,11 +218,7 @@ class Game:
                 {
                     "id": p.id,
                     "hand_count": len(p.hand),
-                    "quarantine": [
-                        {"hidden": True} if c.id in p.hidden and p.id != pid
-                        else {**card_json(c), "hidden": c.id in p.hidden}
-                        for c in p.quarantine
-                    ],
+                    "quarantine": [card_json(c) for c in p.quarantine],
                     "has_exploit": p.exploit is not None,
                     "firewall": p.firewall_until is not None,
                 }
@@ -287,7 +282,7 @@ class Game:
         p = self.players[pid]
         p.quarantine.append(card)
         self._emit("CARD_QUARANTINED", player=pid, card=card_json(card))
-        counts = Counter(c.virus for c in p.quarantine)  # 숨긴 카드 포함
+        counts = Counter(c.virus for c in p.quarantine)
         if max(counts.values()) >= self.rules.same_virus_limit:
             self._lose(pid, "SAME_VIRUS")
             return
@@ -354,20 +349,8 @@ class Game:
 
             def apply():
                 me.quarantine.remove(card)
-                me.hidden.discard(card.id)
                 self._emit("HOTFIX_MOVED", sender=me.id, receiver=target, card=card_json(card))
                 self._quarantine(target, card, then=self._back_to_play)
-            return apply
-
-        if kind is Exploit.ROOTKIT:
-            card = self._find(me.quarantine, card_id)
-            if card.id in me.hidden:
-                raise IllegalAction("이미 숨긴 카드입니다")
-
-            def apply():
-                me.hidden.add(card.id)
-                self._emit("ROOTKIT_HIDDEN", player=me.id)
-                self._emit("ROOTKIT_HIDDEN_CARD", to={me.id}, card=card_json(card))
             return apply
 
         if kind is Exploit.SYSTEM_RESTORE:
@@ -377,14 +360,9 @@ class Game:
 
             def apply():
                 card = self.rng.choice(me.quarantine)
-                was_hidden = card.id in me.hidden
                 me.quarantine.remove(card)
-                me.hidden.discard(card.id)
                 me.hand.append(card)
-                self._emit("SYSTEM_RESTORED", player=me.id,
-                           card=None if was_hidden else card_json(card))
-                if was_hidden:
-                    self._emit("SYSTEM_RESTORED_CARD", to={me.id}, card=card_json(card))
+                self._emit("SYSTEM_RESTORED", player=me.id, card=card_json(card))
             return apply
 
         if kind is Exploit.P2P_SHARE:
