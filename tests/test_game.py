@@ -238,19 +238,6 @@ class ExploitTest(unittest.TestCase):
         g.use_exploit(0, target=1, card_id=g.players[0].quarantine[0].id)
         self.assertEqual((g.loser, g.loss_reason), (1, "SAME_VIRUS"))
 
-    def test_rootkit_hides_from_others_but_counts_for_loss(self):
-        g = make(hands=[[V.CIH] * 2, [V.CIH] * 2, [V.MEMZ]], exploits=True, active=1)
-        g.players[0].quarantine = cards(V.CIH, V.CIH, V.CIH)
-        hidden = g.players[0].quarantine[0]
-        g.active = 0
-        give_exploit(g, 0, Exploit.ROOTKIT)
-        g.use_exploit(0, card_id=hidden.id)
-        self.assertEqual(g.view(1)["players"][0]["quarantine"][0], {"hidden": True})
-        self.assertEqual(g.view(0)["players"][0]["quarantine"][0]["virus"], "CIH")
-        g.play(0, g.players[0].hand[0].id, 1, V.MEMZ)
-        g.declare(1, says_true=False)  # 거짓말 적발 → 0이 4번째 CIH를 먹음
-        self.assertEqual((g.loser, g.loss_reason), (0, "SAME_VIRUS"))
-
     def test_system_restore_returns_card_to_hand(self):
         g = make(hands=[[V.CIH] * 2, [V.MEMZ], [V.MEMZ]], exploits=True)
         q = cards(V.WANNACRY)[0]

@@ -37,7 +37,6 @@ class Exploit(Enum):
     FORCE_QUIT = "FORCE_QUIT"          # 강제종료
     CAPTCHA = "CAPTCHA"                # 캡차
     HOTFIX = "HOTFIX"                  # 핫픽스
-    ROOTKIT = "ROOTKIT"                # 루트킷
     SYSTEM_RESTORE = "SYSTEM_RESTORE"  # 시스템복원
     P2P_SHARE = "P2P_SHARE"            # P2P공유
     FIREWALL = "FIREWALL"              # 방화벽업그레이드
