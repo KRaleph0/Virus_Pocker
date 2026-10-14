@@ -2,8 +2,8 @@ import random
 import unittest
 
 from virus_poker import bot
-from virus_poker.lobby import (AUTO_PLAY_DELAY_S, BOT_DELAY_S, CODE_ALPHABET, CODE_LENGTH, ROOM_GRACE_S, Lobby,
-                               RoomState, _actor)
+from virus_poker.lobby import (AUTO_PLAY_DELAY_S, BOT_DELAY_S, CODE_ALPHABET, CODE_LENGTH, ROOM_GRACE_S,
+                               TURN_TIMEOUT_S, Lobby, RoomState, _actor)
 
 
 class FakeClock:
@@ -321,6 +321,62 @@ class GameFlowTest(LobbyTestBase):
         self.assertIn("연결", self.error(self.lobby.handle(a, {"type": "start_game"}), a))
         out = self.advance(ROOM_GRACE_S)
         self.assertEqual([m["id"] for m in last(out, a, "room")["members"]], [a, b])
+
+    def events(self, out, sid, kind):
+        return [m["data"] for m in msgs(out, sid, "game_event") if m["kind"] == kind]
+
+    def test_game_state_carries_turn_timer(self):
+        code, (a, b), out = self.start(2)
+        room = self.lobby.rooms[code]
+        seat = _actor(room.game)
+        self.assertEqual(last(out, a, "game_state")["timer"],
+                         {"seat": seat, "seconds_left": TURN_TIMEOUT_S, "seconds_total": TURN_TIMEOUT_S,
+                          "reason": "TIMEOUT"})
+        out = self.lobby.disconnect(room.seats[seat])
+        other = a if room.seats[seat] == b else b
+        timer = last(out, other, "game_state")["timer"]
+        self.assertEqual((timer["reason"], timer["seconds_left"]), ("DISCONNECTED", AUTO_PLAY_DELAY_S))
+
+    def test_idle_player_gets_one_forced_ai_move_after_timeout(self):
+        code, (a, b), _ = self.start(2)
+        room = self.lobby.rooms[code]
+        idle_seat = _actor(room.game)
+        self.assertEqual(self.advance(TURN_TIMEOUT_S - 1), [])
+        out = self.advance(1)
+        for sid in (a, b):  # 모두에게 알림 + 실제 행동
+            self.assertEqual(self.events(out, sid, "AUTO_PLAYED"), [{"player": idle_seat, "reason": "TIMEOUT"}])
+            self.assertTrue(self.events(out, sid, "CARD_GIVEN"))
+        # 대신 둔 건 1번뿐 — 다음 차례(받은 사람)의 시간은 새로 센다
+        self.assertEqual(self.advance(TURN_TIMEOUT_S - 1), [])
+        self.assertTrue(self.events(self.advance(1), a, "AUTO_PLAYED"))
+
+    def test_acting_resets_turn_timer(self):
+        code, (a, b), _ = self.start(2)
+        room = self.lobby.rooms[code]
+        self.advance(TURN_TIMEOUT_S - 10)
+        seat = _actor(room.game)
+        self.lobby.handle(room.seats[seat], bot.decide(room.game.view(seat), random.Random(0)))
+        self.assertEqual(self.advance(TURN_TIMEOUT_S - 1), [])
+
+    def test_disconnected_auto_play_is_announced(self):
+        code, (a, b), _ = self.start(2)
+        room = self.lobby.rooms[code]
+        seat = _actor(room.game)
+        gone = room.seats[seat]
+        stay = a if gone == b else b
+        self.lobby.disconnect(gone)
+        out = self.advance(AUTO_PLAY_DELAY_S)
+        self.assertEqual(self.events(out, stay, "AUTO_PLAYED"), [{"player": seat, "reason": "DISCONNECTED"}])
+
+    def test_left_seat_ai_moves_without_announcement(self):
+        code, (a, b), _ = self.start(2)
+        room = self.lobby.rooms[code]
+        leaver = room.seats[_actor(room.game)]
+        stay = a if leaver == b else b
+        self.lobby.handle(leaver, {"type": "leave_room"})
+        out = self.advance(BOT_DELAY_S)
+        self.assertEqual(self.events(out, stay, "AUTO_PLAYED"), [])
+        self.assertTrue(self.events(out, stay, "CARD_GIVEN"))
 
     def test_all_humans_leave_closes_room(self):
         code, (a, b), _ = self.start(2)

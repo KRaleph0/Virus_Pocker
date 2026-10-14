@@ -1,4 +1,4 @@
-# 바이러스 포커 — 통신 프로토콜 (v0.2)
+# 바이러스 포커 — 통신 프로토콜 (v0.3)
 
 클라이언트(Android)와 서버(FastAPI)가 주고받는 메시지 명세. **서버 권위형**: 클라이언트는 행동 의도만 보내고, 서버가 검증·판정한 뒤 결과를 보낸다.
 
@@ -89,7 +89,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 {
   "type": "game_state",
   "seats": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "bot": false}, ...],
-  "view": { ... }
+  "view": { ... },
+  "timer": {"seat": 1, "seconds_left": 120, "seconds_total": 120, "reason": "TIMEOUT"}
 }
 ```
 `seats[i]`가 게임 안의 플레이어 `i`. 좌석 표시는 세 가지:
@@ -99,6 +100,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `true` | `false` | 사람이 직접 조작 | 평소대로 |
 | `false` | `false` | 연결 끊김 — 차례가 오면 잠시 뒤 AI가 대신 둠, 돌아오면 다시 직접 조작 | "연결 끊김" |
 | `false` | `true` | 방을 나감 — 판 끝까지 AI | "AI" |
+
+`timer`: 지금 행동할 좌석(`seat`)과, 그 좌석이 움직이지 않으면 AI가 대신 두기까지 남은 시간. 행동할 사람이 없으면(게임 종료) `null`. 클라이언트가 `seconds_left`부터 직접 카운트다운한다. `reason`은 대신 두게 될 사유: `TIMEOUT`(접속 중, 120초) / `DISCONNECTED`(끊김, 8초) / `LEFT`(나간 자리, 1.5초).
 
 `view`는 서버 `Game.view(i)` 그대로:
 
@@ -135,6 +138,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 | 상황 | 서버 동작 | 돌아오지 않으면 |
 |---|---|---|
 | 로비·대기실에서 끊김 | 30초 동안 자리·세션 유지 (`reconnect_seconds` 카운트다운) | 방에서 빠지고 토큰 무효 |
+| 게임 중 접속한 채 행동 없음 | **120초가 지나면 AI가 그 행동 1번만 대신 둔다** (온라인 마작의 시간 초과 자동 처리처럼). 다음 차례는 다시 본인 | — |
 | 게임 중 끊김 | 판 끝까지 자리 유지. **그 사람 차례가 오면 8초 기다린 뒤 AI가 대신 둔다** — 흐름이 멈추지 않음 | 판이 끝나면 그때부터 30초 대기 후 방에서 빠짐 |
 | 게임 중 `leave_room` | 즉시 방에서 빠지고 그 자리는 판 끝까지 AI (1.5초 간격으로 둠) | — |
 | 방에 사람이 아무도 안 남음 (전원 `leave_room`) | 방 삭제 (진행 중이던 판도 끝) | — |
@@ -163,6 +167,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 | `CARD_REVEALED` | `player`, `card`, `claim`, `says_true`, `correct` | 검역 판정 |
 | `CARD_QUARANTINED` | `player`, `card` | |
 | `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` |
+| `AUTO_PLAYED` | `player`, `reason` | 사람 자리를 AI가 대신 둠 — `TIMEOUT`(시간 초과) / `DISCONNECTED`(끊김). 바로 뒤에 실제 행동 이벤트가 이어진다. 나간 자리(AI)의 행동에는 붙지 않음 |
 | `EXPLOIT_DRAWN` | `player` | 누가 뽑았는지만 공개 |
 | `EXPLOIT_RECEIVED` | `exploit` | **뽑은 본인만** |
 | `EXPLOIT_USED` | `player`, `exploit` | |
@@ -175,7 +180,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 `card` = `{id, virus}`, `exploit` = `{id, kind}`
 
 ## 7. 아직 정하지 않은 것
-- 접속 중인데 오래 두지 않는 사람(잠수) 처리 — 지금은 끊김만 AI가 대신하고, 접속한 채 가만히 있으면 기다린다
+- 시간 초과가 반복되는 사람(잠수)을 판 끝까지 AI로 넘길지 — 지금은 매번 그 행동 1번만 대신 둔다
 - 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
 - 계정/전적 저장 (지금 세션은 서버 메모리에만 있음 — 서버 재시작 시 사라짐)
 - 익스플로잇 판 시작 시 밴(로테이션) — 서버 규칙 미구현
