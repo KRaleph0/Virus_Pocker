@@ -1,4 +1,4 @@
-# 바이러스 포커 — 통신 프로토콜 (v0.1)
+# 바이러스 포커 — 통신 프로토콜 (v0.2)
 
 클라이언트(Android)와 서버(FastAPI)가 주고받는 메시지 명세. **서버 권위형**: 클라이언트는 행동 의도만 보내고, 서버가 검증·판정한 뒤 결과를 보낸다.
 
@@ -33,7 +33,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `list_rooms` | — | 로비 목록 요청 (공개 + 대기 중 + 빈자리 있는 방만) |
 | `create_room` | `name?`, `public?`, `max_players?`, `exploits?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 끔. 이름 생략 시 "<닉네임>의 방" |
 | `join_room` | `code` | 코드로 입장 (대소문자·앞뒤 공백 무시). 로비 목록에서 고른 방도 이걸로 입장 |
-| `leave_room` | — | 방 나가기. **게임 중이면 기권패** (`reason: "LEFT"`) |
+| `leave_room` | — | 방 나가기. **게임 중이면 그 자리는 판이 끝날 때까지 AI가 대신 둔다** (판은 계속) |
 | `update_room` | `name?`, `public?`, `max_players?`, `exploits?` | 방 설정 변경. 방장만, 대기 중에만. 하나라도 잘못되면 아무것도 안 바뀜 |
 | `start_game` | — | 게임 시작. 방장만, 2명 이상 |
 
@@ -74,23 +74,33 @@ uvicorn app:app --host 0.0.0.0 --port 8000
   "max_players": 6,
   "exploits": false,
   "state": "WAITING",
-  "members": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true}],
-  "last_result": {"loser": "e5f6a7b8", "reason": "SAME_VIRUS"}
+  "members": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "reconnect_seconds": null}],
+  "last_result": {"loser": "e5f6a7b8", "nickname": "영희", "bot": false, "reason": "SAME_VIRUS"}
 }
 ```
 - `host`, `members[].id`, `last_result.loser`는 **세션 id**.
 - `state`: `WAITING`(대기실) / `PLAYING`(게임 중). 판이 끝나면 자동으로 `WAITING`으로 돌아오고 `last_result`에 결과가 남는다.
-- `connected: false` = 게임 중 연결이 끊긴 사람 (재접속 대기).
+- `connected: false` = 연결이 끊긴 사람 (재접속 대기 중, 5장 참고).
+- `reconnect_seconds`: 이 메시지 시점에 남은 재접속 대기 시간(초). 이 시간이 지나면 방에서 빠진다. `null`이면 기한 없음 (접속 중이거나, 게임 중이라 판 끝까지 자리 유지). 클라이언트가 직접 카운트다운.
+- `last_result.bot: true` = 진 자리가 게임 도중 나가서 AI가 맡던 자리. 그 사람은 이미 방에 없을 수 있으므로 `nickname`으로 표시.
 
 ### `game_state`
 ```json
 {
   "type": "game_state",
-  "seats": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true}, ...],
+  "seats": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "bot": false}, ...],
   "view": { ... }
 }
 ```
-`seats[i]`가 게임 안의 플레이어 `i`. `view`는 서버 `Game.view(i)` 그대로:
+`seats[i]`가 게임 안의 플레이어 `i`. 좌석 표시는 세 가지:
+
+| `connected` | `bot` | 의미 | 화면 표시 예 |
+|---|---|---|---|
+| `true` | `false` | 사람이 직접 조작 | 평소대로 |
+| `false` | `false` | 연결 끊김 — 차례가 오면 잠시 뒤 AI가 대신 둠, 돌아오면 다시 직접 조작 | "연결 끊김" |
+| `false` | `true` | 방을 나감 — 판 끝까지 AI | "AI" |
+
+`view`는 서버 `Game.view(i)` 그대로:
 
 | 필드 | 설명 |
 |---|---|
@@ -118,14 +128,29 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 - **한 행동의 결과는 항상 `game_event`(0개 이상) → `game_state` 순서**로 온다. 이벤트는 연출용이고, 화면의 정답은 `game_state`.
 - 내가 보낸 행동이 거부되면 `error`만 오고 상태는 그대로.
 
-### 재접속
-- `welcome.token`을 기기에 저장해 두고, 연결이 끊기면 `hello`에 `token`을 넣어 다시 접속한다.
-- 게임 중이면 자리가 유지되고, 재접속 즉시 `welcome` → `room` → `game_state`를 받는다.
-- 대기실에서 끊기면 방에서 바로 빠진다 (토큰도 무효).
-- 게임이 끝날 때까지 돌아오지 않으면 그때 방에서 빠진다. 전원이 끊기면 방이 사라진다.
-- 같은 토큰으로 다른 곳에서 접속하면 이전 연결은 코드 `4000`으로 끊긴다.
+## 5. 끊김과 재접속
 
-## 5. 게임 이벤트 (`game_event.kind`)
+서버는 연결이 끊겨도 바로 내보내지 않는다. 모바일 네트워크가 잠깐 끊기거나, 서버 쪽 회선이 순간 끊겨 **전원이 동시에** 끊겨도 판이 유지된다.
+
+| 상황 | 서버 동작 | 돌아오지 않으면 |
+|---|---|---|
+| 로비·대기실에서 끊김 | 30초 동안 자리·세션 유지 (`reconnect_seconds` 카운트다운) | 방에서 빠지고 토큰 무효 |
+| 게임 중 끊김 | 판 끝까지 자리 유지. **그 사람 차례가 오면 8초 기다린 뒤 AI가 대신 둔다** — 흐름이 멈추지 않음 | 판이 끝나면 그때부터 30초 대기 후 방에서 빠짐 |
+| 게임 중 `leave_room` | 즉시 방에서 빠지고 그 자리는 판 끝까지 AI (1.5초 간격으로 둠) | — |
+| 방에 사람이 아무도 안 남음 (전원 `leave_room`) | 방 삭제 (진행 중이던 판도 끝) | — |
+
+- 연결이 끊긴 사람이 있으면 다음 판을 시작할 수 없다 (`start_game` → error).
+- 서버가 끊김을 알아차리는 데는 시간이 걸린다 (ping 20초 + 응답 대기 20초, 최대 약 40초). 그동안은 서버도 그 사람이 접속 중이라고 본다.
+
+### 클라이언트가 할 일
+1. `welcome.token`을 기기에 저장한다 (앱을 껐다 켜도 유지).
+2. 연결이 끊기면 **자동으로 재접속**한다: `hello`에 `token`을 넣고, 실패하면 1 → 2 → 4 → 8초 간격(최대 10초)으로 재시도. 화면에는 "재연결 중" 표시.
+3. 재접속에 성공하면 `welcome` → `room` → (게임 중이면) `game_state`가 온다. **화면은 받은 `game_state`로 통째로 다시 그린다.** 끊긴 동안의 `game_event`는 다시 오지 않는다 (연출만 놓칠 뿐 상태는 정확).
+4. 끊긴 동안 보내지 못한 행동은 **다시 보내지 않는다**. 그사이 AI가 대신 뒀을 수 있으므로, 새 `game_state`를 보고 사용자가 다시 고르게 한다. (잘못 보내도 서버가 `error`로 거부하므로 상태가 꼬이지는 않는다.)
+5. 앱이 백그라운드로 가서 연결이 끊긴 경우에도, 다시 앞으로 오면 같은 방법으로 재접속한다.
+6. 같은 토큰으로 다른 곳에서 접속하면 이전 연결은 코드 `4000`으로 끊긴다. 이때는 자동 재접속하지 않는다 (두 기기가 서로 밀어내는 것 방지).
+
+## 6. 게임 이벤트 (`game_event.kind`)
 
 `data`의 플레이어 번호는 모두 **좌석 번호**. 별도 표시가 없으면 전원 공개.
 
@@ -137,7 +162,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 | `CARD_PASSED` | `sender`, `receiver`, `claim` | |
 | `CARD_REVEALED` | `player`, `card`, `claim`, `says_true`, `correct` | 검역 판정 |
 | `CARD_QUARANTINED` | `player`, `card` | |
-| `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` / `LEFT` |
+| `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` |
 | `EXPLOIT_DRAWN` | `player` | 누가 뽑았는지만 공개 |
 | `EXPLOIT_RECEIVED` | `exploit` | **뽑은 본인만** |
 | `EXPLOIT_USED` | `player`, `exploit` | |
@@ -149,8 +174,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 
 `card` = `{id, virus}`, `exploit` = `{id, kind}`
 
-## 6. 아직 정하지 않은 것
-- 게임 중 끊긴 사람을 얼마나 기다릴지 (지금은 판이 끝날 때까지 무기한 대기 — 그 사람 차례면 게임이 멈춤)
+## 7. 아직 정하지 않은 것
+- 접속 중인데 오래 두지 않는 사람(잠수) 처리 — 지금은 끊김만 AI가 대신하고, 접속한 채 가만히 있으면 기다린다
 - 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
 - 계정/전적 저장 (지금 세션은 서버 메모리에만 있음 — 서버 재시작 시 사라짐)
 - 익스플로잇 판 시작 시 밴(로테이션) — 서버 규칙 미구현
