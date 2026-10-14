@@ -3,12 +3,15 @@
 실행:  uvicorn app:app --host 0.0.0.0 --port 8000   (서버 폴더에서)
 접속:  ws://<주소>:8000/ws  — 메시지 형식은 PROTOCOL.md
 
-이 파일은 전송만 담당한다. 방/게임 판단은 전부 Lobby(virus_poker/lobby.py)가 한다.
+이 파일은 전송과 타이머만 담당한다. 방/게임 판단은 전부 Lobby(virus_poker/lobby.py)가 한다.
+uvicorn은 기본 20초 간격 ping으로 죽은 연결을 감지한다 (Cloudflare 유휴 끊김 방지에도 필요하므로 끄지 말 것).
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
@@ -16,8 +19,28 @@ from virus_poker.lobby import Lobby, Outbox, ProtocolError
 
 HELLO_TIMEOUT_S = 10
 REPLACED_CLOSE_CODE = 4000  # 같은 세션이 다른 곳에서 다시 접속함
+TICK_S = 0.5                # 재접속 유예 만료·AI 대리 행동 확인 간격
 
-app = FastAPI(title="Virus Poker")
+log = logging.getLogger("virus_poker")
+
+
+async def ticker() -> None:
+    while True:
+        await asyncio.sleep(TICK_S)
+        try:
+            dispatch(lobby.tick())
+        except Exception:
+            log.exception("tick 실패")  # 한 번 실패해도 타이머는 계속 돈다
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(ticker())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Virus Poker", lifespan=lifespan)
 lobby = Lobby()
 connections: dict[str, "Connection"] = {}
 

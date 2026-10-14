@@ -1,16 +1,26 @@
 """방/세션 관리 — 네트워크와 무관한 순수 로직.
 
 app.py(WebSocket)는 받은 메시지를 handle()에 넘기고, 반환된 Outbox((받을 세션 id, 메시지) 목록)를
-그대로 전송만 한다. 메시지 형식은 PROTOCOL.md 참고.
+그대로 전송만 한다. 시간에 따른 처리(재접속 유예 만료, AI 대리 행동)는 tick()을 주기적으로 불러 진행한다.
+메시지 형식은 PROTOCOL.md 참고.
+
+게임 중 이탈 처리:
+- 방을 나가면 그 좌석은 판이 끝날 때까지 AI가 맡는다 (판은 계속 진행).
+- 연결이 끊기면 자리는 판이 끝날 때까지 유지되고, 그 사람 차례가 오면 잠시 기다린 뒤 AI가 대신 둔다.
+  다시 접속하면 그때부터 직접 조작한다.
+- 판이 끝난 뒤에도 끊겨 있으면 대기실 유예 시간이 지나면 방에서 빠진다.
 """
 from __future__ import annotations
 
+import math
 import random
 import secrets
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable
 
+from . import bot
 from .cards import Virus
 from .game import Event, Game, IllegalAction, Phase, Rules
 
@@ -19,6 +29,9 @@ CODE_LENGTH = 6
 NICKNAME_MAX = 12
 ROOM_NAME_MAX = 20
 MIN_PLAYERS, MAX_PLAYERS = 2, 6
+ROOM_GRACE_S = 30.0       # 대기실·로비에서 끊긴 사람을 기다리는 시간 — 넘기면 방에서 빠지고 세션 만료
+AUTO_PLAY_DELAY_S = 8.0   # 끊긴 사람 차례에 AI가 대신 두기 전 기다리는 시간 (금방 돌아올 수도 있으므로)
+BOT_DELAY_S = 1.5         # 나간 사람 자리의 AI가 두기 전 간격 (사람이 흐름을 따라갈 수 있게)
 
 Message = dict[str, Any]
 Outbox = list[tuple[str, Message]]
@@ -40,6 +53,7 @@ class Session:
     nickname: str
     room: str | None = None
     connected: bool = True
+    deadline: float | None = None  # 끊긴 채 이 시각(clock 기준)이 지나면 만료. 게임 중에는 None (판 끝까지 유지)
 
 
 @dataclass
@@ -53,13 +67,25 @@ class Room:
     members: list[str] = field(default_factory=list)  # 입장 순서
     state: RoomState = RoomState.WAITING
     game: Game | None = None
-    seats: list[str] = field(default_factory=list)    # 게임 중 좌석 번호 → 세션 id
+    seats: list[str] = field(default_factory=list)       # 게임 중 좌석 번호 → 세션 id
+    seat_names: list[str] = field(default_factory=list)  # 좌석 닉네임 (나간 사람 자리도 표시용으로 유지)
+    bots: set[int] = field(default_factory=set)          # 나간 사람 자리 — 판 끝까지 AI
+    acted_at: float = 0.0                                # 마지막으로 게임 상태가 바뀐 시각
     last_result: dict | None = None
 
 
+GAME_ACTIONS = {"play", "declare", "peek", "pass", "use_exploit", "choose_exploit"}
+
+
 class Lobby:
-    def __init__(self, rng: random.Random | None = None):
+    def __init__(self, rng: random.Random | None = None, clock: Callable[[], float] = time.monotonic,
+                 room_grace: float = ROOM_GRACE_S, auto_play_delay: float = AUTO_PLAY_DELAY_S,
+                 bot_delay: float = BOT_DELAY_S):
         self.rng = rng or random.Random()
+        self.clock = clock
+        self.room_grace = room_grace
+        self.auto_play_delay = auto_play_delay
+        self.bot_delay = bot_delay
         self.sessions: dict[str, Session] = {}
         self.tokens: dict[str, str] = {}
         self.rooms: dict[str, Room] = {}
@@ -71,12 +97,7 @@ class Lobby:
             "leave_room": self._leave_room,
             "update_room": self._update_room,
             "start_game": self._start_game,
-            "play": self._play,
-            "declare": self._declare,
-            "peek": self._peek,
-            "pass": self._pass,
-            "use_exploit": self._use_exploit,
-            "choose_exploit": self._choose_exploit,
+            **{kind: self._game_message for kind in GAME_ACTIONS},
         }
 
     # ---- 연결 ----
@@ -87,12 +108,13 @@ class Lobby:
         if sid is not None:
             s = self.sessions[sid]
             s.connected = True
+            s.deadline = None
             out: Outbox = [(s.id, self._welcome(s))]
             room = self.rooms.get(s.room) if s.room else None
             if room:
                 out += self._room_update(room)
                 if room.game:
-                    out.append((s.id, self._state_msg(room, s.id)))
+                    out += self._states(room)  # 다른 사람 화면의 좌석 연결 표시도 갱신
             return s.id, out
 
         s = Session(secrets.token_hex(4), secrets.token_urlsafe(16), _nickname(nickname))
@@ -103,20 +125,30 @@ class Lobby:
         return s.id, [(s.id, self._welcome(s))]
 
     def disconnect(self, sid: str) -> Outbox:
-        """연결 끊김. 게임 중이면 자리를 남겨 두고(재접속 대기), 아니면 방에서 내보낸다."""
+        """연결 끊김. 바로 내보내지 않는다 — 게임 중이면 판 끝까지, 아니면 유예 시간 동안 자리를 지킨다."""
         s = self.sessions.get(sid)
-        if s is None:
+        if s is None or not s.connected:
             return []
+        s.connected = False
         room = self.rooms.get(s.room) if s.room else None
-        if room and room.state is RoomState.PLAYING:
-            s.connected = False
-            if not any(self.sessions[m].connected for m in room.members):
-                self._close_room(room)  # 전원 끊김 — 기다릴 사람이 없다
-                return []
-            return self._room_update(room)
-        out = self._leave(s) if room else []
-        self._forget(s)
-        return [(to, msg) for to, msg in out if to != sid]
+        if room is None or room.game is None:
+            s.deadline = self.clock() + self.room_grace
+            return self._room_update(room) if room else []
+        if self._actor_sid(room) == sid:
+            room.acted_at = self.clock()  # 대리 행동 대기는 끊긴 시점부터 센다
+        return self._room_update(room) + self._states(room)
+
+    def tick(self) -> Outbox:
+        """주기적으로(1초 미만 간격) 호출: 대기 시간이 지난 AI 대리 행동, 재접속 유예가 끝난 세션 정리."""
+        now = self.clock()
+        out: Outbox = []
+        for room in list(self.rooms.values()):
+            if room.game is not None:
+                out += self._auto_play(room, now)
+        for s in list(self.sessions.values()):
+            if not s.connected and s.deadline is not None and s.deadline <= now:
+                out += self._expire(s)
+        return out
 
     def handle(self, sid: str, msg: Message) -> Outbox:
         """클라이언트 메시지 1건 처리. 규칙 위반은 요청한 사람에게 error로 돌려준다."""
@@ -201,48 +233,71 @@ class Lobby:
             raise ProtocolError("이미 게임이 진행 중입니다")
         if len(room.members) < MIN_PLAYERS:
             raise ProtocolError(f"{MIN_PLAYERS}명 이상이어야 시작할 수 있습니다")
+        if not all(self.sessions[m].connected for m in room.members):
+            raise ProtocolError("연결이 끊긴 사람이 있어 시작할 수 없습니다")
         room.seats = list(room.members)
+        room.seat_names = [self.sessions[m].nickname for m in room.members]
+        room.bots = set()
         room.game = Game(len(room.seats), Rules(exploits_enabled=room.exploits),
                          random.Random(self.rng.getrandbits(64)))
         room.state = RoomState.PLAYING
         room.last_result = None
+        room.acted_at = self.clock()
         return self._room_update(room) + self._broadcast(room, room.game.initial_events)
 
     # ---- 게임 행동 ----
 
-    def _play(self, s: Session, msg: Message) -> Outbox:
-        return self._game_action(s, lambda g, seat: g.play(
-            seat, _int(msg, "card_id"), _int(msg, "target"), _virus(msg, "claim")))
-
-    def _declare(self, s: Session, msg: Message) -> Outbox:
-        says_true = msg.get("says_true")
-        if not isinstance(says_true, bool):
-            raise ProtocolError("says_true는 true/false여야 합니다")
-        return self._game_action(s, lambda g, seat: g.declare(seat, says_true))
-
-    def _peek(self, s: Session, msg: Message) -> Outbox:
-        return self._game_action(s, lambda g, seat: g.peek(seat))
-
-    def _pass(self, s: Session, msg: Message) -> Outbox:
-        return self._game_action(s, lambda g, seat: g.pass_card(
-            seat, _int(msg, "target"), _virus(msg, "claim")))
-
-    def _use_exploit(self, s: Session, msg: Message) -> Outbox:
-        return self._game_action(s, lambda g, seat: g.use_exploit(
-            seat, _int(msg, "target", optional=True), _int(msg, "card_id", optional=True)))
-
-    def _choose_exploit(self, s: Session, msg: Message) -> Outbox:
-        return self._game_action(s, lambda g, seat: g.choose_exploit(seat, _int(msg, "keep_id")))
-
-    def _game_action(self, s: Session, act: Callable[[Game, int], list[Event]]) -> Outbox:
+    def _game_message(self, s: Session, msg: Message) -> Outbox:
         room = self._room_of(s)
         if room.game is None:
             raise ProtocolError("게임이 진행 중이 아닙니다")
-        events = act(room.game, room.seats.index(s.id))
+        return self._act(room, room.seats.index(s.id), msg)
+
+    def _act(self, room: Room, seat: int, msg: Message) -> Outbox:
+        """좌석 seat의 행동 1건 적용 — 사람이 보낸 것이든 AI가 정한 것이든 같은 경로."""
+        events = self._apply(room.game, seat, msg)
+        room.acted_at = self.clock()
         out = self._broadcast(room, events)
         if room.game.phase is Phase.GAME_OVER:
             out += self._finish(room)
         return out
+
+    @staticmethod
+    def _apply(game: Game, seat: int, msg: Message) -> list[Event]:
+        kind = msg.get("type")
+        if kind == "play":
+            return game.play(seat, _int(msg, "card_id"), _int(msg, "target"), _virus(msg, "claim"))
+        if kind == "declare":
+            return game.declare(seat, _bool(msg, "says_true"))
+        if kind == "peek":
+            return game.peek(seat)
+        if kind == "pass":
+            return game.pass_card(seat, _int(msg, "target"), _virus(msg, "claim"))
+        if kind == "use_exploit":
+            return game.use_exploit(seat, _int(msg, "target", optional=True), _int(msg, "card_id", optional=True))
+        if kind == "choose_exploit":
+            return game.choose_exploit(seat, _int(msg, "keep_id"))
+        raise ProtocolError(f"알 수 없는 행동: {kind}")
+
+    def _auto_play(self, room: Room, now: float) -> Outbox:
+        """행동할 차례인 좌석이 AI 자리(나감)이거나 끊긴 사람이면, 대기 시간이 지난 뒤 AI가 1수 둔다."""
+        seat = _actor(room.game)
+        if seat < 0:
+            return []
+        if seat in room.bots:
+            delay = self.bot_delay
+        elif not self.sessions[room.seats[seat]].connected:
+            delay = self.auto_play_delay
+        else:
+            return []
+        if now - room.acted_at < delay:
+            return []
+        try:
+            return self._act(room, seat, bot.decide(room.game.view(seat), self.rng))
+        except (ProtocolError, IllegalAction):
+            # AI 버그로 판이 멈추지 않게 — 다음 tick에 다시 시도 (상태는 바뀌지 않았다)
+            room.acted_at = now
+            return []
 
     # ---- 진행 ----
 
@@ -250,51 +305,53 @@ class Lobby:
         room = self.rooms[s.room]
         out: Outbox = []
         if room.game is not None:
-            # 게임 도중 나가면 기권패 — 남은 사람들은 결과를 보고 대기실로 돌아간다
-            out += self._broadcast(room, room.game.forfeit(room.seats.index(s.id)))
-            out += self._finish(room, announce=False)
+            # 게임 도중 나가면 그 자리는 판이 끝날 때까지 AI가 맡는다
+            room.bots.add(room.seats.index(s.id))
         room.members.remove(s.id)
         s.room = None
         out.append((s.id, {"type": "left_room"}))
         if not room.members:
-            self._close_room(room)
+            self.rooms.pop(room.code, None)  # 사람이 아무도 없으면 판도 같이 끝
             return out
         if room.host == s.id:
-            room.host = room.members[0]
-        return out + self._room_update(room)
+            # 접속 중인 사람에게 우선 넘긴다 (끊긴 사람이 방장이면 아무도 시작할 수 없으므로)
+            room.host = next((m for m in room.members if self.sessions[m].connected), room.members[0])
+        out += self._room_update(room)
+        if room.game is not None:
+            out += self._states(room)
+        return out
 
-    def _finish(self, room: Room, announce: bool = True) -> Outbox:
-        """판 종료 → 대기실로 복귀. 게임 중 끊긴 채 돌아오지 않은 사람은 이때 내보낸다."""
+    def _expire(self, s: Session) -> Outbox:
+        out = self._leave(s) if s.room in self.rooms else []
+        self._forget(s)
+        return [(to, msg) for to, msg in out if to != s.id]
+
+    def _finish(self, room: Room) -> Outbox:
+        """판 종료 → 대기실로 복귀. 끊긴 사람은 이때부터 대기실 유예 시간을 센다."""
         game = room.game
-        room.last_result = {"loser": room.seats[game.loser], "reason": game.loss_reason}
+        room.last_result = {
+            "loser": room.seats[game.loser],
+            "nickname": room.seat_names[game.loser],
+            "bot": game.loser in room.bots,
+            "reason": game.loss_reason,
+        }
         room.game = None
-        room.seats = []
+        room.seats, room.seat_names, room.bots = [], [], set()
         room.state = RoomState.WAITING
-        for mid in list(room.members):
+        now = self.clock()
+        for mid in room.members:
             m = self.sessions[mid]
             if not m.connected:
-                room.members.remove(mid)
-                self._forget(m)
-        if not room.members:
-            self._close_room(room)
-            return []
-        if room.host not in room.members:
-            room.host = room.members[0]
-        return self._room_update(room) if announce else []
-
-    def _close_room(self, room: Room) -> None:
-        for mid in room.members:
-            m = self.sessions.get(mid)
-            if m is None:
-                continue
-            m.room = None
-            if not m.connected:
-                self._forget(m)
-        self.rooms.pop(room.code, None)
+                m.deadline = now + self.room_grace
+        return self._room_update(room)
 
     def _forget(self, s: Session) -> None:
         self.sessions.pop(s.id, None)
         self.tokens.pop(s.token, None)
+
+    def _actor_sid(self, room: Room) -> str | None:
+        seat = _actor(room.game)
+        return room.seats[seat] if seat >= 0 else None
 
     # ---- 메시지 ----
 
@@ -303,7 +360,18 @@ class Lobby:
 
     def _member(self, mid: str) -> Message:
         m = self.sessions[mid]
-        return {"id": m.id, "nickname": m.nickname, "connected": m.connected}
+        wait = None if m.deadline is None else max(0, math.ceil(m.deadline - self.clock()))
+        return {"id": m.id, "nickname": m.nickname, "connected": m.connected, "reconnect_seconds": wait}
+
+    def _seat(self, room: Room, seat: int) -> Message:
+        sid = room.seats[seat]
+        s = self.sessions.get(sid)
+        return {
+            "id": sid,
+            "nickname": room.seat_names[seat],
+            "connected": seat not in room.bots and s is not None and s.connected,
+            "bot": seat in room.bots,
+        }
 
     def _room_update(self, room: Room) -> Outbox:
         msg = {
@@ -320,23 +388,29 @@ class Lobby:
         }
         return [(m, msg) for m in room.members if self.sessions[m].connected]
 
-    def _state_msg(self, room: Room, sid: str) -> Message:
+    def _state_msg(self, room: Room, seat: int) -> Message:
         return {
             "type": "game_state",
-            "seats": [self._member(m) for m in room.seats],
-            "view": room.game.view(room.seats.index(sid)),
+            "seats": [self._seat(room, i) for i in range(len(room.seats))],
+            "view": room.game.view(seat),
         }
+
+    def _receivers(self, room: Room) -> list[tuple[int, str]]:
+        """게임 정보를 받을 (좌석, 세션 id) — 아직 방에 있고 접속 중인 사람만."""
+        return [(seat, sid) for seat, sid in enumerate(room.seats)
+                if seat not in room.bots and sid in self.sessions and self.sessions[sid].connected]
+
+    def _states(self, room: Room) -> Outbox:
+        return [(sid, self._state_msg(room, seat)) for seat, sid in self._receivers(room)]
 
     def _broadcast(self, room: Room, events: list[Event]) -> Outbox:
         """각 좌석에 볼 수 있는 이벤트만 보낸 뒤, 그 사람 시점의 상태를 보낸다."""
         out: Outbox = []
-        for seat, mid in enumerate(room.seats):
-            if not self.sessions[mid].connected:
-                continue
+        for seat, sid in self._receivers(room):
             for e in events:
                 if e.visible(seat):
-                    out.append((mid, {"type": "game_event", "kind": e.kind, "data": e.data}))
-            out.append((mid, self._state_msg(room, mid)))
+                    out.append((sid, {"type": "game_event", "kind": e.kind, "data": e.data}))
+            out.append((sid, self._state_msg(room, seat)))
         return out
 
     # ---- 검증 헬퍼 ----
@@ -370,6 +444,17 @@ class Lobby:
             code = "".join(self.rng.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
             if code not in self.rooms:
                 return code
+
+
+def _actor(game: Game) -> int:
+    """지금 행동해야 하는 좌석. 없으면 -1."""
+    if game.phase is Phase.PLAY:
+        return game.active
+    if game.phase is Phase.RESPOND:
+        return game.transfer.receiver
+    if game.phase is Phase.CHOOSE_EXPLOIT:
+        return game.pending_exploit[0]
+    return -1
 
 
 def _text(value: Any, limit: int) -> str:
