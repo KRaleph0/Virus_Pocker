@@ -211,13 +211,6 @@ class Game:
         resume, self._resume = self._resume, None
         resume()
 
-    @_action
-    def forfeit(self, pid: int) -> None:
-        """게임 도중 방을 나감 — 그 플레이어의 패배로 판을 끝낸다 (차례와 상관없이)."""
-        if not 0 <= pid < len(self.players):
-            raise IllegalAction("잘못된 플레이어입니다")
-        self._lose(pid, "LEFT")
-
     # ---- 조회 ----
 
     def pass_targets(self) -> list[int]:

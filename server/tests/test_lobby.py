@@ -1,7 +1,17 @@
 import random
 import unittest
 
-from virus_poker.lobby import CODE_ALPHABET, CODE_LENGTH, Lobby, RoomState
+from virus_poker import bot
+from virus_poker.lobby import (AUTO_PLAY_DELAY_S, BOT_DELAY_S, CODE_ALPHABET, CODE_LENGTH, ROOM_GRACE_S, Lobby,
+                               RoomState, _actor)
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
 
 
 def msgs(out, sid, kind=None):
@@ -16,7 +26,15 @@ def last(out, sid, kind):
 
 class LobbyTestBase(unittest.TestCase):
     def setUp(self):
-        self.lobby = Lobby(random.Random(0))
+        self.clock = FakeClock()
+        self.lobby = Lobby(random.Random(0), clock=self.clock)
+
+    def advance(self, seconds):
+        self.clock.now += seconds
+        return self.lobby.tick()
+
+    def member(self, room_msg, sid):
+        return next(m for m in room_msg["members"] if m["id"] == sid)
 
     def connect(self, nickname):
         sid, _ = self.lobby.hello(nickname)
@@ -111,11 +129,42 @@ class RoomTest(LobbyTestBase):
         self.lobby.handle(b, {"type": "leave_room"})
         self.assertNotIn(code, self.lobby.rooms)
 
-    def test_disconnect_in_waiting_room_removes_member(self):
+    def test_waiting_room_disconnect_keeps_seat_until_grace_ends(self):
         code, (a, b) = self.room_with(2)
         out = self.lobby.disconnect(b)
-        self.assertEqual(len(last(out, a, "room")["members"]), 1)
+        gone = self.member(last(out, a, "room"), b)
+        self.assertEqual((gone["connected"], gone["reconnect_seconds"]), (False, ROOM_GRACE_S))
+        self.assertEqual(self.advance(ROOM_GRACE_S - 1), [])
+        out = self.advance(1)
+        self.assertEqual([m["id"] for m in last(out, a, "room")["members"]], [a])
         self.assertNotIn(b, self.lobby.sessions)
+
+    def test_waiting_room_reconnect_within_grace(self):
+        code, (a, b) = self.room_with(2)
+        token = self.lobby.sessions[b].token
+        self.lobby.disconnect(b)
+        self.advance(ROOM_GRACE_S - 1)
+        sid, out = self.lobby.hello("b", token)
+        self.assertEqual(sid, b)
+        self.assertEqual(last(out, b, "room")["code"], code)
+        self.assertEqual(self.advance(ROOM_GRACE_S * 2), [])  # 돌아왔으므로 만료되지 않음
+        self.assertIn(b, self.lobby.rooms[code].members)
+
+    def test_lobby_session_keeps_id_within_grace(self):
+        a = self.connect("a")
+        token = self.lobby.sessions[a].token
+        self.lobby.disconnect(a)
+        self.assertEqual(self.lobby.hello("a", token)[0], a)
+        self.lobby.disconnect(a)
+        self.advance(ROOM_GRACE_S)
+        self.assertNotIn(a, self.lobby.sessions)
+        self.assertNotEqual(self.lobby.hello("a", token)[0], a)  # 만료된 토큰은 새 세션
+
+    def test_disconnected_host_hands_over_to_connected_member(self):
+        code, (a, b, c) = self.room_with(3)
+        self.lobby.disconnect(b)
+        out = self.lobby.handle(a, {"type": "leave_room"})
+        self.assertEqual(last(out, c, "room")["host"], c)
 
 
 class GameFlowTest(LobbyTestBase):
@@ -185,42 +234,100 @@ class GameFlowTest(LobbyTestBase):
         self.assertIn("턴", self.error(self.lobby.handle(not_actor, {
             "type": "play", "card_id": card.id, "target": game.active, "claim": "CIH"}), not_actor))
 
-    def test_leaving_mid_game_forfeits_and_returns_room_to_waiting(self):
+    def drive(self, code, rng=None, limit=20000):
+        """판이 끝날 때까지 진행: 접속 중인 사람은 AI 로직으로 직접 두고, AI 자리·끊긴 사람은 시간을 흘려 대리 행동."""
+        rng = rng or random.Random(2)
+        room = self.lobby.rooms[code]
+        for _ in range(limit):
+            if room.state is RoomState.WAITING:
+                return
+            seat = _actor(room.game)
+            s = self.lobby.sessions.get(room.seats[seat])
+            if seat in room.bots or s is None or not s.connected:
+                self.advance(AUTO_PLAY_DELAY_S)
+            else:
+                out = self.lobby.handle(s.id, bot.decide(room.game.view(seat), rng))
+                self.assertFalse(msgs(out, s.id, "error"), out)
+        self.fail("판이 끝나지 않음")
+
+    def test_leaving_mid_game_hands_seat_to_ai(self):
         code, (a, b, c), _ = self.start(3)
         out = self.lobby.handle(b, {"type": "leave_room"})
-        over = [m for m in msgs(out, a, "game_event") if m["kind"] == "GAME_OVER"]
-        self.assertEqual(over[0]["data"]["reason"], "LEFT")
+        self.assertTrue(msgs(out, b, "left_room"))
         room = last(out, a, "room")
-        self.assertEqual(room["state"], "WAITING")
-        self.assertEqual(room["last_result"], {"loser": b, "reason": "LEFT"})
-        self.assertEqual([m["id"] for m in room["members"]], [a, c])
+        self.assertEqual((room["state"], [m["id"] for m in room["members"]]), ("PLAYING", [a, c]))
+        seat = last(out, a, "game_state")["seats"][1]
+        self.assertEqual((seat["nickname"], seat["bot"], seat["connected"]), ("p1", True, False))
+        self.assertFalse(msgs(out, b, "game_state"))  # 나간 사람에게는 더 이상 게임 정보를 보내지 않음
 
-    def test_reconnect_restores_seat_with_token(self):
-        code, (a, b), out = self.start(2)
-        token = self.lobby.sessions[b].token
-        out = self.lobby.disconnect(b)
-        self.assertFalse([m for m in last(out, a, "room")["members"] if m["id"] == b][0]["connected"])
+        self.drive(code)  # AI가 b 자리를 맡아 판이 끝까지 진행된다
+        result = self.lobby.rooms[code].last_result
+        self.assertIn(result["reason"], {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"})
+        self.assertEqual(self.lobby.rooms[code].members, [a, c])
 
-        sid, out = self.lobby.hello("whatever", token)
-        self.assertEqual(sid, b)
-        self.assertEqual(last(out, b, "game_state")["view"]["you"], 1)
-        self.assertTrue([m for m in last(out, a, "room")["members"] if m["id"] == b][0]["connected"])
-
-    def test_disconnected_player_dropped_when_game_ends(self):
-        code, (a, b, c), _ = self.start(3)
-        self.lobby.disconnect(c)
+    def test_ai_seat_moves_after_bot_delay(self):
+        code, (a, b), _ = self.start(2)
         room = self.lobby.rooms[code]
-        room.game.forfeit(0)  # 아무 이유로 판이 끝났다고 가정
-        out = self.lobby._finish(room)
-        self.assertEqual([m["id"] for m in last(out, a, "room")["members"]], [a, b])
-        self.assertNotIn(c, self.lobby.sessions)
+        leaver = room.seats[_actor(room.game)]
+        stay = a if leaver == b else b
+        self.lobby.handle(leaver, {"type": "leave_room"})
+        self.assertEqual(self.advance(BOT_DELAY_S - 0.5), [])
+        out = self.advance(0.5)
+        self.assertTrue([m for m in msgs(out, stay, "game_event") if m["kind"] == "CARD_GIVEN"])
 
-    def test_everyone_disconnects_closes_room(self):
+    def test_disconnected_turn_auto_played_after_delay(self):
+        code, (a, b), _ = self.start(2)
+        room = self.lobby.rooms[code]
+        gone = room.seats[_actor(room.game)]
+        stay = a if gone == b else b
+        out = self.lobby.disconnect(gone)
+        seat = [x for x in last(out, stay, "game_state")["seats"] if x["id"] == gone][0]
+        self.assertEqual((seat["connected"], seat["bot"]), (False, False))
+        self.assertIsNone(self.member(last(out, stay, "room"), gone)["reconnect_seconds"])  # 판 끝까지 자리 유지
+
+        self.assertEqual(self.advance(AUTO_PLAY_DELAY_S - 1), [])
+        out = self.advance(1)
+        self.assertTrue([m for m in msgs(out, stay, "game_event") if m["kind"] == "CARD_GIVEN"])
+
+    def test_reconnect_takes_back_control(self):
+        code, (a, b), _ = self.start(2)
+        room = self.lobby.rooms[code]
+        gone = room.seats[_actor(room.game)]
+        token = self.lobby.sessions[gone].token
+        self.lobby.disconnect(gone)
+        self.advance(AUTO_PLAY_DELAY_S - 1)
+        sid, out = self.lobby.hello("x", token)
+        self.assertEqual(last(out, gone, "game_state")["view"]["active"], room.seats.index(gone))
+        self.assertEqual(self.advance(AUTO_PLAY_DELAY_S * 3), [])  # 돌아왔으므로 AI가 두지 않음
+
+    def test_everyone_disconnects_game_continues_then_room_closes(self):
+        # 서버 쪽 회선이 잠깐 끊기면 전원이 동시에 끊긴다 — 방이 바로 사라지면 안 된다
         code, (a, b), _ = self.start(2)
         self.lobby.disconnect(a)
         self.lobby.disconnect(b)
+        self.advance(60)
+        self.assertIn(code, self.lobby.rooms)
+        self.drive(code)  # 아무도 안 돌아오면 AI끼리 판을 끝낸다
+        self.advance(ROOM_GRACE_S)
         self.assertNotIn(code, self.lobby.rooms)
         self.assertEqual(self.lobby.sessions, {})
+
+    def test_disconnected_player_gets_room_grace_after_game_ends(self):
+        code, (a, b, c), _ = self.start(3)
+        self.lobby.disconnect(c)
+        self.drive(code)
+        room = self.lobby.rooms[code]
+        self.assertEqual(room.members, [a, b, c])
+        self.assertIn("연결", self.error(self.lobby.handle(a, {"type": "start_game"}), a))
+        out = self.advance(ROOM_GRACE_S)
+        self.assertEqual([m["id"] for m in last(out, a, "room")["members"]], [a, b])
+
+    def test_all_humans_leave_closes_room(self):
+        code, (a, b), _ = self.start(2)
+        self.lobby.handle(a, {"type": "leave_room"})
+        self.lobby.handle(b, {"type": "leave_room"})
+        self.assertNotIn(code, self.lobby.rooms)
+        self.assertEqual(self.advance(60), [])
 
     def test_full_game_to_the_end_then_rematch(self):
         code, sids, out = self.start(4)
