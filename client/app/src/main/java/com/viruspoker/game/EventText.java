@@ -27,6 +27,9 @@ public final class EventText {
                         + (e.b("correct") ? " (적중)" : " (빗나감)");
             case "CARD_QUARANTINED":
                 return name.apply(e.i("player")) + " 격리소 +" + e.card("card").virus.displayName;
+            case "AUTO_PLAYED":
+                return name.apply(e.i("player")) + ("TIMEOUT".equals(e.s("reason"))
+                        ? " 시간 초과 — AI가 대신 둠" : " 연결 끊김 — AI가 대신 둠");
             case "GAME_OVER":
                 return name.apply(e.i("loser")) + " 패배 — " + lossReason(e.s("reason"));
             default:
