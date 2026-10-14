@@ -9,6 +9,9 @@ app.py(WebSocket)는 받은 메시지를 handle()에 넘기고, 반환된 Outbox
 - 연결이 끊기면 자리는 판이 끝날 때까지 유지되고, 그 사람 차례가 오면 잠시 기다린 뒤 AI가 대신 둔다.
   다시 접속하면 그때부터 직접 조작한다.
 - 판이 끝난 뒤에도 끊겨 있으면 대기실 유예 시간이 지나면 방에서 빠진다.
+
+차례 제한 시간: 접속 중인 사람도 자기 행동 차례에 TURN_TIMEOUT_S 동안 게임 행동이 없으면
+AI가 그 행동 1번만 대신 둔다 (다음 차례는 다시 본인). 시간은 게임 상태가 바뀔 때마다 새로 센다.
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ MIN_PLAYERS, MAX_PLAYERS = 2, 6
 ROOM_GRACE_S = 30.0       # 대기실·로비에서 끊긴 사람을 기다리는 시간 — 넘기면 방에서 빠지고 세션 만료
 AUTO_PLAY_DELAY_S = 8.0   # 끊긴 사람 차례에 AI가 대신 두기 전 기다리는 시간 (금방 돌아올 수도 있으므로)
 BOT_DELAY_S = 1.5         # 나간 사람 자리의 AI가 두기 전 간격 (사람이 흐름을 따라갈 수 있게)
+TURN_TIMEOUT_S = 120.0    # 접속 중인 사람이 행동하지 않을 때 AI가 1번 대신 두기까지의 시간
 
 Message = dict[str, Any]
 Outbox = list[tuple[str, Message]]
@@ -80,12 +84,13 @@ GAME_ACTIONS = {"play", "declare", "peek", "pass", "use_exploit", "choose_exploi
 class Lobby:
     def __init__(self, rng: random.Random | None = None, clock: Callable[[], float] = time.monotonic,
                  room_grace: float = ROOM_GRACE_S, auto_play_delay: float = AUTO_PLAY_DELAY_S,
-                 bot_delay: float = BOT_DELAY_S):
+                 bot_delay: float = BOT_DELAY_S, turn_timeout: float = TURN_TIMEOUT_S):
         self.rng = rng or random.Random()
         self.clock = clock
         self.room_grace = room_grace
         self.auto_play_delay = auto_play_delay
         self.bot_delay = bot_delay
+        self.turn_timeout = turn_timeout
         self.sessions: dict[str, Session] = {}
         self.tokens: dict[str, str] = {}
         self.rooms: dict[str, Room] = {}
@@ -253,9 +258,12 @@ class Lobby:
             raise ProtocolError("게임이 진행 중이 아닙니다")
         return self._act(room, room.seats.index(s.id), msg)
 
-    def _act(self, room: Room, seat: int, msg: Message) -> Outbox:
-        """좌석 seat의 행동 1건 적용 — 사람이 보낸 것이든 AI가 정한 것이든 같은 경로."""
+    def _act(self, room: Room, seat: int, msg: Message, notice: Event | None = None) -> Outbox:
+        """좌석 seat의 행동 1건 적용 — 사람이 보낸 것이든 AI가 정한 것이든 같은 경로.
+        notice: AI가 대신 둔 경우 그 사실을 알리는 이벤트 (행동이 성공했을 때만 앞에 붙인다)."""
         events = self._apply(room.game, seat, msg)
+        if notice is not None:
+            events = [notice, *events]
         room.acted_at = self.clock()
         out = self._broadcast(room, events)
         if room.game.phase is Phase.GAME_OVER:
@@ -279,21 +287,26 @@ class Lobby:
             return game.choose_exploit(seat, _int(msg, "keep_id"))
         raise ProtocolError(f"알 수 없는 행동: {kind}")
 
+    def _ai_wait(self, room: Room, seat: int) -> tuple[str, float]:
+        """좌석 seat 차례에 AI가 대신 두기까지 기다리는 시간과 그 사유."""
+        if seat in room.bots:
+            return "LEFT", self.bot_delay
+        if not self.sessions[room.seats[seat]].connected:
+            return "DISCONNECTED", self.auto_play_delay
+        return "TIMEOUT", self.turn_timeout
+
     def _auto_play(self, room: Room, now: float) -> Outbox:
-        """행동할 차례인 좌석이 AI 자리(나감)이거나 끊긴 사람이면, 대기 시간이 지난 뒤 AI가 1수 둔다."""
+        """행동할 차례인 좌석이 정해진 시간 동안 움직이지 않으면 AI가 1수 둔다."""
         seat = _actor(room.game)
         if seat < 0:
             return []
-        if seat in room.bots:
-            delay = self.bot_delay
-        elif not self.sessions[room.seats[seat]].connected:
-            delay = self.auto_play_delay
-        else:
+        reason, wait = self._ai_wait(room, seat)
+        if now - room.acted_at < wait:
             return []
-        if now - room.acted_at < delay:
-            return []
+        # 나간 사람 자리는 늘 AI이므로 알릴 필요 없음 — 사람 자리를 대신 둔 경우만 알린다
+        notice = None if reason == "LEFT" else Event("AUTO_PLAYED", {"player": seat, "reason": reason})
         try:
-            return self._act(room, seat, bot.decide(room.game.view(seat), self.rng))
+            return self._act(room, seat, bot.decide(room.game.view(seat), self.rng), notice)
         except (ProtocolError, IllegalAction):
             # AI 버그로 판이 멈추지 않게 — 다음 tick에 다시 시도 (상태는 바뀌지 않았다)
             room.acted_at = now
@@ -393,7 +406,17 @@ class Lobby:
             "type": "game_state",
             "seats": [self._seat(room, i) for i in range(len(room.seats))],
             "view": room.game.view(seat),
+            "timer": self._timer(room),
         }
+
+    def _timer(self, room: Room) -> Message | None:
+        """지금 행동할 좌석과 AI가 대신 두기까지 남은 시간 (클라이언트 카운트다운용)."""
+        seat = _actor(room.game)
+        if seat < 0:
+            return None
+        reason, wait = self._ai_wait(room, seat)
+        left = max(0, math.ceil(wait - (self.clock() - room.acted_at)))
+        return {"seat": seat, "seconds_left": left, "seconds_total": math.ceil(wait), "reason": reason}
 
     def _receivers(self, room: Room) -> list[tuple[int, str]]:
         """게임 정보를 받을 (좌석, 세션 id) — 아직 방에 있고 접속 중인 사람만."""
