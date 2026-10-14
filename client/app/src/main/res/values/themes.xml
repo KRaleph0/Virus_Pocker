@@ -1,0 +1,17 @@
+<resources>
+    <!-- 게임은 항상 어두운 테이블 화면이라 라이트/다크 구분 없이 하나의 테마를 쓴다. -->
+    <style name="Theme.VirusPoker" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/table_outer</item>
+        <item name="colorAccent">@color/hint</item>
+    </style>
+
+    <style name="ActionButton" parent="Widget.AppCompat.Button">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">3dp</item>
+        <item name="android:layout_marginEnd">3dp</item>
+        <item name="android:minWidth">72dp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

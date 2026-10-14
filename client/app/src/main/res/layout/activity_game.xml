@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 바깥은 여백/배경, 안쪽 safeArea가 16:9 안전영역 (결정사항 문서 "화면 설계") -->
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/table_outer">
+
+    <!-- ConstraintSet을 쓰므로 safeArea의 직속 자식은 모두 id가 있어야 한다. 상대 좌석은 코드에서 추가. -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/safeArea"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/table"
+        android:clipChildren="false"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="16:9"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <!-- 테이블 중심점. 상대 좌석이 이 점을 기준으로 둘러앉는다. -->
+        <View
+            android:id="@+id/center"
+            android:layout_width="1dp"
+            android:layout_height="1dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintVertical_bias="0.42" />
+
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- 가운데: 전달 중인 카드 / 방금 공개된 카드 + 내 응답 버튼 -->
+        <LinearLayout
+            android:id="@+id/centerPanel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            app:layout_constraintBottom_toBottomOf="@id/center"
+            app:layout_constraintEnd_toEndOf="@id/center"
+            app:layout_constraintStart_toStartOf="@id/center"
+            app:layout_constraintTop_toTopOf="@id/center">
+
+            <TextView
+                android:id="@+id/transferLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <com.viruspoker.game.CardView
+                android:id="@+id/transferCard"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+
+            <TextView
+                android:id="@+id/resultText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/actionPanel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnTrust"
+                    style="@style/ActionButton"
+                    android:backgroundTint="@color/trust"
+                    android:text="@string/trust" />
+
+                <Button
+                    android:id="@+id/btnDoubt"
+                    style="@style/ActionButton"
+                    android:backgroundTint="@color/doubt"
+                    android:text="@string/doubt" />
+
+                <Button
+                    android:id="@+id/btnPass"
+                    style="@style/ActionButton"
+                    android:backgroundTint="@color/pass"
+                    android:text="@string/pass" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 오른쪽 아래: 진행 로그 -->
+        <TextView
+            android:id="@+id/logText"
+            android:layout_width="200dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            android:background="@color/panel"
+            android:gravity="bottom"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="6"
+            android:padding="6dp"
+            android:textColor="@color/text_dim"
+            android:textSize="11sp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+        <!-- 아래: 내 정보 + 격리소 + 손패 -->
+        <LinearLayout
+            android:id="@+id/myArea"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="6dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/logText"
+            app:layout_constraintStart_toStartOf="parent">
+
+            <TextView
+                android:id="@+id/hintText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/hint"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/myInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:textColor="@color/text"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/myQuarantine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:orientation="horizontal" />
+
+                <TextView
+                    android:id="@+id/myWarning"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:textColor="@color/danger"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:id="@+id/handScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingTop="16dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/myHand"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+        </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

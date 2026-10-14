@@ -1,0 +1,417 @@
+package com.viruspoker.game;
+
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.constraintlayout.widget.ConstraintSet;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+
+import com.viruspoker.R;
+import com.viruspoker.engine.LocalGame;
+import com.viruspoker.model.Action;
+import com.viruspoker.model.Card;
+import com.viruspoker.model.GameEvent;
+import com.viruspoker.model.GameView;
+import com.viruspoker.model.Phase;
+import com.viruspoker.model.Virus;
+import com.viruspoker.net.GameClient;
+import com.viruspoker.net.GameListener;
+import com.viruspoker.net.LocalGameClient;
+import com.viruspoker.net.Scheduler;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.function.Consumer;
+
+/**
+ * 인게임 화면. GameClient에서 받은 GameView를 그대로 그리고, 내 조작을 Action으로 보낸다.
+ * 규칙 판정은 하지 않는다 — 가능한 조작만 열어 두고, 최종 판정은 서버(지금은 LocalGameClient)에 맡긴다.
+ *
+ * 조작: 내 턴 → 손패 카드 탭 → 상대 좌석 탭 → 주장 선택.
+ *       카드를 받음 → 신뢰 / 의심 / 우회(카드 확인 → 넘길 상대 탭 → 새 주장 선택).
+ */
+public class GameActivity extends AppCompatActivity implements GameListener {
+    private static final int MAX_LOG_LINES = 6;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Scheduler scheduler = new Scheduler() {
+        @Override
+        public void postDelayed(Runnable task, long delayMs) {
+            handler.postDelayed(task, delayMs);
+        }
+
+        @Override
+        public void cancelAll() {
+            handler.removeCallbacksAndMessages(null);
+        }
+    };
+
+    private ConstraintLayout safeArea;
+    private TextView statusText;
+    private TextView transferLabel;
+    private CardView transferCard;
+    private TextView resultText;
+    private View actionPanel;
+    private Button btnPass;
+    private TextView logText;
+    private TextView hintText;
+    private TextView myInfo;
+    private LinearLayout myQuarantine;
+    private TextView myWarning;
+    private LinearLayout myHand;
+
+    private final Map<Integer, OpponentView> seats = new LinkedHashMap<>();
+    private final Map<Integer, Integer> seatAngles = new LinkedHashMap<>();
+    private final ArrayDeque<String> log = new ArrayDeque<>();
+    private final List<GameEvent> pendingEvents = new ArrayList<>();
+
+    private GameClient client;
+    private GameView view;
+    private Integer selectedCardId;
+    /** 가장 최근 검역에서 공개된 카드. 다음 카드가 오갈 때까지 가운데에 보여 준다. */
+    private Card lastRevealed;
+    private boolean lastCorrect;
+    private boolean gameOverShown;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_game);
+        enterFullscreen();
+
+        safeArea = findViewById(R.id.safeArea);
+        statusText = findViewById(R.id.statusText);
+        transferLabel = findViewById(R.id.transferLabel);
+        transferCard = findViewById(R.id.transferCard);
+        resultText = findViewById(R.id.resultText);
+        actionPanel = findViewById(R.id.actionPanel);
+        btnPass = findViewById(R.id.btnPass);
+        logText = findViewById(R.id.logText);
+        hintText = findViewById(R.id.hintText);
+        myInfo = findViewById(R.id.myInfo);
+        myQuarantine = findViewById(R.id.myQuarantine);
+        myWarning = findViewById(R.id.myWarning);
+        myHand = findViewById(R.id.myHand);
+
+        findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
+        findViewById(R.id.btnDoubt).setOnClickListener(v -> send(Action.declare(false)));
+        btnPass.setOnClickListener(v -> send(Action.peek()));
+
+        // 화면 크기가 정해지거나 바뀌면 좌석을 다시 배치
+        safeArea.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) v.post(this::positionSeats);
+        });
+
+        askPlayerCount();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (client != null) client.close();
+        scheduler.cancelAll();
+        super.onDestroy();
+    }
+
+    private void enterFullscreen() {
+        WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        controller.hide(WindowInsetsCompat.Type.systemBars());
+        controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        // 펀치홀/노치 영역은 피해서 그린다
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, insets) -> {
+            Insets cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(cut.left, cut.top, cut.right, cut.bottom);
+            return insets;
+        });
+    }
+
+    // ---- 게임 시작 ----
+
+    /** 메뉴/로비가 생기기 전까지 임시로 인원만 골라 봇과 한 판. */
+    private void askPlayerCount() {
+        String[] options = {"2인", "3인", "4인", "5인", "6인"};
+        new AlertDialog.Builder(this)
+                .setTitle("인원 선택 (나 + 봇)")
+                .setItems(options, (d, which) -> startGame(which + 2))
+                .setCancelable(false)
+                .show();
+    }
+
+    private void startGame(int numPlayers) {
+        if (client != null) client.close();
+        scheduler.cancelAll();
+        view = null;
+        selectedCardId = null;
+        lastRevealed = null;
+        gameOverShown = false;
+        log.clear();
+        pendingEvents.clear();
+        for (OpponentView seat : seats.values()) safeArea.removeView(seat);
+        seats.clear();
+        seatAngles.clear();
+
+        client = new LocalGameClient(numPlayers, new Random(), scheduler);
+        client.setListener(this);
+        client.start();
+    }
+
+    private void send(Action action) {
+        if (client != null) client.send(action);
+    }
+
+    // ---- GameListener ----
+
+    @Override
+    public void onEvent(GameEvent e) {
+        if (e.kind.equals("CARD_GIVEN")) {
+            lastRevealed = null;
+        } else if (e.kind.equals("CARD_REVEALED")) {
+            lastRevealed = e.card("card");
+            lastCorrect = e.b("correct");
+        }
+        // 이름 표시에 내 번호(view.you)가 필요하므로 로그 변환은 상태를 받은 뒤에 한다
+        pendingEvents.add(e);
+    }
+
+    @Override
+    public void onState(GameView v) {
+        view = v;
+        for (GameEvent e : pendingEvents) {
+            String line = EventText.describe(e, this::nameOf);
+            if (line != null) log.addLast(line);
+        }
+        pendingEvents.clear();
+        while (log.size() > MAX_LOG_LINES) log.removeFirst();
+        if (seats.isEmpty()) buildSeats();
+        if (selectedCardId != null && !v.canPlay()) selectedCardId = null;
+        render();
+        if (v.phase == Phase.GAME_OVER && !gameOverShown) {
+            gameOverShown = true;
+            showGameOver();
+        }
+    }
+
+    @Override
+    public void onError(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    // ---- 좌석 ----
+
+    private void buildSeats() {
+        int n = view.players.size();
+        int[] angles = SeatLayout.anglesFor(n);
+        for (int k = 0; k < n - 1; k++) {
+            int id = (view.you + 1 + k) % n;
+            OpponentView seat = new OpponentView(this);
+            seat.setId(View.generateViewId());
+            seat.setOnClickListener(v -> onSeatClick(id));
+            safeArea.addView(seat, new ConstraintLayout.LayoutParams(
+                    ConstraintLayout.LayoutParams.WRAP_CONTENT, ConstraintLayout.LayoutParams.WRAP_CONTENT));
+            seats.put(id, seat);
+            seatAngles.put(id, angles[k]);
+        }
+        safeArea.post(this::positionSeats);
+    }
+
+    /** 테이블 중심을 둘러싼 타원 위에 상대를 앉힌다. 좌석 크기 여유를 빼고 가로/세로 반경을 잡는다. */
+    private void positionSeats() {
+        View center = findViewById(R.id.center);
+        if (seats.isEmpty() || safeArea.getWidth() == 0) return;
+        float a = safeArea.getWidth() / 2f - dp(90);
+        float b = center.getTop() - dp(50);
+        ConstraintSet set = new ConstraintSet();
+        set.clone(safeArea);
+        for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
+            float[] circle = SeatLayout.toCircle(seatAngles.get(e.getKey()), a, b);
+            set.constrainCircle(e.getValue().getId(), R.id.center, (int) circle[0], circle[1]);
+        }
+        set.applyTo(safeArea);
+    }
+
+    private void onSeatClick(int id) {
+        if (view == null) return;
+        if (!isTargetable(id)) {
+            showPlayerDetail(id);
+            return;
+        }
+        if (view.canPlay()) {
+            int cardId = selectedCardId;
+            chooseClaim(nameOf(id) + "에게 뭐라고 할까?", claim -> {
+                selectedCardId = null;
+                send(Action.play(cardId, id, claim));
+            });
+        } else if (view.hasPeeked()) {
+            chooseClaim(nameOf(id) + "에게 뭐라고 넘길까?", claim -> send(Action.pass(id, claim)));
+        }
+    }
+
+    private boolean isTargetable(int id) {
+        if (view.canPlay()) return selectedCardId != null && id != view.you;
+        return view.hasPeeked() && view.passTargets.contains(id);
+    }
+
+    // ---- 그리기 ----
+
+    private void render() {
+        GameView v = view;
+        statusText.setText("턴 " + v.turn + " · " + nameOf(v.active) + " 차례");
+
+        GameView.TransferView t = v.transfer;
+        for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
+            int id = e.getKey();
+            boolean active = v.phase == Phase.PLAY && v.active == id;
+            boolean holding = t != null && t.receiver == id;
+            e.getValue().bind(nameOf(id), v.player(id), active, holding, isTargetable(id));
+        }
+
+        renderCenter(v);
+        renderMe(v);
+        renderHand(v);
+        hintText.setText(hint(v));
+        logText.setText(String.join("\n", log));
+    }
+
+    private void renderCenter(GameView v) {
+        GameView.TransferView t = v.transfer;
+        actionPanel.setVisibility(v.canRespond() && !v.hasPeeked() ? View.VISIBLE : View.GONE);
+        btnPass.setEnabled(v.canRespond() && t.canPass && !v.passTargets.isEmpty());
+        resultText.setVisibility(View.GONE);
+
+        if (t != null) {
+            transferLabel.setText(nameOf(t.sender) + " → " + nameOf(t.receiver)
+                    + "\n\"" + t.claim.displayName + "\"");
+            transferCard.setVisibility(View.VISIBLE);
+            if (t.card != null) transferCard.showFront(t.card);
+            else transferCard.showBack();
+        } else if (lastRevealed != null) {
+            transferLabel.setText("검역 결과");
+            transferCard.setVisibility(View.VISIBLE);
+            transferCard.showFront(lastRevealed);
+            resultText.setVisibility(View.VISIBLE);
+            resultText.setText(lastCorrect ? "선언 적중" : "선언 빗나감");
+            resultText.setTextColor(getColor(lastCorrect ? R.color.good : R.color.danger));
+        } else {
+            transferLabel.setText("");
+            transferCard.setVisibility(View.INVISIBLE);
+        }
+    }
+
+    private void renderMe(GameView v) {
+        GameView.PlayerView me = v.me();
+        myInfo.setText("나 · 손패 " + me.handCount + " · 격리소");
+        QuarantineChips.bind(myQuarantine, me, 22);
+
+        // 패배 직전 경고: 같은 종류 3장 / 7종 수집
+        List<String> warnings = new ArrayList<>();
+        for (Virus virus : Virus.values()) {
+            if (me.countOf(virus) == LocalGame.SAME_VIRUS_LIMIT - 1) warnings.add(virus.shortName + " 3장!");
+        }
+        if (me.distinctKinds() == Virus.values().length - 1) warnings.add("7종 — 하이랜더 주의!");
+        myWarning.setText(String.join("  ", warnings));
+    }
+
+    private void renderHand(GameView v) {
+        myHand.removeAllViews();
+        List<Card> hand = new ArrayList<>(v.hand);
+        hand.sort(Comparator.comparing((Card c) -> c.virus).thenComparingInt(c -> c.id));
+        int margin = (int) dp(3);
+        for (Card card : hand) {
+            CardView cv = new CardView(this);
+            cv.showFront(card);
+            cv.setCardSelected(selectedCardId != null && selectedCardId == card.id);
+            cv.setAlpha(v.canPlay() ? 1f : 0.85f);
+            cv.setOnClickListener(x -> onHandCardClick(card));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(margin, 0, margin, 0);
+            myHand.addView(cv, lp);
+        }
+    }
+
+    private void onHandCardClick(Card card) {
+        if (view == null || !view.canPlay()) return;
+        selectedCardId = (selectedCardId != null && selectedCardId == card.id) ? null : card.id;
+        render();
+    }
+
+    private String hint(GameView v) {
+        if (v.phase == Phase.GAME_OVER) return "게임 종료";
+        if (v.canPlay()) return selectedCardId == null ? "낼 카드를 고르세요" : "카드를 줄 상대를 고르세요";
+        if (v.hasPeeked()) return "넘길 상대를 고르세요 (초록 테두리)";
+        if (v.canRespond()) {
+            return nameOf(v.transfer.sender) + ": \"이건 " + v.transfer.claim.displayName + "야\" — 신뢰 / 의심 / 우회";
+        }
+        int actor = v.actor();
+        return actor >= 0 ? nameOf(actor) + " 고민 중…" : "";
+    }
+
+    // ---- 대화상자 ----
+
+    private void chooseClaim(String title, Consumer<Virus> onChosen) {
+        Virus[] all = Virus.values();
+        String[] names = new String[all.length];
+        for (int i = 0; i < all.length; i++) names[i] = all[i].displayName;
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(names, (d, which) -> onChosen.accept(all[which]))
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    private void showPlayerDetail(int id) {
+        GameView.PlayerView p = view.player(id);
+        StringBuilder sb = new StringBuilder("손패 ").append(p.handCount).append("장\n\n격리소\n");
+        if (p.quarantine.isEmpty()) sb.append("  (비어 있음)");
+        for (Virus virus : Virus.values()) {
+            int count = p.countOf(virus);
+            if (count > 0) sb.append("  ").append(virus.displayName).append(" × ").append(count).append('\n');
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(nameOf(id))
+                .setMessage(sb.toString().trim())
+                .setPositiveButton("닫기", null)
+                .show();
+    }
+
+    private void showGameOver() {
+        String who = view.loser == view.you ? "패배했습니다" : nameOf(view.loser) + " 패배";
+        new AlertDialog.Builder(this)
+                .setTitle(who)
+                .setMessage(EventText.lossReason(view.lossReason))
+                .setCancelable(false)
+                .setPositiveButton("다시 하기", (d, w) -> askPlayerCount())
+                .setNegativeButton("나가기", (d, w) -> finish())
+                .show();
+    }
+
+    // ---- 유틸 ----
+
+    private String nameOf(int id) {
+        if (view != null && id == view.you) return "나";
+        return "P" + (id + 1);
+    }
+
+    private float dp(float v) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+}
