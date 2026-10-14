@@ -73,20 +73,42 @@ class CoreRuleTest(unittest.TestCase):
         g = make(hands=[[V.CIH, V.CIH], [V.CIH], [V.CIH]])
         g.play(0, g.players[0].hand[0].id, 1, V.MEMZ)
         self.assertEqual(g.pass_targets(), [2])
-        with self.assertRaises(IllegalAction):
-            g.pass_card(1, 0, V.CIH)  # 원래 낸 사람은 이미 봤음
-        events = g.pass_card(1, 2, V.CIH)
+        events = g.peek(1)
         peek = next(e for e in events if e.kind == "CARD_PEEKED")
         self.assertTrue(peek.visible(1))
         self.assertFalse(peek.visible(0))
         self.assertFalse(peek.visible(2))
+        with self.assertRaises(IllegalAction):
+            g.pass_card(1, 0, V.CIH)  # 원래 낸 사람은 이미 봤음
+        g.pass_card(1, 2, V.CIH)
         # 모두 봤으므로 더 넘길 수 없음 → 선언해야 함
         self.assertEqual(g.pass_targets(), [])
         with self.assertRaises(IllegalAction):
-            g.pass_card(2, 0, V.CIH)
+            g.peek(2)
         g.declare(2, says_true=True)  # 진짜 CIH → 마지막 주장자(1)가 먹음
         self.assertEqual(len(g.players[1].quarantine), 1)
         self.assertEqual(g.active, 1)
+
+    def test_peek_commits_to_pass(self):
+        g = make(hands=[[V.CIH, V.CIH], [V.CIH], [V.CIH]])
+        g.play(0, g.players[0].hand[0].id, 1, V.MEMZ)
+        with self.assertRaises(IllegalAction):
+            g.pass_card(1, 2, V.CIH)  # 확인 없이 넘기기 불가
+        g.peek(1)
+        self.assertIsNotNone(g.view(1)["transfer"]["card"])  # 확인 후에는 받은 사람에게 보임
+        self.assertIsNone(g.view(2)["transfer"]["card"])
+        with self.assertRaises(IllegalAction):
+            g.declare(1, True)  # 본 카드로 판정 불가
+        with self.assertRaises(IllegalAction):
+            g.peek(1)
+        g.pass_card(1, 2, V.MEMZ)
+        self.assertEqual((g.transfer.sender, g.transfer.receiver), (1, 2))
+
+    def test_cannot_peek_in_two_player_game(self):
+        g = make(n=2, hands=[[V.CIH, V.CIH], [V.CIH]])
+        g.play(0, g.players[0].hand[0].id, 1, V.MEMZ)
+        with self.assertRaises(IllegalAction):
+            g.peek(1)
 
     def test_view_hides_card_in_transit_from_unseen(self):
         g = make(hands=[[V.CIH, V.CIH], [V.CIH], [V.CIH]])
@@ -184,7 +206,7 @@ class ExploitTest(unittest.TestCase):
         g.play(0, g.players[0].hand[0].id, 1, V.CIH)
         self.assertEqual(g.pass_targets(), [])
         with self.assertRaises(IllegalAction):
-            g.pass_card(1, 2, V.CIH)
+            g.peek(1)
         g.declare(1, True)
 
     def test_firewall_reveals_and_returns_card(self):
@@ -207,6 +229,7 @@ class ExploitTest(unittest.TestCase):
         g.players[2].firewall_until = 10
         card = g.players[0].hand[0]
         g.play(0, card.id, 1, V.CIH)
+        g.peek(1)
         g.pass_card(1, 2, V.CIH)
         self.assertIn(card, g.players[1].hand)
         self.assertEqual((g.active, g.phase), (1, Phase.PLAY))
@@ -285,8 +308,10 @@ class RandomPlaythroughTest(unittest.TestCase):
         elif g.phase is Phase.RESPOND:
             receiver = g.transfer.receiver
             targets = g.pass_targets()
-            if targets and rng.random() < 0.3:
+            if g.transfer.peeked:
                 g.pass_card(receiver, rng.choice(targets), rng.choice(list(Virus)))
+            elif targets and rng.random() < 0.3:
+                g.peek(receiver)
             else:
                 g.declare(receiver, rng.random() < 0.5)
         else:
