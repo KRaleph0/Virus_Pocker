@@ -22,26 +22,26 @@ AI 모듈 자체(카탈로그, 프롬프트, 암호화, 호출 관리 등)는 �
 
 | # | 위치 | 내용 |
 |---|---|---|
-| 1 | `Lobby.__init__` | `hooks` 인자 추가 (기본값 `None` → 아무것도 안 하는 `NullHooks`). hook이 주는 메시지 핸들러를 `_handlers`에 등록 |
+| 1 | `Lobby.__init__` | `hooks` 인자 추가 (기본값 `None` → 아무것도 안 하는 `NullHooks`). hook이 주는 메시지 핸들러(`probe_ai_model`, `talk` 포함)를 `_handlers`에 등록 |
 | 2 | `Room` | `action_seq: int = 0` 필드 추가. `_act`에서 행동이 적용될 때마다 1 증가 (늦게 온 AI 응답을 버리는 용도) |
-| 3 | `_start_game` | 좌석 = 관전자가 아닌 멤버 + hook이 주는 AI 좌석(`ai:<id>` 형태의 가상 id). 최소 인원 검사는 둘을 합친 수로, 연결 끊김 검사는 사람 플레이어만 |
-| 4 | `_ai_wait` | AI 좌석이면 hook이 정한 사유·대기 시간 사용 (예: `AI_TIMEOUT`, 75초) |
+| 3 | `_start_game` | 좌석 = 관전자가 아닌 멤버 + hook이 주는 AI 좌석(`ai:<id>` 형태의 가상 id). 최소 인원 검사는 둘을 합친 수로, 연결 끊김 검사(`self.sessions[sid].connected`)는 `self.sessions`에 있는 사람 플레이어만 수행 (`ai:` 좌석 `KeyError` 방지) |
+| 4 | `_ai_wait` | AI 좌석이면 `self.sessions` 조회를 건너뛰고 hook이 정한 사유·대기 시간 사용 (예: `AI_TIMEOUT`, 75초) |
 | 5 | `_auto_play` | AI 좌석을 규칙 봇이 대신 둘 때 알림 이벤트를 hook에서 받기 (`AI_FALLBACK`) |
-| 6 | `_receivers` | AI 좌석(`ai:` 주소)도 받는 대상에 포함 — AI가 같은 좌석의 사람과 똑같은 메시지만 받게 하려는 목적 |
+| 6 | `_receivers` | `self.sessions`에 있는 멤버 외에 AI 좌석(`ai:` 주소)도 받는 대상에 포함 — AI가 같은 좌석의 사람과 똑같은 메시지만 받게 하려는 목적 |
 | 7 | `_broadcast`, `_states` | 끝에 hook이 만든 관전자용 메시지 추가 |
 | 8 | `_seat` | AI 좌석이면 `connected: true`, `bot: false`, 추가 필드 `ai` (hook이 채움) |
 | 9 | `_room_update` | hook이 주는 추가 필드 합치기 (`ai_seats`, `members[].role`, `reveal_to_spectators`) |
 | 10 | `_join_room`, `_list_rooms`, `_apply_options` | 정원 계산을 "사람 플레이어 + AI 좌석"으로 (관전자 제외) |
-| 11 | `_leave` | 관전자는 좌석이 없으므로 대리 진행 자리를 만들지 않기. hook에 이탈 알림 |
-| 12 | `_game_message` | 관전자가 게임 행동을 보내면 `ProtocolError("관전자는 행동할 수 없습니다")` |
-| 13 | `_finish` | hook에 판 종료 알림. `last_result`에 `ai` 여부 추가 |
-| 14 | `_expire` | hook에 세션 종료 알림 (메모리에 있는 AI 키 정보를 지우는 용도) |
+| 11 | `_leave` | `if s.id in room.seats:` 일 때만 대리 진행 자리(`room.bots.add`)로 전환 (관전자 중도 퇴장 시 `ValueError` 방지). hook에 이탈 알림 |
+| 12 | `_game_message` | 관전자가 게임 행동(`claim`, `challenge`, `peek`, `pass`, `use_exploit`, `choose_exploit`)을 보내면 `ProtocolError("관전자는 행동할 수 없습니다")` |
+| 13 | `_finish` | hook에 판 종료 알림. `last_result` 작성 시 AI 좌석은 `self.sessions` 대신 hook의 AI 표시 이름을 사용하고 `ai` 여부 추가 |
+| 14 | `_expire` | hook에 세션 종료 알림 (세션에 귀속된 지갑 키·메모리 정보를 지우는 용도) |
 | 15 | 새 공개 메서드 | `submit_ai_action(ai_sid, seq, msg, notice)` — 순번과 차례를 확인한 뒤 `_act`로 적용 |
 
 ### B. `app.py`
 
 - AI 기능이 켜진 경우(패키지 설치 + 환경 변수 있음)에만 hook과 AI 실행기를 만들어 `Lobby`에 넘기기
-- `dispatch`에서 받는 주소가 `ai:`로 시작하면 WebSocket 대신 AI 실행기로 넘기기
+- `dispatch`에서 받는 주소가 `ai:`로 시작하면 WebSocket 대신 AI 실행기로 넘기되, 재진입을 막기 위해 반드시 비동기 태스크(`asyncio.create_task`)로 분리해 실행하기
 
 ### C. 문서
 
