@@ -1,0 +1,195 @@
+"""LLM 입력 프롬프트 생성 모듈."""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from typing import Any
+
+from ..cards import COPIES_PER_VIRUS, Virus
+from .legal import LegalActions, legal_actions
+
+EMOTE_PRESETS: dict[str, str] = {
+    "CLAIM_TRUTH": "{claim} 맞아요. 진짜로요.",
+    "CLAIM_LIE": "이거 {claim} 절대 아닙니다.",
+    "TAUNT": "{target}님, 감당되시겠어요?",
+    "DOUBT": "어디서 거짓말을 하세요.",
+    "TRUST": "이번엔 믿어 봅니다.",
+    "PASS_THREAT": "더 위험한 걸로 넘겨드립니다.",
+    "GREETING": "잘 부탁드립니다.",
+    "OOPS": "아, 이건 실수네요.",
+}
+
+
+@dataclass
+class PromptParts:
+    system: str
+    user: str
+
+
+SYSTEM_PROMPT_TEMPLATE = """당신은 블러핑 심리전 보드게임 '바이러스 포커'의 플레이어입니다.
+규칙 요약:
+1. 플레이어는 8종류의 바이러스 카드(종류당 8장, 총 64장)를 들고 게임을 시작합니다.
+   바이러스 종류: ILOVEYOU, MEMZ, BEN_DROWNED, YOU_ARE_AN_IDIOT, WANNACRY, BONZI_BUDDY, CIH, NO_ESCAPE
+2. [PLAY 단계] 내 차례가 되면 손패 1장을 골라 바이러스 종류 1가지를 주장하며 다른 플레이어에게 전달합니다(진실 또는 블러핑).
+3. [RESPOND 단계] 전달받은 플레이어는:
+   - 신뢰(declare says_true=true) 또는 의심(declare says_true=false)을 선택해 카드를 열어 판정합니다. 판정이 틀린 사람(거짓말을 들킨 발신자 또는 잘못 의심/신뢰한 수신자)이 해당 카드를 격리소(quarantine)에 먹습니다.
+   - 또는 우회 가능(can_pass=true)하고 아직 카드를 보지 않은 다른 상대가 있다면, 우회 1단계(peek)를 선택해 카드를 몰래 확인한 뒤 우회 2단계(pass)에서 다른 사람에게 새 주장을 붙여 넘길 수 있습니다.
+4. 패배 조건:
+   - 한 종류의 바이러스를 4장 모은 경우 (SAME_VIRUS 패배)
+   - 8종류의 바이러스를 1장씩 모두 모은 경우 (HIGHLANDER 패배)
+   - 손패가 0장인데 내 턴이 돌아온 경우 (NO_CARDS 패배)
+5. [출력 형식]
+   반드시 마크다운 코드블록이나 설명 없이 오직 유효한 단일 JSON 객체 하나만 출력하십시오.
+   JSON에는 가능한 행동 목록에 명시된 후보 값(card_id, target, claim)만 사용해야 합니다.
+   선택 필드로 preset_id(대사 프리셋 키)와 reason(판단 근거 1문장 요약)을 포함할 수 있습니다.
+
+출력 JSON 예시:
+{"action": "play", "card_id": 12, "target": 2, "claim": "MEMZ", "preset_id": "CLAIM_TRUTH", "reason": "2번 상대의 격리소를 압박하기 위해 블러핑"}
+{"action": "declare", "says_true": false, "preset_id": "DOUBT", "reason": "이미 공개된 카드가 많아 거짓일 확률이 높음"}
+{"action": "peek", "reason": "카드를 확인하고 더 위험한 상대에게 넘기기 위함"}
+{"action": "pass", "target": 3, "claim": "WANNACRY", "preset_id": "TAUNT", "reason": "3번 플레이어에게 치명적인 바이러스로 속여 넘김"}
+{"action": "use_exploit", "target": 1, "card_id": 5}
+{"action": "choose_exploit", "keep_id": 101}
+"""
+
+
+def format_seat_name(seat: int, seat_names: list[str]) -> str:
+    if 0 <= seat < len(seat_names) and seat_names[seat]:
+        return f"{seat}번 ({seat_names[seat]})"
+    return f"{seat}번"
+
+
+def build_prompt(
+    view: dict[str, Any],
+    history: list[str] | None = None,
+    seat_names: list[str] | None = None,
+) -> PromptParts:
+    """view(pid)와 공개 기록을 바탕으로 LLM용 시스템/사용자 프롬프트를 조립한다."""
+    names = seat_names or []
+    hist = history or []
+    you = view.get("you", 0)
+    phase = view.get("phase", "PLAY")
+    turn = view.get("turn", 0)
+    active = view.get("active", 0)
+
+    # 1. 합법적 행동 추출
+    legal = legal_actions(view)
+
+    # 2. 내 손패 정보
+    hand = view.get("hand", [])
+    hand_str = ", ".join(f"[ID:{c['id']}] {c['virus']}" for c in hand) if hand else "없음"
+
+    # 3. 각 플레이어 상태 (손패 장수, 격리소, 방화벽, 익스플로잇 유무)
+    players_info: list[str] = []
+    quarantine_counts: Counter[str] = Counter()
+
+    for p in view.get("players", []):
+        pid = p["id"]
+        pname = format_seat_name(pid, names)
+        hcount = p.get("hand_count", 0)
+        quar = p.get("quarantine", [])
+        quar_str = ", ".join(f"{c['virus']}" for c in quar) if quar else "없음"
+        for c in quar:
+            quarantine_counts[c["virus"]] += 1
+
+        extras: list[str] = []
+        if p.get("firewall"):
+            extras.append("방화벽 활성")
+        if p.get("has_exploit"):
+            extras.append("익스플로잇 보유")
+        extra_str = f" ({', '.join(extras)})" if extras else ""
+
+        players_info.append(f"- {pname}: 손패 {hcount}장, 격리소 [{quar_str}]{extra_str}")
+
+    # 4. 확인 가능한 바이러스 현황 (내 손패 + 전체 격리소)
+    my_hand_counts = Counter(c["virus"] for c in hand)
+    known_counts = my_hand_counts + quarantine_counts
+    known_summary = [
+        f"{v.value}: 확인 {known_counts[v.value]}/{COPIES_PER_VIRUS}장 (미확인 {COPIES_PER_VIRUS - known_counts[v.value]}장)"
+        for v in Virus
+    ]
+
+    # 5. 전달 중인 카드 정보 (transfer)
+    t = view.get("transfer")
+    transfer_str = "없음"
+    if t:
+        sender_str = format_seat_name(t["sender"], names)
+        receiver_str = format_seat_name(t["receiver"], names)
+        card_info = f"실제 카드 [{t['card']['virus']}]" if t.get("card") else "비공개 (미확인)"
+        can_pass_str = "가능" if t.get("can_pass") else "불가 (캡차)"
+        seen_str = ", ".join(format_seat_name(s, names) for s in t.get("seen_by", []))
+        transfer_str = (
+            f"발신자 {sender_str} -> 수신자 {receiver_str}\n"
+            f"  - 주장된 바이러스: {t['claim']}\n"
+            f"  - 카드 실체: {card_info}\n"
+            f"  - 우회 가능 여부: {can_pass_str}\n"
+            f"  - 이미 본 사람: [{seen_str}]"
+        )
+
+    # 6. 최근 공개 기록 (최대 30개)
+    recent_history = hist[-30:] if hist else ["(기록 없음)"]
+    history_str = "\n".join(f"  {line}" for line in recent_history)
+
+    # 7. 가능한 행동 목록 텍스트 구성
+    legal_lines: list[str] = []
+    if legal.play:
+        legal_lines.append(
+            f"1. play: 손패 카드 ID 목록 {legal.play.card_ids}, "
+            f"전달 대상 좌석 {legal.play.targets}, 주장 가능한 바이러스 8종"
+        )
+    if legal.respond:
+        opts = []
+        if legal.respond.can_declare:
+            opts.append("declare(says_true=true 또는 false)")
+        if legal.respond.can_peek:
+            opts.append("peek(카드 몰래 확인)")
+        legal_lines.append(f"1. respond: {', '.join(opts)}")
+    if legal.pass_card:
+        legal_lines.append(
+            f"1. pass: 넘길 대상 좌석 {legal.pass_card.targets}, 주장 가능한 바이러스 8종"
+        )
+    if legal.exploits:
+        for ex in legal.exploits:
+            extra = []
+            if ex.targets:
+                extra.append(f"대상 좌석 {ex.targets}")
+            if ex.card_ids:
+                extra.append(f"대상 카드 ID {ex.card_ids}")
+            extra_desc = f" ({', '.join(extra)})" if extra else ""
+            legal_lines.append(f"1. use_exploit: {ex.kind}{extra_desc}")
+    if legal.choose_exploit:
+        legal_lines.append(f"1. choose_exploit: 남길 카드 keep_id 후보 {legal.choose_exploit}")
+
+    if not legal_lines:
+        legal_lines.append("(현재 행동할 수 있는 차례가 아닙니다)")
+
+    # 8. 대사 프리셋 목록
+    preset_lines = [f"- {pid}: \"{tmpl}\"" for pid, tmpl in EMOTE_PRESETS.items()]
+
+    user_prompt = f"""현재 게임 상황:
+- 내 좌석: {format_seat_name(you, names)}
+- 현재 턴: {turn}턴, 현재 단계: {phase}, 활성 플레이어: {format_seat_name(active, names)}
+- 내 손패: {hand_str}
+- 플레이어 현황:
+{chr(10).join(players_info)}
+
+- 확인 가능한 바이러스 현황 (내 손패 + 전체 격리소):
+  {', '.join(known_summary)}
+
+- 전달 중인 카드:
+  {transfer_str}
+
+- 최근 공개 게임 기록:
+{history_str}
+
+========================================
+[지금 당신이 선택할 수 있는 합법적 행동 목록]
+{chr(10).join(legal_lines)}
+
+[사용 가능한 대사 프리셋 키 (preset_id)]
+{chr(10).join(preset_lines)}
+========================================
+위 합법적 행동 목록 중 1개를 선택하여 유효한 JSON 형식으로 출력하십시오.
+"""
+
+    return PromptParts(system=SYSTEM_PROMPT_TEMPLATE.strip(), user=user_prompt.strip())
