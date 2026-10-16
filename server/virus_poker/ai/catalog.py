@@ -1,0 +1,225 @@
+"""AI 모델 카탈로그 및 동적 모델 합성."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+import re
+from typing import Any
+
+from .levels import ReasoningLevel
+
+VALID_PROVIDERS = {"openai", "anthropic", "gemini", "vertex"}
+VALID_ENDPOINTS = {"openai", "anthropic", "gemini", "vertex"}
+VALID_ICON_KEYS = {"gemini", "claude", "gpt", "generic"}
+REQUIRED_REASONING_LEVELS = {level.value for level in ReasoningLevel}
+
+
+@dataclass
+class ModelSpec:
+    key: str
+    provider: str
+    endpoint: str
+    model_id: str
+    label: str
+    icon_key: str
+    tier: str = "standard"
+    reasoning: dict[str, Any] = field(default_factory=dict)
+    timeout_s: dict[str, int] = field(default_factory=lambda: {"low": 30, "medium": 30, "high": 60})
+    verified_at: str | None = None
+    doc_url: str | None = None
+    supports_reasoning: bool = True
+    is_dynamic: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "label": self.label,
+            "provider": self.provider,
+            "icon_key": self.icon_key,
+            "supports_reasoning": self.supports_reasoning,
+            "is_dynamic": self.is_dynamic,
+            "tier": self.tier,
+        }
+
+
+class ModelCatalog:
+    def __init__(self, models: list[ModelSpec] | None = None) -> None:
+        self._models: dict[str, ModelSpec] = {}
+        for m in (models or []):
+            self.add(m)
+
+    def add(self, spec: ModelSpec) -> None:
+        self._models[spec.key] = spec
+
+    def get(self, key: str) -> ModelSpec | None:
+        return self._models.get(key)
+
+    def by_provider(self, provider: str) -> list[ModelSpec]:
+        return [m for m in self._models.values() if m.provider == provider]
+
+    def all(self) -> list[ModelSpec]:
+        return list(self._models.values())
+
+    def __len__(self) -> int:
+        return len(self._models)
+
+
+def load_catalog(path: str | Path | None = None) -> ModelCatalog:
+    """정적 모델 카탈로그를 로드하고 검증한다."""
+    if path is None:
+        path = Path(__file__).parent / "models.json"
+    else:
+        path = Path(path)
+
+    with open(path, "r", encoding="utf-8") as f:
+        raw_items = json.load(f)
+
+    if not isinstance(raw_items, list):
+        raise ValueError("models.json은 리스트 형식이어야 합니다")
+
+    seen_keys: set[str] = set()
+    specs: list[ModelSpec] = []
+
+    for item in raw_items:
+        key = item.get("key")
+        if not key or not isinstance(key, str):
+            raise ValueError("모델 key는 필수 문자열입니다")
+        if key in seen_keys:
+            raise ValueError(f"중복된 모델 키: {key}")
+        seen_keys.add(key)
+
+        provider = item.get("provider")
+        if provider not in VALID_PROVIDERS:
+            raise ValueError(f"유효하지 않은 provider: {provider}")
+
+        endpoint = item.get("endpoint", provider)
+        if endpoint not in VALID_ENDPOINTS:
+            raise ValueError(f"유효하지 않은 endpoint: {endpoint}")
+
+        icon_key = item.get("icon_key")
+        if icon_key not in VALID_ICON_KEYS:
+            raise ValueError(f"유효하지 않은 icon_key: {icon_key}")
+
+        reasoning = item.get("reasoning", {})
+        if not isinstance(reasoning, dict) or not REQUIRED_REASONING_LEVELS.issubset(reasoning.keys()):
+            raise ValueError(f"모델 {key}에 필수 추론 단계({REQUIRED_REASONING_LEVELS})가 모두 정의되어야 합니다")
+
+        specs.append(
+            ModelSpec(
+                key=key,
+                provider=provider,
+                endpoint=endpoint,
+                model_id=item.get("model_id", key),
+                label=item.get("label", key),
+                icon_key=icon_key,
+                tier=item.get("tier", "standard"),
+                reasoning=reasoning,
+                timeout_s=item.get("timeout_s", {"low": 30, "medium": 30, "high": 60}),
+                verified_at=item.get("verified_at"),
+                doc_url=item.get("doc_url"),
+                supports_reasoning=item.get("supports_reasoning", True),
+                is_dynamic=False,
+            )
+        )
+
+    return ModelCatalog(specs)
+
+
+def clean_model_label(model_id: str) -> str:
+    """공식 display_name이 없을 때 model_id를 사람이 읽기 좋은 표시 라벨로 정제한다."""
+    name = model_id.strip()
+
+    # 날짜 스냅샷 제거 (예: -20250219, -2024-07-18, @20261101)
+    name = re.sub(r"[-@](\d{4}[-_]?\d{2}[-_]?\d{2}|\d{8})$", "", name)
+
+    # 하이픈으로 구분된 버전 숫자(예: 3-7, 2-5, 4-5)를 점 표기(3.7, 2.5, 4.5)로 변환
+    name = re.sub(r"(\d+)-(\d+)", r"\1.\2", name)
+
+    # 접두사/공급자별 전형적인 형식 정제
+    # gemini-4.0-argon-preview -> Gemini 4.0 Argon
+    # claude-3-7-sonnet -> Claude 3.7 Sonnet
+    # gpt-4o-mini -> GPT 4o Mini
+    # o3-mini -> O3 Mini
+    parts = name.replace("_", "-").split("-")
+    cleaned_parts: list[str] = []
+    for p in parts:
+        if not p:
+            continue
+        if p.lower() in ("preview", "latest"):
+            continue
+        if p.lower() == "gpt":
+            cleaned_parts.append("GPT")
+        elif re.match(r"^o[1-9]", p.lower()):
+            cleaned_parts.append(p.upper() if len(p) <= 2 else p[0].upper() + p[1:])
+        elif p.lower() in ("ai", "llm", "api"):
+            cleaned_parts.append(p.upper())
+        else:
+            cleaned_parts.append(p.capitalize())
+
+    return " ".join(cleaned_parts) if cleaned_parts else model_id
+
+
+def determine_icon_key(model_id: str, provider: str) -> str:
+    """모델 ID 및 공급자를 기반으로 icon_key를 자동 결정한다."""
+    mid = model_id.lower()
+    p = provider.lower()
+    if "gemini" in mid or p == "gemini":
+        return "gemini"
+    if "claude" in mid or p == "anthropic":
+        return "claude"
+    if "gpt" in mid or re.search(r"^o[1-9]", mid) or p == "openai":
+        return "gpt"
+    return "generic"
+
+
+def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | None = None) -> ModelSpec:
+    """카탈로그에 없는 신규/동적 모델의 ModelSpec을 자동 합성한다."""
+    if provider not in VALID_PROVIDERS:
+        raise ValueError(f"유효하지 않은 provider: {provider}")
+
+    key = f"{provider}/{model_id}"
+    label = display_name if (display_name and display_name.strip()) else clean_model_label(model_id)
+    icon_key = determine_icon_key(model_id, provider)
+
+    mid = model_id.lower()
+    reasoning: dict[str, Any] = {}
+
+    if icon_key == "gemini":
+        reasoning = {
+            "low": {"thinking_config": {"thinking_level": "low"}},
+            "medium": {"thinking_config": {"thinking_level": "medium"}},
+            "high": {"thinking_config": {"thinking_level": "high"}},
+        }
+    elif icon_key == "claude":
+        reasoning = {
+            "low": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
+            "medium": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"}},
+            "high": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}},
+        }
+    elif icon_key == "gpt":
+        reasoning = {
+            "low": {"reasoning": {"effort": "low"}},
+            "medium": {"reasoning": {"effort": "medium"}},
+            "high": {"reasoning": {"effort": "high"}}
+        }
+    else:
+        reasoning = {
+            "low": {},
+            "medium": {},
+            "high": {},
+        }
+
+    return ModelSpec(
+        key=key,
+        provider=provider,
+        endpoint=provider,
+        model_id=model_id,
+        label=label,
+        icon_key=icon_key,
+        tier="dynamic",
+        reasoning=reasoning,
+        timeout_s={"low": 30, "medium": 30, "high": 60},
+        supports_reasoning=True,
+        is_dynamic=True,
+    )
