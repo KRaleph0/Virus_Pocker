@@ -1,0 +1,54 @@
+{
+  "presets": [
+    {
+      "key": "gemini_free",
+      "provider": "gemini",
+      "label": "AI Studio 무료 티어 (기본)",
+      "rpm": 10,
+      "rpd": 250,
+      "per_game": 40,
+      "reset_utc_hour": 8,
+      "description": "무료 키는 분당·하루 호출 수가 정해져 있어요. 같은 Google 프로젝트의 키는 한도를 함께 씁니다. 무료 티어에서는 입력 내용이 Google 서비스 개선에 쓰일 수 있어요 (게임 상태만 보내며 개인정보는 보내지 않습니다)."
+    },
+    {
+      "key": "gemini_paid",
+      "provider": "gemini",
+      "label": "AI Studio 유료 (결제 연결)",
+      "rpm": 60,
+      "rpd": 2000,
+      "per_game": 100,
+      "reset_utc_hour": 8,
+      "description": "결제를 연결한 프로젝트용이에요. 호출 횟수 제한은 금액 제한과 다르므로 콘솔에서 예산 알림도 함께 설정하세요."
+    },
+    {
+      "key": "openai_default",
+      "provider": "openai",
+      "label": "OpenAI 기본",
+      "rpm": 30,
+      "rpd": 500,
+      "per_game": 60,
+      "reset_utc_hour": 0,
+      "description": "OpenAI는 사용량에 따라 비용이 청구돼요. 콘솔에서 월 결제 한도도 함께 설정하세요."
+    },
+    {
+      "key": "anthropic_default",
+      "provider": "anthropic",
+      "label": "Anthropic 기본",
+      "rpm": 20,
+      "rpd": 500,
+      "per_game": 60,
+      "reset_utc_hour": 0,
+      "description": "Anthropic은 사용량에 따라 비용이 청구돼요. 콘솔에서 월 결제 한도도 함께 설정하세요."
+    },
+    {
+      "key": "custom",
+      "provider": "all",
+      "label": "직접 설정",
+      "rpm": 15,
+      "rpd": 300,
+      "per_game": 50,
+      "reset_utc_hour": 0,
+      "description": "GCP 프로젝트·리전·모델별 할당량과 크레딧에 맞춰 직접 정하세요. 콘솔 예산 알림 설정을 권장해요."
+    }
+  ]
+}
