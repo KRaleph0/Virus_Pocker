@@ -55,13 +55,13 @@ flowchart LR
 - 파일: `ai/__init__.py`, `ai/levels.py`, `ai/catalog.py`, `ai/models.json`
 - 작업
   - `ReasoningLevel` enum: `LOW`, `MEDIUM`, `HIGH` (값 `low`/`medium`/`high`), 화면 표기 `낮음/중간/높음`
-  - `ModelSpec` dataclass (명세 12장 필드), `load_catalog(path)`, `get(key)`, `by_provider(provider)`
+  - `ModelSpec` dataclass (명세 12장 필드, `supports_reasoning: bool = True` 포함), `load_catalog(path)`, `get(key)`, `by_provider(provider)`
   - **동적 모델 스펙 합성 (`DynamicModelSpec`)**:
-    - `synthesize_dynamic_model(model_id, provider) -> ModelSpec`
-    - 정규식 기반 표시 라벨 정제 및 접미사 `(최신)` 부여 (예: `gemini-4.0-argon-preview` → `Gemini 4.0 Argon (최신)`)
+    - `synthesize_dynamic_model(model_id, provider, display_name=None) -> ModelSpec`
+    - 공식 `display_name`이 있으면 우선 사용하고, 없을 때만 정규식 기반 표시 라벨 정제 후 접미사 `(최신)` 부여 (예: `gemini-4.0-argon-preview` → `Gemini 4.0 Argon (최신)`)
     - 공급자/모델명 기반 `icon_key` 자동 결정 (`gemini`, `claude`, `gpt`, `generic`)
     - 공급자별 기본 추론 파라미터 매핑 (Gemini: `thinking_level`, Claude/OpenAI: `effort`)
-  - 검증: 키 중복 금지, `reasoning`에 3단계가 모두 있어야 함, `provider`·`endpoint` 허용 값 확인, `icon_key` 허용 값(`gemini`/`claude`/`gpt`/`generic`)
+  - 검증: 키 중복 금지, 정적 카탈로그 모델은 `reasoning`에 3단계가 모두 있어야 함, `provider`·`endpoint` 허용 값 확인, `icon_key` 허용 값(`gemini`/`claude`/`gpt`/`generic`)
   - `models.json`은 예시 항목 몇 개로 시작 (실제 목록은 3-6에서 확정)
   - `ai/__init__.py`: AI 패키지 import 실패 시 `AI_AVAILABLE = False` (명세 N4)
 - 완료 조건 / 테스트 (`test_ai_catalog.py`)
@@ -69,7 +69,7 @@ flowchart LR
   - 3단계 중 하나라도 없으면 로드 실패
   - 키 중복이면 로드 실패
   - 모르는 `icon_key`면 로드 실패
-  - 동적 모델 합성: 신규 모델 ID에 대해 라벨 정제, `(최신)` 접미사, `icon_key` 자동 판별 검증
+  - 동적 모델 합성: 공식 `display_name` 우선 적용 검증, 미제공 시 정규식 라벨 정제·`(최신)` 접미사·`icon_key` 자동 판별 검증
 
 ### 1-2. 가능한 행동 목록
 - 파일: `ai/legal.py`
@@ -100,9 +100,9 @@ flowchart LR
 - 파일: `ai/parse.py`
 - 작업: `parse_action(text, legal) -> dict` (클라이언트 메시지와 같은 형식, `preset_id` 및 맥락 치환 대사 텍스트 포함) 또는 `ParseError`
   - 코드 블록·앞뒤 잡문 제거 후 첫 JSON 객체
-  - `action` → `type` 변환, 필드 타입 검사, `legal`에 없는 값이면 오류, `preset_id` 검증 및 맥락 템플릿(`{claim}` 등) 치환 대사 생성
+  - `action` → `type` 변환, 필드 타입 검사, `legal`에 없는 값이면 오류, `preset_id` 검증 및 맥락 템플릿(`{claim}` 등) 치환 대사 생성 (`preset_id`만 잘못된 경우 행동은 유지하고 대사만 무시)
 - 완료 조건 / 테스트 (`test_ai_parse.py`)
-  - 정상 4종(`play`, `declare`, `peek`, `pass`) 및 `preset_id` 정상 파싱/템플릿 치환
+  - 정상 행동(`play`, `declare`, `peek`, `pass`, `use_exploit`) 및 `preset_id` 정상 파싱/템플릿 치환
   - 코드 블록으로 감싼 응답
   - JSON 아님 / 필드 누락 / 목록에 없는 카드 → `ParseError`
   - 확인 전 `pass`, 확인 후 `declare` → `ParseError`
@@ -117,17 +117,19 @@ flowchart LR
 - 작업
   - `ProviderRequest(model: ModelSpec, reasoning, system, user, timeout_s)`
   - `ProviderResult(text, model_id, input_tokens, output_tokens)`
+  - `DiscoveredModel(model_id: str, display_name: str | None = None)`
   - `class Provider(Protocol): async def complete(self, req, secret) -> ProviderResult` — 실패 시 `AiError`
-  - `async def list_models(self, secret, meta) -> list[str]`
+  - `async def list_models(self, secret, meta) -> list[DiscoveredModel]`
+  - `async def probe_model(self, model_id, secret, meta) -> DiscoveredModel` — 1토큰 최소 요청으로 단건 모델 호출 가능 여부 검증
   - `FakeProvider`: 미리 넣은 응답·`AiError`·지연을 차례로 돌려주고, 받은 요청을 기록
-- 완료 조건 / 테스트 (`test_ai_fake_provider.py`): 응답 순서, 오류, 지연(짧은 값), 요청 기록
+- 완료 조건 / 테스트 (`test_ai_fake_provider.py`): 응답 순서, 오류, 지연(짧은 값), 요청 기록, 단건 `probe_model` 검증
 
 ### 1-7. 이중 키 암호화와 AI 지갑
 - 파일: `ai/credentials.py`, `requirements-ai.txt`(`cryptography`)
 - 작업 (명세 6.3~6.5)
-  - `derive_wallet_key(master_key, device_key, wallet_id)` — HKDF-SHA256
+  - `derive_wallet_key(master_key, device_key, wallet_id)` — HKDF-SHA256 도메인 분리 (`info=b"vp-wallet-enc-v1"` / 확인용 해시는 `info=b"vp-wallet-auth-v1"`)
   - `encrypt(wallet_key, plaintext, aad)`, `decrypt(...)` — AES-256-GCM, 96비트 무작위 nonce
-  - 지갑 확인값: 기기 키로 만든 해시를 저장, 열 때 비교
+  - 지갑 확인값: 도메인 분리된 확인 키 해시를 저장, 열 때 상수 시간(`hmac.compare_digest`) 비교
   - `OpenWallet` (메모리 전용, `repr`에 키 노출 금지)
   - `CredentialStore` 인터페이스, `JsonFileCredentialStore` (`server/data/ai_wallets.json`, 암호문만 저장)
   - `mask_hint(secret)` → `…a1B2`
@@ -138,11 +140,12 @@ flowchart LR
   - `repr(OpenWallet)`, `repr(credential)`에 비밀·키가 없음
   - 다른 지갑의 인증 정보는 조회·삭제 불가
 
-### 1-8. 사용 한도
+### 1-8. 사용 한도 및 일일 집계 영속화
 - 파일: `ai/limits.py`, `ai/presets.json`
 - 작업 (명세 7장)
   - 프리셋 로드 (`gemini_free`, `gemini_paid`, `openai_default`, `anthropic_default`, `custom`)
-  - `UsageLimiter`: 인증 정보별 분당 호출(슬라이딩 윈도), 하루 호출(프리셋의 초기화 시각 기준), 판별 호출 집계
+  - `UsageLimiter`: 인증 정보별 비동기 Lock 직렬화, 분당 호출(슬라이딩 윈도), 하루 호출(프리셋의 초기화 시각 기준), 판별 호출 집계
+  - 일일 누적 호출·토큰 수 디스크 영속화 (`server/data/ai_usage.json` 로드 및 플러시)
   - `async acquire(credential_id, game_id, deadline) -> Allowed | LimitReached(kind, reset_at)` — 분당 한도면 마감 안에서 기다림
   - `estimate_wait(rpm, ai_count)` — 대기실 안내용
   - 시계 주입 가능 (테스트용)
@@ -151,6 +154,7 @@ flowchart LR
   - 대기가 마감을 넘으면 `LimitReached`
   - 하루 한도·판 한도 도달
   - 초기화 시각이 지나면 하루 집계가 다시 0
+  - 파일 저장 후 새 `UsageLimiter` 인스턴스로 재로드해도 당일 누적치 유지
 
 ### 1-9. 관전자 view
 - 파일: `ai/spectate.py`
@@ -164,9 +168,9 @@ flowchart LR
 - 파일: `ai/seat.py`, `ai/nicknames.py`
 - 작업
   - `AiSeat` dataclass (명세 5.1)
-  - `validate_new_seat(model_key, credential, reasoning)`: 카탈로그에 있음, 그 인증 정보에서 확인된 모델, 3단계 중 하나
+  - `validate_new_seat(model_key, credential, reasoning)`: 카탈로그 또는 해당 인증 정보에서 확인된 동적 모델, 3단계 중 하나
   - `assign_nicknames(ai_seats, taken_names, rng)`: 목록에서 겹치지 않게 배정 (목록이 모자라면 `이름2`)
-  - `display_subtitle(seat)` → `"Gemini 3.8 Flash · 높음"`
+  - `display_subtitle(seat)` → `"Gemini 3.8 Flash · 높음"` (추론 미지원 폴백 시 `"모델명 · 기본"`)
 - 완료 조건 / 테스트 (`test_ai_seat.py`)
   - 잘못된 모델·인증 정보·추론 수준 거부
   - 닉네임이 서로, 그리고 사람 닉네임과 겹치지 않음
@@ -175,21 +179,22 @@ flowchart LR
 ### 1-11. AiRunner
 - 파일: `ai/runner.py`
 - 작업 (명세 5.2~5.3). 로비에 직접 의존하지 않고 콜백을 주입받는다.
-  - `AiRunner(submit, provider_for, open_secret, limiter, catalog, clock)`
-  - `feed(ai_sid, msg)`: `game_event`는 좌석별 기록에 추가, `game_state`가 내 차례면 호출 시작
-  - 호출 시작 시 좌석 설정 복사 → 한도 대기 → provider 호출 (신규 모델 400 비호환 오류 시 추론 파라미터 제거 후 1회 자동 재시도) → 해석 → `submit(ai_sid, seq, action, notice)`
+  - `AiRunner(submit, provider_for, open_secret, limiter, catalog, clock, bot_delay_s=1.5, deadline_s=75.0)`
+  - `feed(ai_sid, msg)`: `game_event`는 좌석별 기록에 추가, `game_state`가 내 차례면 비동기 태스크(`asyncio.create_task`)로 호출 시작
+  - **마감 안전 마진**: 작업 마감 시각은 `now + deadline_s - 3.0`으로 설정해 로비 `_auto_play`와의 동시 제출 경합 방지
+  - **최소 표시 간격 보장 (Re-entrancy 방어)**: 정상 LLM 응답, `FALLBACK` 상태의 규칙 봇 대체 응답, `CHOOSE_EXPLOIT` 모두 시작 후 최소 `bot_delay_s`(1.5초)가 경과한 뒤에 `submit(ai_sid, seq, action, notice)` 호출
+  - **400 비호환 폴백 및 상태 캐싱**: 동적 모델이 추론 파라미터 400 비호환 오류를 반환하면 추론 파라미터를 제거해 1회 자동 재시도하고, 성공 시 해당 모델 스펙에 `supports_reasoning = False`를 캐싱하여 다음 턴부터는 즉시 일반 호출 수행
   - 실패 시 `bot.decide(view)`로 대체 행동 + `AI_FALLBACK` 알림
   - 새 `seq`가 오면 진행 중 태스크 취소
   - 연속 실패 3회·`AUTH`·`LIMIT`(하루/판)·`MODEL`이면 판 끝까지 규칙 봇
-  - `CHOOSE_EXPLOIT`은 바로 규칙 봇
 - 완료 조건 / 테스트 (`test_ai_runner.py`, `IsolatedAsyncioTestCase` + `FakeProvider`)
-  - 정상 응답이 제출됨
+  - 정상 응답이 제출됨 (빠른 응답이어도 최소 `bot_delay_s` 이후 비동기 제출 확인)
   - 잘못된 응답·오류·타임아웃 → 규칙 봇 행동 + `AI_FALLBACK`
-  - 신규 동적 모델의 400 비호환 오류 발생 시 파라미터 제거 후 1회 재시도 성공
+  - 신규 동적 모델의 400 비호환 오류 발생 시 파라미터 제거 후 1회 재시도 성공, 그리고 **다음 턴 호출 시 처음부터 추론 파라미터 없이 1회만 호출되는지(캐싱) 확인**
   - 응답 도중 `seq`가 바뀌면 제출하지 않음
   - 우회: `peek` 제출 → 다음 `game_state`(카드 보임)에서 두 번째 호출 → `pass` 제출
   - 호출 중 추론 수준을 바꾸면 그 호출은 이전 값, 다음 호출은 새 값 (FakeProvider 요청 기록으로 확인)
-  - 연속 3회 실패 후에는 provider를 부르지 않음
+  - 연속 3회 실패 후에는 provider를 부르지 않고 `bot_delay_s` 간격으로 규칙 봇 행동 제출
 
 ---
 
@@ -197,18 +202,18 @@ flowchart LR
 
 ### 2-1. 로비 hook 지점
 - 파일: `virus_poker/lobby.py` (요청 001에서 합의한 줄만), `ai/hooks.py`의 `NullHooks`
-- 작업: 요청 001 목록대로 hook 호출 추가. 기본값 `NullHooks`는 지금과 똑같이 동작
+- 작업: 요청 001 목록대로 hook 호출 및 `ai:` 가상 좌석 분기(`self.sessions[sid]` KeyError 방어, 관전자 퇴장 시 `s.id in room.seats` 검사) 추가. 기본값 `NullHooks`는 지금과 똑같이 동작
 - 완료 조건: 기존 테스트가 **한 줄도 고치지 않고** 통과. KRaleph0님 리뷰 완료
 
-### 2-2. AI 좌석 추가·수정·삭제, 역할 변경
+### 2-2. AI 좌석 추가·수정·삭제, 역할 변경, 대사 프리셋
 - 파일: `ai/hooks.py`
-- 작업: `add_ai_seat`, `update_ai_seat`, `remove_ai_seat`, `set_role` 핸들러, `room` 메시지에 `ai_seats`·`role` 추가
+- 작업: `add_ai_seat`, `update_ai_seat`, `remove_ai_seat`, `set_role`, `talk` 핸들러, `room` 메시지에 `ai_seats`·`role` 추가, 행동 및 `talk` 시 `TALK` 이벤트 브로드캐스트
 - 완료 조건 / 테스트 (`test_ai_lobby.py`)
   - 플레이어·관전자 모두 추가 가능, 정원 초과 거부
   - 소유자만 수정, 방장은 남의 AI 삭제 가능·수정 불가
   - 다른 사람 인증 정보 id로 추가 거부
   - 대기실에서 소유자가 나가면 그 사람의 AI 삭제
-  - 관전자는 정원에 포함되지 않음
+  - 관전자는 정원에 포함되지 않음, 게임 중 관전자가 나가도 `ValueError` 없이 정상 퇴장
 
 ### 2-3. AI 포함 게임 시작
 - 작업: 좌석 = 플레이어 + AI 좌석(`ai:<id>`), 닉네임 배정, `game_state.seats[i].ai`
@@ -234,19 +239,19 @@ flowchart LR
   - 관전자의 게임 행동은 `error`
 
 ### 2-6. 게임 중 추론 수준 변경과 소유자 이탈
-- 작업: 게임 중 `update_ai_seat`는 `reasoning`만, `AI_REASONING_CHANGED` 이벤트, 소유자 이탈 시 그 AI는 규칙 봇
+- 작업: 게임 중 `update_ai_seat`는 `reasoning`만, `AI_REASONING_CHANGED` 이벤트, 소유자 명시적 이탈(`leave_room`) 시 그 AI는 규칙 봇
 - 완료 조건 / 테스트
   - 소유자가 아니면 거부
   - 게임 중 모델·인증 정보 변경 거부
-  - 소유자가 나가면 이후 그 좌석은 provider 호출 없이 규칙 봇
+  - 소유자가 `leave_room`으로 나가면 이후 그 좌석은 provider 호출 없이 규칙 봇
 
-### 2-7. 지갑·인증 정보·한도 메시지
-- 작업: `ai_wallet_open`, `add_credential`(확인·모델 조회 포함), `update_credential`, `remove_credential`, `check_credential`, `list_ai_models`, `ai_notice`, `ai_usage`
+### 2-7. 지갑·인증 정보·한도 메시지 및 세션 수명 유지
+- 작업: `ai_wallet_open`, `add_credential`(확인·모델 조회 포함), `probe_ai_model`(단건 모델 검증 등록), `update_credential`, `remove_credential`, `check_credential`, `list_ai_models`, `ai_notice`, `ai_usage`
 - 완료 조건 / 테스트
   - **가짜 비밀 문자열을 등록한 뒤 테스트 중 나온 모든 Outbox를 JSON 직렬화해 그 문자열이 없음**
   - 지갑을 열지 않은 세션은 인증 정보 요청 거부
   - 다른 세션의 지갑 인증 정보 접근 불가
-  - 세션 만료 시 메모리의 지갑 키 삭제
+  - **일시적 연결 끊김(`disconnect`) 후 재접속 유예 기간 동안에는 세션의 `OpenWallet`이 유지되어 AI 호출이 계속 동작하고, 세션 최종 만료(`_expire`) 시 메모리에서 지갑 키가 삭제됨**
 
 ### 2-8. app.py 연결
 - 파일: `server/app.py` (요청 001 합의 범위), `ai/hooks.py`
@@ -270,9 +275,9 @@ flowchart LR
 | 3-1 | Gemini — AI Studio (`gemini_provider.py`) | `thinking_level`/`thinking_budget` 대응, JSON 출력 설정, 429→`LIMIT`, 401/403→`AUTH`, 404→`MODEL`, 타임아웃→`TEMPORARY` |
 | 3-2 | Vertex AI — 서비스 계정 토큰(`vertex_auth.py`, `asyncio.to_thread`로 갱신), Vertex Gemini, Vertex Claude | 토큰 캐시·만료 전 갱신, 리전 반영, 오류 분류 |
 | 3-3 | OpenAI (`openai_provider.py`) | `reasoning.effort` 대응, 오류 분류 |
-| 3-4 | Anthropic (`anthropic_provider.py`) | `thinking` + `effort` 대응, 오류 분류 |
-| 3-5 | 등록 시 모델 조회 및 하이브리드 병합 (`list_models`) | 공급자 API 조회 → 텍스트 생성 모델 스마트 필터링(임베딩, DALL-E, TTS, 비전 전용 제외) → 정적 카탈로그와 병합(카탈로그 외 신규 텍스트 모델은 `DynamicModelSpec`으로 자동 합성 제공) |
-| 3-6 | `scripts/ai_probe.py` + 카탈로그 확정 | 실제 키로 카탈로그 모델 × 3단계 호출 성공, 미등록 동적 모델 400 Fallback 정상 동작 확인, `models.json`의 `verified_at` 기록, `presets.json` 값 확인 |
+| 3-4 | Anthropic (`anthropic_provider.py`) | `thinking` (`temperature` 제외, `max_tokens > budget_tokens`) + `effort` 대응, 오류 분류 |
+| 3-5 | 하이브리드 모델 탐색 (`list_models` & `probe_model`) | • AI Studio / Anthropic: 공식 `display_name` 우선 채택 및 비텍스트/구버전 스냅샷 필터링<br>• OpenAI: 허용 접두사 화이트리스트 + 비호환 변종(`realtime`, `audio`, `search`, 날짜 스냅샷) 차단<br>• Vertex AI 및 신규 모델: 1토큰 단건 요청(`probe_model`) 성공 시 `DynamicModelSpec` 합성 등록 |
+| 3-6 | `scripts/ai_probe.py` + 카탈로그 확정 | 실제 키로 카탈로그 모델 × 3단계 호출 성공, 단건 Probe 및 400 Fallback 상태 캐싱 동작 확인, `models.json`의 `verified_at` 기록, `presets.json` 값 확인 |
 
 ---
 
@@ -282,8 +287,8 @@ flowchart LR
 |---|---|---|
 | 4-0 | Android Studio 설치, 프로젝트 빌드 | `gradlew test` 통과, 에뮬레이터 실행 |
 | 4-1 | 모델 클래스와 JSON 해석 (`AiSeatInfo`, `ModelInfo`, `CredentialSummary`, `UsageSummary`) | JUnit 해석 테스트 |
-| 4-2 | 기기 키·지갑 (Android Keystore로 보호, 접속 후 `ai_wallet_open`) | 앱 재시작 후에도 같은 지갑, 키가 로그에 안 나옴 |
-| 4-3 | 설정 > AI 연결 화면 (목록, 등록 단계, 프리셋 안내, 파일 선택기, `FLAG_SECURE`) | 등록·수정·삭제·연결 확인 동작 |
+| 4-2 | 기기 키·지갑 (`SecureRandom` 32B `device_key`를 생성해 Android Keystore `AES/GCM/NoPadding` 키로 Envelope Wrapping 보관, 접속 후 복호화해 `ai_wallet_open` 전송) | 앱 재시작 후에도 같은 지갑 복원, 키가 로그에 안 나옴 |
+| 4-3 | 설정 > AI 연결 화면 (목록, 등록 단계, 프리셋 안내, 파일 선택기, 고급 모델 ID 직접 검증 추가, `FLAG_SECURE`) | 등록·수정·삭제·연결 확인·단건 모델 검증 동작 |
 | 4-4 | 대기실 AI 좌석 UI (추가, 카드 표시, 소유자·방장 권한, 역할 전환, 예상 대기 안내) | 권한별 버튼 표시가 맞음 |
 | 4-5 | 인게임 좌석 프로필 카드 UI (사람/AI 공통 규격, 닉네임·모델·추론 수준·아이콘, 하스스톤식 대사 휠 프리셋 메뉴, 말풍선 렌더링, 내 AI 추론 수준 변경) | 좌석별 프로필 및 하스스톤식 대사 프리셋/말풍선 렌더링 확인 |
 | 4-6 | 관전 화면 (읽기 전용, 전체 공개 시 손패 앞면, 좌석 터치 시 관전 따라가기) | 입력 불가, 공개 여부별 표시 및 뷰포트 전환 |

@@ -1,14 +1,22 @@
-# 바이러스 포커 — AI 참가자 · 관전자 기능 명세 (v0.2)
+# 바이러스 포커 — AI 참가자 · 관전자 기능 명세 (v0.3)
 
 - 작성: semplicevita
 - 기준 코드: `main` 브랜치 `8c78b87` (2026-10-15)
 - 범위: AI 참가자(LLM 좌석), 관전자 모드, AI API 인증 정보 관리, 추론 수준, 사용 한도, AI 오류 처리
 - 표기
   - **[확정]** 합의된 요구사항
-  - **[협의]** KRaleph0님과 정해야 하는 것 (11장)
+  - **[협의]** KRaleph0님과 정해야 하는 것 (13장)
 - 게임 규칙은 `# 바이러스 포커 — 확정 결정사항 (재논의 전 먼저 확인).md`를 따른다. 이 기능은 규칙을 바꾸지 않는다.
 - 구현 순서와 단계별 완료 조건: `docs/AI_IMPLEMENTATION_PLAN.md`
 - 게임·로비 쪽에 먼저 필요한 작업 요청: `docs/requests/`
+
+### 개정 이력
+
+| 버전 | 주요 변경 내용 |
+|---|---|
+| v0.1 | 초기 아키텍처, 가상 세션(`ai:<id>`), 이중 키 암호화, 로비 Hook 인터페이스 정의 |
+| v0.2 | 좌석 프로필 카드 UI 일관화, 하스스톤식 대사 프리셋(Emote), 익스플로잇 단계적 지원, 하이브리드 모델 탐색 도입 |
+| v0.3 | 4대 공급자 실제 API 스펙 대조 검증 반영 (공식 `display_name` 우선 채택, OpenAI 변종 필터, Vertex AI 및 신규 모델 단건 Direct Probe 검증, 400 Fallback 상태 캐싱, Android Keystore Envelope Wrapping, 로비 비동기 재진입 방어 및 세션 수명주기 정합성 보완) |
 
 ### 설계 방향
 
@@ -244,9 +252,9 @@ sequenceDiagram
 
 - **방당 동시 호출 1개.** 행동할 좌석은 항상 1명뿐이다.
 - **순번 검사.** 로비의 방에 행동이 적용될 때마다 1씩 오르는 `action_seq`를 두고, AI는 호출 시작 시점의 값을 함께 제출한다. 다르면 버린다. 순번이 바뀌면 진행 중인 호출은 취소한다.
-- **호출 타임아웃.** 기본 30초, 추론 수준 높음은 60초 (카탈로그에서 모델별로 덮어쓸 수 있음). 일시 오류는 남은 시간 안에서 1번만 재시도.
-- **로비 안전망.** AI 차례가 `AI_DEADLINE_S`(75초) 동안 끝나지 않으면 기존 `_auto_play`가 규칙 봇으로 1수 둔다. 사유 `AI_TIMEOUT`.
-- **표시 간격.** 행동 사이 최소 1.5초(기존 `BOT_DELAY_S`) — 관전자가 흐름을 따라갈 수 있게.
+- **호출 타임아웃 및 마감 안전 마진.** 기본 30초, 추론 수준 높음은 60초 (카탈로그에서 모델별로 덮어쓸 수 있음). 일시 오류는 남은 시간 안에서 1번만 재시도. 단, `AiRunner`의 전체 작업 마감(`deadline`)은 로비 `tick()`의 `_auto_play`와 동시 제출 경합(Race Condition)이 일어나지 않도록 항상 **`room.acted_at + AI_DEADLINE_S - 3.0초(안전 마진)`**로 계산한다.
+- **로비 안전망.** AI 차례가 `AI_DEADLINE_S`(75초) 동안 끝나지 않으면 기존 `_auto_play`가 규칙 봇으로 1수 둔다. 사유 `AI_TIMEOUT`. (`peek` 성공 시 `_act`에서 `room.acted_at`이 갱신되므로 2단계 `pass`에도 새로 75초가 부여된다.)
+- **비동기 분리 및 최소 표시 간격 (Re-entrancy 방어).** `AiRunner.feed()`는 정상 LLM 호출뿐 아니라 이미 `FALLBACK` 상태인 좌석의 규칙 봇 응답, `CHOOSE_EXPLOIT` 처리까지 **모든 경우에 반드시 비동기 태스크(`asyncio.create_task`)로 분리하고, 시작 시점으로부터 최소 1.5초(`BOT_DELAY_S`)가 지난 뒤에 `submit_ai_action`을 호출**한다. (`app.dispatch` 도중 동기 재진입으로 인해 `game_state`보다 다음 턴 `game_event`가 먼저 큐에 쌓이는 순서 역전을 막고, 전원 `FALLBACK` 판이 0초 만에 종료되는 현상을 방지하기 위함.)
 - **익스플로잇.** 기본 모드에서는 카드 심리전에 집중하며, 방 설정이 `exploits: true`인 게임에서는 인간 플레이어와의 완전한 동등성을 위해 LLM이 보유 익스플로잇을 인지하고 `use_exploit`을 호출할 수 있도록 프롬프트와 파서를 확장 지원한다. (`CHOOSE_EXPLOIT` 보유 한도 초과는 우선 규칙 봇 로직으로 안전 처리)
 - **연속 실패.** 같은 AI가 3번 연속 실패하거나 인증 실패·한도 도달이면 판 끝까지 규칙 봇이 맡는다 (상태 `FALLBACK`). 헛된 호출과 비용을 막기 위함.
 - **소유자 이탈.** 게임 중 소유자가 방을 나가면 그 AI는 판 끝까지 규칙 봇이 맡는다. 대기실에서 나가면 그 사람이 추가한 AI 좌석은 삭제된다.
@@ -257,18 +265,19 @@ sequenceDiagram
 - 시스템 지시: 게임 규칙 요약, 자기 좌석 번호, 출력 형식.
 - 상태: 그 좌석의 `view` + 보조 정보 (종류별로 확인 가능한 장수, 각 플레이어 격리소 위험도).
 - 최근 공개 기록: 그 좌석이 받은 `game_event` 최근 30개를 짧은 문장으로.
-- 지금 가능한 행동 목록 (카드 id, 좌석 번호, 주장 후보).
+- 지금 가능한 행동 목록 (카드 id, 좌석 번호, 주장 후보, 익스플로잇 모드 시 사용 가능 익스플로잇, 선택 가능한 대사 프리셋 `preset_id` 목록).
 
-**출력** — 공급자가 JSON 구조화 출력을 지원하면 사용하고, 아니면 프롬프트로 강제한다.
+**출력** — 공급자가 JSON 구조화 출력을 지원하면 사용하고, 아니면 프롬프트로 강제한다. 선택 필드로 하스스톤식 대사 프리셋 키(`preset_id`)를 함께 출력할 수 있다.
 
 ```json
-{"action": "play", "card_id": 12, "target": 2, "claim": "MEMZ"}
-{"action": "declare", "says_true": false}
+{"action": "play", "card_id": 12, "target": 2, "claim": "MEMZ", "preset_id": "CLAIM_TRUTH"}
+{"action": "declare", "says_true": false, "preset_id": "DOUBT"}
 {"action": "peek"}
-{"action": "pass", "target": 3, "claim": "WANNACRY"}
+{"action": "pass", "target": 3, "claim": "WANNACRY", "preset_id": "TAUNT"}
+{"action": "use_exploit", "target": 1, "card_id": 5}
 ```
 
-- `parse.py`는 코드 블록·잡문을 걷어 내고 JSON 객체 1개만 받는다. 형식이 틀리거나 목록에 없는 값이면 실패로 처리한다.
+- `parse.py`는 코드 블록·잡문을 걷어 내고 JSON 객체 1개만 받는다. 행동 형식이 틀리거나 `legal` 목록에 없는 값이면 실패로 처리한다 (`preset_id`만 잘못된 경우에는 행동은 살리고 대사만 무시한다).
 - 최종 합법성 판단은 `Game`이 한다.
 
 ---
@@ -289,22 +298,27 @@ sequenceDiagram
 
 ### 6.2 등록 시 확인과 모델 조회 (하이브리드 디스커버리)
 
-1. 형식 확인 (빈 값, 길이, Vertex JSON 필수 필드).
-2. 공급자에 모델 목록을 요청해 키가 유효한지 확인한다.
-   - OpenAI · Anthropic · AI Studio: 각 공급자의 모델 목록 API (`/v1/models`, `models.list` 등).
-   - Vertex AI: 서비스 계정 권한 확인 후 Vertex Model Garden 조회 또는 대표 엔드포인트 핑.
-3. **하이브리드 선택지 구성 (스마트 필터링):**
-   - **(A) 사전 검증 카탈로그 모델 (추천 목록):** 우리 서버 카탈로그(`models.json`)에 등록되어 3단계 추론과 동작이 완벽히 검증된 모델.
-   - **(B) 신규 모델 동적 감지 (최신 목록):** 카탈로그에 없더라도, 공급자 응답 중 아래 **스마트 필터**를 통과한 최신 텍스트/추론 모델을 자동으로 발굴하여 선택지에 포함한다:
-     - *제외 대상:* 이미지 전용(DALL-E, Imagen), 임베딩(embedding), 오디오(TTS/STT/Whisper), 모더레이션, 파인튜닝 전용 베이스 모델.
-     - *포함 대상:* 텍스트 생성(`generateContent`, `chat.completions`) 기능이 있는 핵심 플래그십/프리뷰 라인업 (`gemini-*`, `claude-*`, `gpt-*`, `o1-*`, `o3-*` 등).
-4. **동적 감지 모델의 표시명 및 아이콘 자동 포맷팅:**
-   - 정규식 파서가 모델 ID를 분석하여 자동으로 공식 아이콘 키(`gemini`, `claude`, `gpt`)를 매핑하고, 사용자에게 친숙한 표시명(예: `claude-fable-5-1-preview` → `Claude Fable 5.1 (최신)`)으로 가공한다.
-5. **동적 감지 모델의 추론 파라미터 안전 처리 (Graceful Fallback):**
-   - 카탈로그에 없는 신규 모델은 공급자의 표준 추론 옵션(Gemini는 `thinking_level`, Claude/OpenAI는 `effort`)을 기본 적용한다.
-   - 만약 신규 모델이 해당 추론 파라미터를 지원하지 않아 400 오류가 발생하면, 서버가 즉시 **추론 파라미터를 제거한 일반 요청으로 자동 재시도**하여 게임이 멈추지 않게 보호한다.
+> [!IMPORTANT]
+> **설계 근거 (공급자별 모델 목록 API의 실제 스키마 차이)**
+> 1. **Google AI Studio (`models.list`)** 및 **Anthropic (`GET /v1/models`)**은 응답에 공식 표시 이름(`display_name`)을 직접 포함하므로 어설픈 정규식 이름 합성 대신 공식 `display_name`을 1순위로 채택한다.
+> 2. **OpenAI (`GET /v1/models`)**는 응답에 `id`, `created`, `owned_by` 3개 필드만 반환하며 **채팅 생성 가능 여부(capability) 필드가 전혀 없다.** 또한 `realtime`, `audio`, `search`, 날짜별 스냅샷 등 수십 개의 변종이 섞여 나오므로 단순 블랙리스트가 아닌 엄격한 정규식 화이트리스트+변종 차단 필터가 필수다.
+> 3. **Vertex AI**는 일반 `Vertex AI User` 서비스 계정으로 활성화된 전체 모델이나 파트너 모델(Anthropic Claude — GCP 콘솔에서 모델별 개별 약관 동의·활성화 필요) 목록을 조회하는 단일 API가 없고 모델마다 지원 리전이 다르다. 따라서 Vertex AI는 **정적 카탈로그 선택 + 모델 ID 단건 직접 검증(Direct Probe)** 방식으로 해결한다.
 
-> API 키 자체에는 "어떤 모델용"이라는 정보가 없다. 하나의 키로 여러 모델을 쓸 수 있으므로, 서버가 키로 쓸 수 있는 모델(카탈로그 검증 모델 + 최신 동적 감지 모델)을 조회하고 사용자는 그중에서 버튼으로 고르는 방식이다. 무료/유료 등급도 키만으로는 알 수 없어서, 사용 한도 프리셋은 사용자가 고른다 (7장).
+1. 형식 확인 (빈 값, 길이, Vertex JSON 필수 필드).
+2. 공급자 연결 확인 및 **3-Track 하이브리드 모델 탐색**:
+   - **(A) 사전 검증 카탈로그 모델 (`models.json`, 추천 목록):** 서버 카탈로그에 등록되어 3단계 추론 파라미터와 동작이 사전 검증된 모델.
+   - **(B) 공급자 목록 API 스마트 필터링 (AI Studio · Anthropic · OpenAI):**
+     - **AI Studio:** `supported_actions`에 `"generateContent"`가 있는 모델 중 비텍스트 변종(`tts`, `image`, `vision`, `embedding`, `-001` 등)을 제외하고 공식 `display_name`을 사용한다.
+     - **Anthropic:** `/v1/models` 응답의 공식 `id`와 `display_name`을 사용하며, 동일 라인업의 구버전 날짜 스냅샷은 최신 1개로 병합한다.
+     - **OpenAI:** 허용 접두사(`^gpt-[4-9]`, `^o[1-9]`) 화이트리스트 통과 후, 비호환 변종(`realtime`, `audio`, `transcribe`, `tts`, `search`, `instruct`, `moderation`, `computer-use`) 및 날짜 스냅샷(`-\d{4}-\d{2}-\d{2}$`)을 제외한다.
+   - **(C) 모델 ID 단건 직접 검증 등록 (Direct Probe — Vertex AI 기본 및 전 공급자 고급 옵션):**
+     - 카탈로그나 목록 API에 아직 잡히지 않는 최신 출시 모델(또는 Vertex AI의 파트너 모델)은 사용자가 모델 ID 문자열(예: `claude-opus-5-5@20261101`, `gemini-4.0-argon`)과 리전을 입력하면, 서버가 즉시 **1토큰 최소 요청(`max_tokens=1`)을 실제 호출(Probe)**하여 `200 OK`가 확인된 경우에만 해당 지갑의 사용 가능 모델로 등록한다 (`probe_ai_model`). 서버가 실제 호출 성공을 검증하므로 가짜 모델명 사칭(R2-1)은 불가능하다.
+3. **동적 감지 모델의 표시명 및 아이콘 매핑:**
+   - API가 `display_name`을 제공하면 이를 우선 사용하고, 없을 때만 정규식 파서로 모델 ID를 정제하여 `(최신)` 접미사를 붙인다. 아이콘 키(`gemini`, `claude`, `gpt`, `generic`)는 공급자 및 모델 접두사로 자동 매핑한다.
+4. **동적 감지 모델의 추론 파라미터 안전 처리 및 상태 캐싱:**
+   - 공급자별 추론 파라미터 제약 조건(예: Anthropic `thinking` 활성화 시 `temperature` 커스텀 금지 및 `max_tokens > budget_tokens` 보장)을 엄격히 지킨다.
+   - 만약 동적 모델이 추론 파라미터를 지원하지 않아 **400 Bad Request**가 발생하면, 즉시 **추론 파라미터를 제거한 일반 요청으로 1회 자동 재시도**한다.
+   - **폴백 상태 캐싱:** 일반 요청 재시도가 성공하면 런타임에 해당 동적 모델의 `supports_reasoning = False`를 캐싱하여, **다음 턴부터는 매번 400 에러를 반복하지 않고 즉시 일반 호출**을 수행하며 인게임 추론 수준 표기를 `기본`(변경 불가)으로 동기화한다.
 
 ### 6.3 저장 형식
 
@@ -315,7 +329,7 @@ StoredCredential
   alias         : str    # 사용자가 붙인 별칭 (최대 20자, 본인에게만 표시)
   provider      : str    # openai / anthropic / gemini / vertex
   public_meta   : dict   # 비밀 아닌 정보: Vertex project_id·리전·서비스 계정 이메일, 키 힌트(뒤 4자리)
-  models        : list   # 6.2에서 확인된 카탈로그 모델 키
+  models        : list   # 6.2에서 확인된 모델 키 목록 (정적 카탈로그 키 및 검증된 동적 모델 스펙)
   limits        : dict   # 7장
   ciphertext, nonce, key_version
   created_at, last_used_at, last_status
@@ -323,17 +337,21 @@ StoredCredential
 
 저장 위치: 계정·DB가 생기기 전에는 `server/data/ai_wallets.json` (암호문만 저장, git 제외). 저장소 인터페이스 뒤에 두어 나중에 DB로 바꾼다.
 
-### 6.4 이중 키 암호화
+### 6.4 이중 키 암호화 및 Android Keystore 래핑
 
 비밀 값은 **서버 마스터 키**와 **사용자 기기 키** 두 개가 모두 있어야 복호화되게 한다.
 
 ```text
 서버 마스터 키 (환경 변수 VP_CREDENTIAL_KEY, 32바이트) ─┐
                                                         ├─ HKDF-SHA256 ─→ 지갑 키 ─→ AES-256-GCM
-사용자 기기 키 (앱이 생성, Android Keystore에 보관)  ───┘                    (AAD = wallet_id + credential id)
+사용자 기기 키 (SecureRandom 32B, Keystore로 래핑 보관) ─┘                   (AAD = wallet_id + credential id)
 ```
 
-- **기기 키**: 앱이 처음 실행될 때 무작위 32바이트를 만들어 Android Keystore로 보호해 저장한다. 접속할 때마다 서버에 보내고, 서버는 세션 메모리에만 들고 있다가 세션이 끝나면 지운다. 서버는 기기 키를 저장하지 않는다 (지갑 확인용 해시만 저장).
+- **기기 키와 Android Keystore Envelope Encryption**:
+  - Android Keystore 내부에서 생성한 하드웨어 대칭키(`SecretKey`)는 보안 모듈 밖으로 원시 바이트를 추출할 수 없다(`getEncoded() == null`).
+  - 따라서 앱 최초 실행 시 `SecureRandom`으로 무작위 32바이트 `device_key`를 생성하고, Android Keystore 내에 생성한 `AES/GCM/NoPadding` 마스터 키로 이 `device_key`를 **암호화(Wrapping)하여 로컬 저장소(`SharedPreferences`)에 보관**한다. 앱 실행 시 Keystore로 복호화한 32바이트 `device_key`를 서버에 보내고, 서버는 세션 메모리에만 들고 있다가 세션 만료 시 파기한다.
+- **HKDF 도메인 분리 (Key Separation)**:
+  - 암복호화용 `wallet_key`(`info=b"vp-wallet-enc-v1"`)와 지갑 소유권 검증 해시(`info=b"vp-wallet-auth-v1"`)는 서로 다른 HKDF `info` 문자열로 파생해 저장 파일에 기록한다.
 - **서버 마스터 키**: 저장소·DB에 두지 않고 서버 환경 변수로만 받는다. 없으면 AI 인증 정보 기능이 꺼진다.
 - 그 결과
   - 저장 파일(또는 DB)이 유출되어도 복호화할 수 없다.
@@ -342,10 +360,14 @@ StoredCredential
 - 한계 (사용자 안내에 포함): 서버가 사용자 대신 API를 호출하는 구조이므로 호출 순간에는 서버 메모리에 평문이 존재한다. 운영자가 서버 코드를 악의적으로 바꾸는 경우까지 막을 수는 없다. 그래서 **전용 키 사용과 공급자 콘솔의 사용 한도 설정**을 함께 권장한다.
 - 앱을 지우거나 기기를 바꾸면 기기 키가 사라져 저장된 인증 정보를 쓸 수 없다 → 다시 등록하도록 안내한다 (API 키는 공급자 콘솔에서 언제든 다시 발급 가능).
 
-### 6.5 AI 지갑과 계정 시스템 연결
+### 6.5 AI 지갑과 세션 수명주기 연결
 
 - 계정이 생기기 전: 앱이 기기 키와 함께 `wallet_id`를 보관한다. 지갑 = 기기 하나. 로그인 기능이 아니라 "이 기기에 등록된 AI 인증 정보 묶음"이다.
 - 계정이 생긴 뒤: 지갑을 계정 id에 연결한다 (`owner_id = account_id`). 기기 키는 두 번째 키로 계속 쓴다.
+- **`OpenWallet`의 세션 수명 귀속 (일시적 연결 끊김 방어)**:
+  - 열린 지갑(`OpenWallet`)은 개별 WebSocket 연결(`app.py`의 `Connection`)이 아니라 **`Lobby`의 `Session` 수명주기**에 귀속된다.
+  - 따라서 게임 진행 중 소유자의 모바일 네트워크가 잠깐 끊겼다가 재접속(`hello` with `token`)하는 유예 시간 동안에도 메모리의 `OpenWallet`이 유지되어 그 사람의 AI 좌석이 규칙 봇으로 강등되지 않고 정상적으로 LLM을 호출한다.
+  - 세션이 최종 만료(`_expire`)되거나 종료될 때 메모리에서 지갑 키를 즉시 삭제한다.
 - 서버 코드는 아래 인터페이스만 보고 동작한다.
 
 ```python
@@ -357,8 +379,6 @@ class CredentialStore(Protocol):
     def remove(self, wallet: OpenWallet, credential_id: str) -> None: ...
     def open_secret(self, wallet: OpenWallet, credential_id: str) -> str: ...   # 호출 직전에만
 ```
-
-`OpenWallet`은 기기 키로 열린 지갑(세션 메모리에만 존재)이다.
 
 ### 6.6 노출 방지 규칙
 
@@ -373,7 +393,7 @@ class CredentialStore(Protocol):
 
 ## 7. 사용 한도와 프리셋
 
-### 7.1 항목
+### 7.1 항목 및 영속화
 
 | 항목 | 뜻 | 한도에 걸리면 |
 |---|---|---|
@@ -381,8 +401,9 @@ class CredentialStore(Protocol):
 | 하루 최대 호출 | 하루 요청 수 | 판 끝까지 규칙 봇 + 초기화 시각 안내 |
 | 한 판 최대 호출 | 이 키로 한 판에 쓸 요청 수 | 판 끝까지 규칙 봇 |
 
-- 한도는 **인증 정보 단위**로 센다. 같은 키로 AI 여러 명을 넣으면 한도를 나눠 쓴다.
+- 한도는 **인증 정보 단위**로 센다 (`credential_id`별 비동기 Lock으로 동시 예약 경합 방지). 같은 키로 AI 여러 명을 넣으면 한도를 나눠 쓴다.
 - 하루 집계 초기화 시각은 프리셋에 정한다 (AI Studio는 태평양 시간 자정 = 한국 시간 오후 4시(서머타임) 또는 5시).
+- **일일 사용량 영속화**: 서버 재시작 시 오늘 사용한 호출 수가 0으로 초기화되어 과금 보호가 풀리는 것을 막기 위해, 판 종료(`_finish`) 시점 및 일정 주기로 일일 누적 호출·토큰 수를 디스크(`server/data/ai_usage.json`)에 플러시(Flush)한다.
 
 ### 7.2 프리셋
 
@@ -433,6 +454,7 @@ class CredentialStore(Protocol):
 | `ai_wallet_open` | `wallet_id?`, `device_key` | 접속 후 지갑 열기. `wallet_id`가 없으면 새 지갑 생성 |
 | `list_ai_models` | — | 카탈로그 (모델 표시 이름, 공급자, 아이콘 키) |
 | `add_credential` | `provider`, `alias`, `secret`, `location?`, `limits` | 인증 정보 등록 → 확인·모델 조회 후 결과 |
+| `probe_ai_model` | `credential_id`, `model_id`, `location?` | 카탈로그·목록 외 신규 모델(또는 Vertex 파트너 모델) 1토큰 단건 검증 호출 후 사용 가능 모델에 추가 |
 | `update_credential` | `id`, `alias?`, `limits?` | 별칭·한도 변경 (비밀 값은 바꾸지 않음 — 바꾸려면 삭제 후 재등록) |
 | `remove_credential` | `id` | 삭제 |
 | `check_credential` | `id` | 연결 다시 확인 |
@@ -441,13 +463,14 @@ class CredentialStore(Protocol):
 | `remove_ai_seat` | `ai_id` | 대기실, 소유자 또는 방장 |
 | `set_role` | `role` (`player` / `spectator`) | 대기실, 본인 |
 | `update_room` | (기존 필드) + `reveal_to_spectators?` | 방장 |
+| `talk` | `preset_id` | 인게임 하스스톤식 대사 프리셋 발신 (사람 플레이어용, 행동 메시지에 `preset_id`를 함께 실어 보내도 됨) |
 
 ### 9.2 서버 → 클라이언트
 
 | type / 필드 | 내용 |
 |---|---|
 | `ai_wallet` | `wallet_id`, `credentials: [{id, alias, provider, hint, models, limits, usage_today, status}]` — 본인에게만 |
-| `ai_models` | `models: [{key, label, provider, icon_key}]` |
+| `ai_models` | `models: [{key, label, provider, icon_key, supports_reasoning}]` |
 | `room.members[].role` | `player` / `spectator` |
 | `room.ai_seats` | `[{ai_id, model_key, model_label, icon_key, reasoning, owner, owner_nickname}]` |
 | `room.reveal_to_spectators` | bool |
@@ -455,6 +478,7 @@ class CredentialStore(Protocol):
 | `spectator_state` | 관전자용 `seats`, `view`(10장), `timer`, `reveal` |
 | `game_event` `AI_FALLBACK` | `player`, `reason` — 규칙 봇이 대신 둠 |
 | `game_event` `AI_REASONING_CHANGED` | `player`, `reasoning` — 표시 갱신용 |
+| `game_event` `TALK` | `player`, `preset_id`, `text` — 사람·AI 좌석 프로필 카드 상단 말풍선 표시용 (맥락 템플릿 치환 완료 문자열 포함) |
 | `ai_notice` | `ai_id`, `kind`, `message` — 소유자에게만 |
 | `ai_usage` | 판 종료 시 소유자에게: AI별 호출 수·토큰 수 |
 
@@ -490,7 +514,7 @@ class CredentialStore(Protocol):
 
 | 화면 | 내용 |
 |---|---|
-| 설정 > AI 연결 | 인증 정보 목록 (별칭, 공급자 아이콘, 힌트, 쓸 수 있는 모델 수, 오늘 사용량, 상태). 추가: 공급자 선택 → 키 입력 또는 JSON 파일 선택 → 별칭 → 사용 한도 프리셋(설명 포함) → 확인 결과. 수정(별칭·한도), 삭제, 연결 확인 |
+| 설정 > AI 연결 | 인증 정보 목록 (별칭, 공급자 아이콘, 힌트, 쓸 수 있는 모델 수, 오늘 사용량, 상태). 추가: 공급자 선택 → 키 입력 또는 JSON 파일 선택 → 별칭 → 사용 한도 프리셋(설명 포함) → 확인 결과. 고급 옵션: 모델 ID 직접 검증 추가(`probe_ai_model`). 수정(별칭·한도), 삭제, 연결 확인 |
 | 대기실 | "AI 추가" (누구나) → 내 인증 정보 → 그 키로 쓸 수 있는 모델(공급자별, 아이콘) → 추론 수준(낮음/중간/높음). AI 좌석 카드: 아이콘, 모델, 추론 수준, 추가한 사람. 내 AI는 수정·삭제, 방장은 모든 AI 삭제. 내 역할 플레이어/관전자. 방 설정 "전체 공개 관전". 예상 대기 시간 안내 |
 | 인게임 (좌석 프로필) | **일관된 좌석 프로필 카드 UI**: 모든 좌석(사람/AI)이 동일한 규격의 프로필 카드 컴포넌트로 렌더링됨.<br>• **사람**: 아바타 아이콘 + 닉네임 + 보조 라벨 `플레이어`<br>• **AI**: 공급자 공식 로고 아이콘 + AI 닉네임 + 보조 라벨 `모델명 · 추론 수준` (예: `Gemini 3.8 Flash · 높음`) + 실시간 상태(생각 중 / 한도 대기 / 봇 대체)<br>• **테이블 토크 (하스스톤식 대사 프리셋)**: 자유 텍스트 직접 입력을 배제하고 모바일 최적화된 하스스톤 스타일 대사 휠/프리셋 버튼 제공. 맥락 템플릿 자동 치환(`"{claim} 맞아요. 진짜로요."`, `"이거 {claim} 절대 아닙니다"`) 지원. 사람과 AI가 동일한 프리셋 체계로 발신하여 프로필 카드 위에 말풍선(Speech Bubble) 렌더링<br>• 내 AI 좌석 터치 시 추론 수준 변경 팝업 제공 |
 | 관전 | 입력 없는 읽기 전용 게임 화면. 전체 공개 시 모든 손패 앞면. **관전 따라가기**: 관전자가 특정 좌석 카드를 터치하면 해당 플레이어 1인칭 시점으로 뷰포트 전환 |
@@ -498,13 +522,13 @@ class CredentialStore(Protocol):
 
 **좌석 아이콘**: 앱에 공식 브랜드 로고 및 기본 아바타 리소스를 내장하고, 서버는 `icon_key`(`gemini`, `claude`, `gpt`, `generic`)만 전송한다. 미등록 키는 `generic` 기본 아이콘으로 폴백된다.
 
-**추론 수준 표기**: 화면에는 `낮음 / 중간 / 높음`, 데이터는 `low / medium / high`.
+**추론 수준 표기**: 화면에는 `낮음 / 중간 / 높음`, 데이터는 `low / medium / high` (단, 동적 모델이 추론 파라미터 미지원으로 확인되어 폴백 캐싱된 경우 `기본`으로 표시하고 변경을 비활성화한다).
 
 ---
 
 ## 12. 모델 카탈로그와 동적 모델 지원 (하이브리드)
 
-우리 시스템은 **(1) 사전 검증 정적 카탈로그(`models.json`)**와 **(2) 최신 신규 모델 동적 감지 파서**의 하이브리드 체계로 동작한다. 향후 런타임 환경에서 공급자의 신규 모델이 출시되더라도 코드 수정이나 서버 재배포 없이 즉시 호환되도록 설계한다.
+우리 시스템은 **(1) 사전 검증 정적 카탈로그(`models.json`)**, **(2) 공급자 API 스마트 필터링**, **(3) 단건 직접 검증(Direct Probe)**의 3중 하이브리드 체계로 동작한다. 향후 런타임 환경에서 공급자의 신규 모델이 출시되더라도 코드 수정이나 서버 재배포 없이 즉시 호환되도록 설계한다.
 
 ### 12.1 정적 카탈로그 (`models.json`)
 
@@ -530,21 +554,23 @@ class CredentialStore(Protocol):
 }
 ```
 
-### 12.2 동적 감지 모델 사양 자동 합성 (`DynamicModelSpec`)
+### 12.2 동적 감지 및 Direct Probe 모델 사양 합성 (`DynamicModelSpec`)
 
-카탈로그에 없는 신규 모델이 공급자 API에서 발견되면, 서버가 런타임에 아래 규칙으로 `ModelSpec`을 자동 합성한다:
+카탈로그에 없는 신규 모델이 목록 조회(6.2 B) 또는 단건 직접 검증(6.2 C)에서 확인되면, 서버가 런타임에 아래 규칙으로 `ModelSpec`을 자동 합성한다:
 
-1. **표시 라벨 포맷팅:**
-   - 정규식으로 버전/이름을 정제하고 접미사 `(최신)` 부여 (예: `gemini-4.0-argon-preview` → `Gemini 4.0 Argon (최신)`).
+1. **표시 라벨 결정:**
+   - 공급자 API가 공식 `display_name`을 반환한 경우(AI Studio, Anthropic) 이를 그대로 사용하고 접미사 `(최신)`을 부여한다.
+   - `display_name`이 없는 경우(OpenAI `/v1/models`, Direct Probe)에만 정규식으로 모델 ID의 버전·이름을 정제하고 `(최신)`을 부여한다 (예: `gemini-4.0-argon-preview` → `Gemini 4.0 Argon (최신)`).
 2. **아이콘 키 결정:**
    - `gemini` 포함 → `gemini`
    - `claude` 포함 → `claude`
-   - `gpt` 또는 `o1`/`o3` 등 포함 → `gpt`
+   - `gpt` 또는 `^o[1-9]` 포함 → `gpt`
    - 그 외 알 수 없는 경우 → `generic`
-3. **추론 파라미터 매핑 및 400 Fallback:**
+3. **추론 파라미터 매핑 및 400 Fallback 상태 캐싱:**
    - Gemini 신규 모델: 기본 `thinking_config.thinking_level = low / medium / high` 적용.
-   - Claude/OpenAI 신규 모델: 기본 `effort = low / medium / high` 적용.
-   - **방어 로직:** 신규 모델 호출 시 공급자로부터 파라미터 비호환(400 Bad Request)이 반환되면, 즉시 추론 파라미터를 제거한 표준 호출로 자동 1회 재시도하여 중단을 방지한다.
+   - Claude 신규 모델: 기본 `thinking: {"type": "adaptive"}` + `output_config.effort = low / medium / high` 적용 (단, `thinking` 활성화 시 `temperature` 설정을 제외하고 `max_tokens > budget_tokens` 보장).
+   - OpenAI 신규 모델: 기본 `reasoning.effort = low / medium / high` 적용.
+   - **방어 및 상태 캐싱:** 신규 모델 호출 시 공급자로부터 추론 파라미터 비호환(400 Bad Request)이 반환되면, 즉시 추론 파라미터를 제거한 표준 호출로 자동 1회 재시도한다. 이 재시도가 성공하면 해당 동적 모델 스펙에 `supports_reasoning = False`를 런타임 캐싱하여 **다음 턴부터는 400 에러 없이 즉시 표준 호출**을 수행하고, 좌석의 추론 수준 표기를 `기본`으로 전환한다 (`AI_REASONING_CHANGED`).
 
 ### 12.3 공급자별 추론 파라미터 대응표
 
