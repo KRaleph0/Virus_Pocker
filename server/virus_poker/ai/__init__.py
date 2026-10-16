@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 try:
+    import cryptography as _cryptography  # noqa: F401
     from .levels import ReasoningLevel
     from .catalog import ModelCatalog, ModelSpec, load_catalog, synthesize_dynamic_model
     AI_AVAILABLE = True
