@@ -668,7 +668,10 @@ class AiRunner:
         await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
 
         secret = self._resolve_secret(st.seat)
-        provider = self._provider_for(st.model_spec.endpoint)
+        try:
+            provider = self._provider_for(st.model_spec.key)
+        except Exception:
+            provider = self._provider_for(st.model_spec.endpoint)
         names_list = self._seat_names_list(st, view)
         prompt_parts = build_prompt(view, st.history, names_list, persona=persona_snapshot)
 
