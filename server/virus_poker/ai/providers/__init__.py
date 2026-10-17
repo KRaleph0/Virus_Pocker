@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .anthropic_provider import AnthropicProvider
 from .base import DiscoveredModel, Provider, ProviderRequest, ProviderResult
+from .discovery import ProviderRegistry
 from .fake import FakeProvider
 from .gemini_provider import GeminiProvider
 from .openai_provider import OpenAIProvider
@@ -15,10 +16,12 @@ __all__ = [
     "GeminiProvider",
     "OpenAIProvider",
     "Provider",
+    "ProviderRegistry",
     "ProviderRequest",
     "ProviderResult",
     "VertexAuthManager",
 ]
+
 
 
 
