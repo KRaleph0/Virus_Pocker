@@ -7,9 +7,16 @@ private_docs/
 # 비밀 값 — API 키, 서비스 계정 JSON, 암호화 마스터 키 등
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 secrets/
 *.pem
+*service-account*.json
+*credentials*.json
 
-# 서버 실행 중 생기는 데이터 (AI 인증 정보 암호문 등)
+# 가상환경 및 서버 실행 중 생기는 데이터 (AI 인증 정보 암호문 등)
+server/.venv/
 server/data/
+
