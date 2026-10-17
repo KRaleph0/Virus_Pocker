@@ -32,13 +32,65 @@ from .limits import Allowed, LimitConfig, LimitReached, UsageLimiter
 from .parse import ParseError, parse_action
 from .prompt import build_prompt
 from .providers.base import Provider, ProviderRequest, ProviderResult
-from .seat import AiSeat, AiSeatStatus
+from .seat import AiPersona, AiSeat, AiSeatStatus
 
 DEFAULT_BOT_DELAY_S = 1.5
-DEFAULT_DEADLINE_S = 75.0
+DEFAULT_DEADLINE_S = 45.0
 SAFETY_MARGIN_S = 3.0
 MAX_CONSECUTIVE_FAILURES = 3
 MAX_EVENT_HISTORY = 60
+
+
+def compute_thinking_hint(
+    view: dict[str, Any] | None,
+    status: AiSeatStatus | str = AiSeatStatus.THINKING,
+) -> dict[str, str]:
+    """현재 게임 단계와 좌석 상태에 맞는 마이크로 행동 연출 힌트를 생성한다."""
+    st_enum = status if isinstance(status, AiSeatStatus) else AiSeatStatus(str(status))
+    if st_enum is AiSeatStatus.WAITING_LIMIT:
+        return {
+            "status": st_enum.value,
+            "hint_code": "WAITING_LIMIT",
+            "hint_text": "호출 간격 조절 중…",
+        }
+    if st_enum is AiSeatStatus.FALLBACK:
+        return {
+            "status": st_enum.value,
+            "hint_code": "FALLBACK",
+            "hint_text": "규칙 봇이 대신 판단하는 중…",
+        }
+    if st_enum is AiSeatStatus.READY:
+        return {
+            "status": st_enum.value,
+            "hint_code": "READY",
+            "hint_text": "",
+        }
+
+    phase = str((view or {}).get("phase") or "PLAY").upper()
+    transfer = (view or {}).get("transfer")
+    if phase == "RESPOND":
+        if isinstance(transfer, dict) and transfer.get("card") is not None:
+            return {
+                "status": st_enum.value,
+                "hint_code": "PEEKED_PLOTTING",
+                "hint_text": "카드를 몰래 확인하고 표정을 숨기는 중…",
+            }
+        return {
+            "status": st_enum.value,
+            "hint_code": "EVALUATING_CLAIM",
+            "hint_text": "상대의 주장을 의심할지 고민 중…",
+        }
+    if phase == "CHOOSE_EXPLOIT":
+        return {
+            "status": st_enum.value,
+            "hint_code": "CHOOSING_EXPLOIT",
+            "hint_text": "남길 익스플로잇 카드를 고르는 중…",
+        }
+    return {
+        "status": st_enum.value,
+        "hint_code": "SCANNING_HAND",
+        "hint_text": "손패를 스캔하며 타깃을 고르는 중…",
+    }
 
 
 @dataclass
@@ -93,6 +145,7 @@ class AiSeatStats:
     bluff_successes: int = 0
     challenge_attempts: int = 0
     challenge_hits: int = 0
+    awards: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def avg_latency_ms(self) -> int:
@@ -105,12 +158,85 @@ class AiSeatStats:
             "nickname": seat.nickname,
             "model_label": seat.model_label or seat.model_key,
             "reasoning": "default" if not seat.supports_reasoning else seat.reasoning.value,
+            "persona": seat.persona.value,
+            "persona_label": seat.persona.label,
+            "calls": self.calls,
             "avg_latency_ms": self.avg_latency_ms,
             "bluff_attempts": self.bluff_attempts,
             "bluff_successes": self.bluff_successes,
             "challenge_attempts": self.challenge_attempts,
             "challenge_hits": self.challenge_hits,
+            "awards": list(self.awards),
         }
+
+
+def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """판 종료 시 좌석별 통계를 비교해 AI 하이라이트 칭호 배지를 산출하고 각 항목의 awards에도 기록한다."""
+    for entry in seat_stats:
+        entry.setdefault("awards", [])
+
+    awards_out: list[dict[str, Any]] = []
+    if not seat_stats:
+        return awards_out
+
+    def _grant(entry: dict[str, Any], code: str, title: str, detail: str) -> None:
+        badge = {"code": code, "title": title, "detail": detail}
+        if not any(b.get("code") == code for b in entry["awards"]):
+            entry["awards"].append(badge)
+        awards_out.append(
+            {
+                "seat": entry.get("seat"),
+                "ai_id": entry.get("ai_id"),
+                "nickname": entry.get("nickname"),
+                "code": code,
+                "title": title,
+                "detail": detail,
+            }
+        )
+
+    # 1. 오늘의 사기꾼 (BEST_BLUFFER): 블러핑 성공 횟수 최다 (최소 1회 이상)
+    bluff_candidates = [e for e in seat_stats if int(e.get("bluff_successes", 0)) >= 1]
+    if bluff_candidates:
+        best_bluffer = max(
+            bluff_candidates,
+            key=lambda e: (
+                int(e.get("bluff_successes", 0)),
+                int(e.get("bluff_successes", 0)) / max(1, int(e.get("bluff_attempts", 1))),
+            ),
+        )
+        succ = int(best_bluffer.get("bluff_successes", 0))
+        att = int(best_bluffer.get("bluff_attempts", succ))
+        _grant(best_bluffer, "BEST_BLUFFER", "오늘의 사기꾼", f"블러핑 성공 {succ}/{att}회")
+
+    # 2. 인간 거짓말 탐지기 (SHARP_DETECTIVE): 의심 적중 횟수 최다 (최소 1회 이상)
+    detective_candidates = [e for e in seat_stats if int(e.get("challenge_hits", 0)) >= 1]
+    if detective_candidates:
+        best_detective = max(
+            detective_candidates,
+            key=lambda e: (
+                int(e.get("challenge_hits", 0)),
+                int(e.get("challenge_hits", 0)) / max(1, int(e.get("challenge_attempts", 1))),
+            ),
+        )
+        hits = int(best_detective.get("challenge_hits", 0))
+        att = int(best_detective.get("challenge_attempts", hits))
+        _grant(best_detective, "SHARP_DETECTIVE", "인간 거짓말 탐지기", f"거짓말 간파 {hits}/{att}회")
+
+    # 3. 번개 두뇌 (SPEED_DEMON): 평균 응답 시간 최단 (avg_latency_ms > 0)
+    speed_candidates = [e for e in seat_stats if int(e.get("avg_latency_ms", 0)) > 0]
+    if speed_candidates:
+        fastest = min(speed_candidates, key=lambda e: int(e.get("avg_latency_ms", 0)))
+        ms = int(fastest.get("avg_latency_ms", 0))
+        _grant(fastest, "SPEED_DEMON", "번개 두뇌", f"평균 응답 {ms}ms")
+
+    # 4. 무결점 포커페이스 (POKER_FACE): 블러핑 시도 2회 이상 & 성공률 100%
+    for entry in seat_stats:
+        att = int(entry.get("bluff_attempts", 0))
+        succ = int(entry.get("bluff_successes", 0))
+        if att >= 2 and succ == att:
+            _grant(entry, "POKER_FACE", "무결점 포커페이스", f"블러핑 {succ}전 전승")
+
+    return awards_out
 
 
 @dataclass
@@ -127,6 +253,7 @@ class _SeatRuntimeState:
     latest_seen_seq: int = -1
     task: asyncio.Task[None] | None = None
     last_reason: str | None = None
+    last_status_hint: dict[str, str] | None = None
     stats: AiSeatStats = field(default_factory=AiSeatStats)
 
 
@@ -146,6 +273,7 @@ class AiRunner:
         bot_delay_s: float = DEFAULT_BOT_DELAY_S,
         deadline_s: float = DEFAULT_DEADLINE_S,
         safety_margin_s: float = SAFETY_MARGIN_S,
+        on_status_change: Callable[[str, dict[str, Any]], Any] | None = None,
     ) -> None:
         self._submit = submit
         self._provider_for = provider_for
@@ -158,8 +286,24 @@ class AiRunner:
         self.bot_delay_s = float(bot_delay_s)
         self.deadline_s = float(deadline_s)
         self.safety_margin_s = float(safety_margin_s)
+        self._on_status_change = on_status_change
 
         self._seats: dict[str, _SeatRuntimeState] = {}
+
+    def _emit_status_hint(
+        self,
+        ai_sid: str,
+        st: _SeatRuntimeState,
+        view: dict[str, Any] | None,
+    ) -> dict[str, str]:
+        hint = compute_thinking_hint(view, st.seat.status)
+        st.last_status_hint = hint
+        if self._on_status_change is not None:
+            try:
+                self._on_status_change(ai_sid, dict(hint))
+            except Exception:
+                pass
+        return hint
 
     def register_seat(
         self,
@@ -215,6 +359,16 @@ class AiRunner:
         st = self._seats.get(key)
         return st.last_reason if st is not None else None
 
+    def get_status_hint(self, ai_sid: str) -> dict[str, str] | None:
+        key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
+        st = self._seats.get(key)
+        return dict(st.last_status_hint) if st is not None and st.last_status_hint else None
+
+    def get_stats(self, ai_sid: str) -> AiSeatStats | None:
+        key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
+        st = self._seats.get(key)
+        return st.stats if st is not None else None
+
     def update_reasoning(self, ai_sid: str, reasoning: str | ReasoningLevel) -> ReasoningLevel:
         """좌석의 추론 수준을 변경한다. 진행 중인 호출에는 영향을 주지 않고 다음 호출부터 적용된다."""
         key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
@@ -224,6 +378,17 @@ class AiRunner:
         level = reasoning if isinstance(reasoning, ReasoningLevel) else ReasoningLevel.from_str(reasoning)
         st.seat.reasoning = level
         return level
+
+    def update_persona(self, ai_sid: str, persona: str | AiPersona) -> AiPersona:
+        """좌석의 플레이스타일 페르소나를 변경한다. 다음 호출부터 적용된다."""
+        key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
+        st = self._seats.get(key)
+        if st is None:
+            raise KeyError(f"등록되지 않은 AI 좌석입니다: {ai_sid}")
+        p_enum = persona if isinstance(persona, AiPersona) else AiPersona.from_str(persona)
+        st.seat.persona = p_enum
+        return p_enum
+
 
     def mark_owner_left(self, owner_sid: str) -> None:
         """게임 도중 소유자가 방을 나가면 해당 소유자의 AI 좌석을 판 끝까지 규칙 봇(FALLBACK)으로 전환한다."""
@@ -306,8 +471,9 @@ class AiRunner:
         if st.task is not None and not st.task.done():
             st.task.cancel()
 
-        # 호출 시작 시점의 추론 수준을 스냅샷으로 고정 (진행 중 변경은 다음 호출부터 반영)
+        # 호출 시작 시점의 추론 수준 및 페르소나를 스냅샷으로 고정 (진행 중 변경은 다음 호출부터 반영)
         reasoning_snapshot = st.seat.reasoning
+        persona_snapshot = st.seat.persona
         timer_info = msg.get("timer") if isinstance(msg.get("timer"), dict) else None
 
         st.active_seq = seq
@@ -320,6 +486,7 @@ class AiRunner:
                 timer_info=timer_info,
                 legal=legal,
                 reasoning_snapshot=reasoning_snapshot,
+                persona_snapshot=persona_snapshot,
             )
         )
         st.task = task
@@ -393,6 +560,7 @@ class AiRunner:
         timer_info: dict[str, Any] | None,
         legal: LegalActions,
         reasoning_snapshot: ReasoningLevel,
+        persona_snapshot: AiPersona = AiPersona.BALANCED,
     ) -> None:
         start_time = self._clock()
         deadline = self._compute_deadline(start_time, timer_info)
@@ -406,6 +574,7 @@ class AiRunner:
         try:
             # 1. CHOOSE_EXPLOIT 등 LLM 비호출 단계 또는 이미 영구 FALLBACK 상태인 경우
             if is_choose_exploit_only or st.seat.status is AiSeatStatus.FALLBACK:
+                self._emit_status_hint(ai_sid, st, view)
                 action = bot.decide(view, self._rng)
                 await self._ensure_min_delay(start_time)
                 await self._deliver_submit(ai_sid, st, seq, action, None)
@@ -413,16 +582,19 @@ class AiRunner:
 
             # 2. 정상 LLM 호출 진행
             action, notice = await self._call_llm_and_parse(
+                ai_sid=ai_sid,
                 st=st,
                 view=view,
                 legal=legal,
                 reasoning_snapshot=reasoning_snapshot,
+                persona_snapshot=persona_snapshot,
                 start_time=start_time,
                 deadline=deadline,
             )
             st.consecutive_failures = 0
             st.seat.status = AiSeatStatus.READY
             st.last_reason = notice.ai_reason
+            self._emit_status_hint(ai_sid, st, view)
 
             await self._ensure_min_delay(start_time)
             await self._deliver_submit(ai_sid, st, seq, action, notice)
@@ -449,8 +621,16 @@ class AiRunner:
                 err=err,
             )
 
-    async def _acquire_or_raise(self, st: _SeatRuntimeState, deadline: float) -> None:
+    async def _acquire_or_raise(
+        self,
+        st: _SeatRuntimeState,
+        deadline: float,
+        ai_sid: str = "",
+        view: dict[str, Any] | None = None,
+    ) -> None:
         st.seat.status = AiSeatStatus.WAITING_LIMIT
+        if ai_sid:
+            self._emit_status_hint(ai_sid, st, view)
         decision = await self._limiter.acquire(
             credential_id=st.seat.credential_id,
             game_id=st.game_id,
@@ -458,6 +638,8 @@ class AiRunner:
             limits=st.limits,
         )
         st.seat.status = AiSeatStatus.THINKING
+        if ai_sid:
+            self._emit_status_hint(ai_sid, st, view)
         if isinstance(decision, LimitReached):
             err = AiError(
                 AiErrorKind.LIMIT,
@@ -474,19 +656,21 @@ class AiRunner:
 
     async def _call_llm_and_parse(
         self,
+        ai_sid: str,
         st: _SeatRuntimeState,
         view: dict[str, Any],
         legal: LegalActions,
         reasoning_snapshot: ReasoningLevel,
+        persona_snapshot: AiPersona,
         start_time: float,
         deadline: float,
     ) -> tuple[dict[str, Any], AiActionNotice]:
-        await self._acquire_or_raise(st, deadline)
+        await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
 
         secret = self._resolve_secret(st.seat)
         provider = self._provider_for(st.model_spec.endpoint)
         names_list = self._seat_names_list(st, view)
-        prompt_parts = build_prompt(view, st.history, names_list)
+        prompt_parts = build_prompt(view, st.history, names_list, persona=persona_snapshot)
 
         use_reasoning = bool(st.model_spec.supports_reasoning and st.seat.supports_reasoning)
         req_reasoning: ReasoningLevel | str = reasoning_snapshot if use_reasoning else "none"
@@ -501,6 +685,8 @@ class AiRunner:
             reasoning_snapshot=reasoning_snapshot,
             secret=secret,
             deadline=deadline,
+            ai_sid=ai_sid,
+            view=view,
         )
         if use_reasoning and not st.model_spec.supports_reasoning:
             reasoning_changed = "default"
@@ -570,6 +756,8 @@ class AiRunner:
         reasoning_snapshot: ReasoningLevel,
         secret: str,
         deadline: float,
+        ai_sid: str = "",
+        view: dict[str, Any] | None = None,
     ) -> ProviderResult:
         model_timeout = float(st.model_spec.timeout_s.get(reasoning_snapshot.value, 30))
         remaining = max(0.1, deadline - self._clock())
@@ -590,7 +778,7 @@ class AiRunner:
             if req_reasoning != "none" and err.is_reasoning_param_error:
                 if self._clock() >= deadline:
                     raise
-                await self._acquire_or_raise(st, deadline)
+                await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
                 rem2 = max(0.1, deadline - self._clock())
                 fallback_result = await self._invoke_once(
                     provider=provider,
@@ -608,7 +796,7 @@ class AiRunner:
 
             # 2) 일시 오류(TEMPORARY)인 경우 남은 시간 안에서 1회 재시도
             if err.policy.retry_allowed and self._clock() + 0.5 < deadline:
-                await self._acquire_or_raise(st, deadline)
+                await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
                 rem2 = max(0.1, deadline - self._clock())
                 return await self._invoke_once(
                     provider=provider,
@@ -647,6 +835,7 @@ class AiRunner:
             st.seat.status = AiSeatStatus.FALLBACK
         else:
             st.seat.status = AiSeatStatus.READY
+        self._emit_status_hint(ai_sid, st, view)
 
         owner_notice: dict[str, Any] | None = None
         if notify_owner:
@@ -666,3 +855,4 @@ class AiRunner:
 
         await self._ensure_min_delay(start_time)
         await self._deliver_submit(ai_sid, st, seq, fallback_action, notice)
+

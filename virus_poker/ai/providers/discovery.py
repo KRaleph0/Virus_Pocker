@@ -184,3 +184,76 @@ class ProviderRegistry:
         dyn_spec.supports_reasoning = probed.supports_reasoning
         self.catalog.add(dyn_spec)
         return dyn_spec
+
+    def recommend_quick_setup(
+        self,
+        provider: str,
+        discovered_models: list[ModelSpec] | None = None,
+    ) -> dict[str, Any]:
+        """공급자별 추천 대표 모델 및 안전 한도 프리셋을 반환한다."""
+        return recommend_quick_setup(
+            provider=provider,
+            discovered_models=discovered_models,
+            catalog=self.catalog,
+        )
+
+
+_PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
+    "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-2.5-flash"),
+    "openai": ("openai/gpt-5.4-mini", "openai/gpt-5.4", "openai/gpt-4o"),
+    "anthropic": ("anthropic/claude-sonnet-4-6", "anthropic/claude-opus-4-7", "anthropic/claude-3-7-sonnet"),
+    "vertex": ("vertex/gemini-3.8-flash", "vertex/gemini-2.5-flash", "vertex/claude-opus-5-5"),
+}
+
+
+_DEFAULT_QUICK_LIMITS: dict[str, dict[str, Any]] = {
+    "gemini": {"preset": "gemini_free", "rpm": 8, "rpd": 200, "per_game": 40},
+    "openai": {"preset": "paid_standard", "rpm": 30, "rpd": 1000, "per_game": 60},
+    "anthropic": {"preset": "paid_standard", "rpm": 30, "rpd": 1000, "per_game": 60},
+    "vertex": {"preset": "vertex_standard", "rpm": 30, "rpd": 1000, "per_game": 60},
+}
+
+
+def recommend_quick_setup(
+    provider: str,
+    discovered_models: list[ModelSpec] | None = None,
+    catalog: ModelCatalog | None = None,
+) -> dict[str, Any]:
+    """모바일 원탭 빠른 시작을 위해 공급자에 맞는 추천 대표 모델, 추론 수준, 페르소나, 한도 프리셋을 반환한다."""
+    prov = (provider or "").strip().lower()
+    if prov not in ("gemini", "openai", "anthropic", "vertex"):
+        raise AiError(AiErrorKind.MODEL, f"지원하지 않는 공급자입니다: {provider}")
+
+    cat = catalog if catalog is not None else load_catalog()
+    candidates = list(discovered_models) if discovered_models else [
+        s for s in cat.all()
+        if not s.is_dynamic and (
+            (prov == "vertex" and (s.endpoint == "vertex" or s.key.startswith("vertex/")))
+            or (prov != "vertex" and s.provider == prov and s.endpoint == prov)
+        )
+    ]
+
+    chosen: ModelSpec | None = None
+    by_key = {m.key: m for m in candidates}
+    for pref_key in _PREFERRED_MODEL_KEYS.get(prov, ()):
+        if pref_key in by_key:
+            chosen = by_key[pref_key]
+            break
+        cat_match = cat.get(pref_key)
+        if cat_match is not None and not discovered_models:
+            chosen = cat_match
+            break
+
+    if chosen is None and candidates:
+        chosen = candidates[0]
+
+    limits = dict(_DEFAULT_QUICK_LIMITS[prov])
+    return {
+        "provider": prov,
+        "recommended_model_key": chosen.key if chosen else "",
+        "recommended_model_label": chosen.label if chosen else "",
+        "recommended_reasoning": "medium" if (chosen is None or chosen.supports_reasoning) else "default",
+        "recommended_persona": "balanced",
+        "recommended_limits": limits,
+    }
+
