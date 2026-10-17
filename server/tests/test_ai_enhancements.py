@@ -9,9 +9,11 @@ import unittest
 
 from virus_poker.ai.catalog import load_catalog
 from virus_poker.ai.credentials import CredentialSummary, detect_provider_from_secret
+from virus_poker.ai.legal import legal_actions
 from virus_poker.ai.levels import ReasoningLevel
 from virus_poker.ai.limits import LimitConfig, UsageLimiter
-from virus_poker.ai.prompt import PERSONA_GUIDELINES, build_prompt
+from virus_poker.ai.parse import parse_action, render_emote_text
+from virus_poker.ai.prompt import EMOTE_PRESETS, PERSONA_EMOTE_PRESETS, PERSONA_GUIDELINES, build_prompt
 from virus_poker.ai.providers.discovery import ProviderRegistry, recommend_quick_setup
 from virus_poker.ai.providers.fake import FakeProvider
 from virus_poker.ai.runner import (
@@ -56,7 +58,7 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(DEFAULT_DEADLINE_S, 45.0)
 
     def test_persona_enum_seat_subtitle_and_prompt_injection(self) -> None:
-        """4종 AI 페르소나 파싱, 좌석 부제 표기 및 프롬프트 지침 주입 검증."""
+        """4종 AI 페르소나 파싱, 좌석 부제 표기 및 프롬프트 지침·전용 대사 주입 검증."""
         self.assertEqual(AiPersona.from_str(None), AiPersona.BALANCED)
         self.assertEqual(AiPersona.from_str("bluffer"), AiPersona.BLUFFER)
         self.assertEqual(AiPersona.from_str("DETECTIVE"), AiPersona.DETECTIVE)
@@ -99,12 +101,53 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             validate_new_seat("gemini/gemini-3.8-flash", cred, "high", catalog=self.catalog, persona="invalid_persona")
 
-        # 프롬프트에 페르소나별 전략 지침이 정확히 포함되는지 검증
+        # 프롬프트에 페르소나별 전략 지침 및 전용 대사 프리셋이 정확히 포함되는지 검증
         view = self.game.view(self.game.active)
         for p_key, expected_guide in PERSONA_GUIDELINES.items():
             parts = build_prompt(view, persona=p_key)
             self.assertIn(expected_guide, parts.system)
             self.assertIn(expected_guide, parts.user)
+            self.assertEqual(set(PERSONA_EMOTE_PRESETS[p_key].keys()), set(EMOTE_PRESETS.keys()))
+            # 각 AI 페르소나의 전용 대사가 인간 디폴트 대사와 모두 차별화되어 있는지 확인
+            for pid, human_line in EMOTE_PRESETS.items():
+                self.assertNotEqual(PERSONA_EMOTE_PRESETS[p_key][pid], human_line)
+
+        # 인간 디폴트(persona=None)와 4종 AI 페르소나(balanced, bluffer, detective, trickster)가 모두 서로 다른 대사로 치환됨
+        human_doubt = render_emote_text("DOUBT")
+        balanced_doubt = render_emote_text("DOUBT", persona="balanced")
+        bluffer_doubt = render_emote_text("DOUBT", persona="bluffer")
+        detective_doubt = render_emote_text("DOUBT", persona="detective")
+        trickster_doubt = render_emote_text("DOUBT", persona="trickster")
+
+        self.assertEqual(human_doubt, "어디서 거짓말을 하세요.")
+        self.assertEqual(balanced_doubt, "앞뒤 맥락이 맞지 않네요. 거짓말로 보입니다.")
+        self.assertEqual(bluffer_doubt, "에이, 배짱 한 번 두둑하네. 거짓말이지?")
+        self.assertEqual(detective_doubt, "남은 카드 확률상 그 주장은 거짓이군요.")
+        self.assertEqual(trickster_doubt, "후후, 내 앞에서 밑장 빼기라니! 딱 걸렸어~")
+        self.assertEqual(
+            len({human_doubt, balanced_doubt, bluffer_doubt, detective_doubt, trickster_doubt}),
+            5,
+        )
+
+        # parse_action에서도 persona 지정 여부에 따라 인간 기본 대사 / AI 페르소나 전용 대사로 각각 치환됨
+        legal = legal_actions(view)
+        cid = legal.play.card_ids[0]
+        target = legal.play.targets[0]
+        raw_json = json.dumps(
+            {
+                "action": "play",
+                "card_id": cid,
+                "target": target,
+                "claim": "MEMZ",
+                "preset_id": "CLAIM_TRUTH",
+            }
+        )
+        parsed_human = parse_action(raw_json, legal)
+        parsed_balanced = parse_action(raw_json, legal, persona="balanced")
+        parsed_bluffer = parse_action(raw_json, legal, persona="bluffer")
+        self.assertEqual(parsed_human["talk_text"], "MEMZ 맞아요. 진짜로요.")
+        self.assertEqual(parsed_balanced["talk_text"], "제 계산대로라면 MEMZ 카드가 맞습니다.")
+        self.assertEqual(parsed_bluffer["talk_text"], "내 눈을 봐요. 진짜 MEMZ 맞다니까?")
 
     async def test_thinking_micro_status_hints_and_runner_callback(self) -> None:
         """게임 단계별 마이크로 상태 힌트 생성 및 AiRunner의 on_status_change 콜백 검증."""
