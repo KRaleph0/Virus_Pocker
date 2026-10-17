@@ -12,6 +12,7 @@ import httpx
 
 from scripts.ai_probe import (
     build_sample_turn_context,
+    resolve_secret,
     run_probe_workflow,
     update_catalog_verified_at,
 )
@@ -39,8 +40,8 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
                     json={
                         "models": [
                             {
-                                "name": "models/gemini-2.5-flash",
-                                "displayName": "Gemini 2.5 Flash",
+                                "name": "models/gemini-3.8-flash",
+                                "displayName": "Gemini 3.8 Flash",
                                 "supportedGenerationMethods": ["generateContent"],
                             }
                         ]
@@ -82,14 +83,14 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
                 registry=reg,
                 provider="gemini",
                 secret="AIzaSyFAKE_TEST_KEY",
-                model_id_or_key="gemini-2.5-flash",
+                model_id_or_key="gemini-3.8-flash",
                 mode="all",
                 levels=[ReasoningLevel.LOW, ReasoningLevel.MEDIUM, ReasoningLevel.HIGH],
                 delay_s=0.0,
                 update_verified=False,
             )
 
-        self.assertIn("gemini/gemini-2.5-flash", summary["discovered_keys"])
+        self.assertIn("gemini/gemini-3.8-flash", summary["discovered_keys"])
         self.assertEqual(len(summary["turn_results"]), 3)
         self.assertEqual(summary["turn_results"][0]["action"]["type"], "play")
         self.assertEqual(summary["turn_results"][0]["output_tokens"], 90)
@@ -98,7 +99,7 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
         """update_catalog_verified_at이 지정된 모델 키의 verified_at을 갱신하는지 검증한다."""
         sample_models = [
             {
-                "key": "gemini/gemini-2.5-flash",
+                "key": "gemini/gemini-3.8-flash",
                 "verified_at": "2026-01-01",
             }
         ]
@@ -108,7 +109,7 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             ok = update_catalog_verified_at(
-                "gemini/gemini-2.5-flash",
+                "gemini/gemini-3.8-flash",
                 verified_date="2026-10-17",
                 catalog_path=tmp_path,
             )
@@ -118,6 +119,24 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
         finally:
             tmp_path.unlink(missing_ok=True)
 
+    def test_resolve_secret_loads_from_dotenv_file(self) -> None:
+        """.env 파일에서 GEMINI_API_KEY를 안전하게 읽어오는지 검증한다."""
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False, encoding="utf-8") as f:
+            f.write("# 주석 라인\nGEMINI_API_KEY='AIzaSyFAKE_DOTENV_KEY_123'\n")
+            env_path = Path(f.name)
+
+        try:
+            with patch.dict("os.environ", {}, clear=True):
+                loaded = resolve_secret(
+                    provider="gemini",
+                    interactive=False,
+                    dotenv_path=env_path,
+                )
+                self.assertEqual(loaded, "AIzaSyFAKE_DOTENV_KEY_123")
+        finally:
+            env_path.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()
+

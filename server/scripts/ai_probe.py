@@ -51,11 +51,41 @@ ENV_KEY_BY_PROVIDER = {
 }
 
 DEFAULT_MODEL_BY_PROVIDER = {
-    "gemini": "gemini-2.5-flash",
-    "vertex": "gemini-2.5-flash",
+    "gemini": "gemini-3.8-flash",
+    "vertex": "gemini-3.8-flash",
     "openai": "gpt-4o",
     "anthropic": "claude-3-7-sonnet-20250219",
 }
+
+
+def load_dotenv_file(dotenv_path: Path | None = None, override: bool = False) -> dict[str, str]:
+    """외부 패키지 없이 .env 파일을 읽어 os.environ에 안전하게 로드한다."""
+    candidates = (
+        [dotenv_path]
+        if dotenv_path is not None
+        else [SERVER_DIR / ".env", SERVER_DIR.parent / ".env"]
+    )
+    loaded: dict[str, str] = {}
+    for path in candidates:
+        if path is None or not path.is_file():
+            continue
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1].strip()
+            if not key or not val:
+                continue
+            loaded[key] = val
+            if override or not os.environ.get(key):
+                os.environ[key] = val
+    return loaded
 
 
 def resolve_secret(
@@ -63,8 +93,10 @@ def resolve_secret(
     key_arg: str | None = None,
     sa_file_arg: str | None = None,
     interactive: bool = True,
+    dotenv_path: Path | None = None,
 ) -> str:
-    """CLI 인자, 환경 변수 또는 대화형 입력으로부터 비밀 값(API 키 또는 서비스 계정 JSON)을 로드한다."""
+    """CLI 인자, .env 파일, 환경 변수 또는 대화형 입력으로부터 비밀 값을 로드한다."""
+    load_dotenv_file(dotenv_path=dotenv_path)
     prov = provider.strip().lower()
     if sa_file_arg:
         path = Path(sa_file_arg).expanduser().resolve()
@@ -87,7 +119,9 @@ def resolve_secret(
         return env_val
 
     if not interactive:
-        raise ValueError(f"{prov} 인증 비밀 값이 제공되지 않았습니다.")
+        raise ValueError(
+            f"{prov} 인증 비밀 값이 제공되지 않았습니다. server/.env의 {env_name}= 항목에 키를 입력해 주세요."
+        )
 
     if prov == "vertex":
         raw_input = input("Vertex AI 서비스 계정 JSON 파일 경로를 입력하세요: ").strip().strip('"')
@@ -159,7 +193,12 @@ async def run_probe_workflow(
         "verified_updated": False,
     }
 
-    target_model = (model_id_or_key or DEFAULT_MODEL_BY_PROVIDER.get(prov, "gemini-2.5-flash")).strip()
+    env_model = os.environ.get("AI_PROBE_MODEL", "").strip()
+    target_model = (
+        model_id_or_key
+        or env_model
+        or DEFAULT_MODEL_BY_PROVIDER.get(prov, "gemini-3.8-flash")
+    ).strip()
     full_key = target_model if "/" in target_model else f"{prov}/{target_model}"
 
     # 1. 모델 탐색 (list 또는 all)
