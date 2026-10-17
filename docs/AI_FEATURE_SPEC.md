@@ -35,7 +35,8 @@
 | **AI 참가자** (LLM 좌석) | 방에 있는 사람이 빈자리에 추가하는 좌석. 외부 LLM이 행동을 고른다 | semplicevita (신규) | `server/virus_poker/ai/` |
 | **AI 소유자** | 그 AI 참가자를 추가한 사람. 자기 인증 정보로 호출 비용을 부담한다 | — | — |
 | **규칙 봇** | 기존 규칙 기반 자동 플레이 `bot.decide(view, rng)` | KRaleph0 (기존) | `server/virus_poker/bot.py` |
-| **대리 진행** | 사람 좌석의 시간 초과(120초)·연결 끊김(8초)·이탈(1.5초) 시 규칙 봇이 대신 두는 기존 시스템 | KRaleph0 (기존) | `lobby.py`의 `_ai_wait`, `_auto_play` |
+| **대리 진행** | 사람 좌석의 시간 초과(기본 30초 + 예비 90초)·연결 끊김(8초)·이탈(1.5초) 시 규칙 봇이 대신 두는 기존 시스템 | KRaleph0 (기존) | `lobby.py`의 `_ai_due`, `_auto_play` |
+
 | **대체 행동** (fallback) | AI 참가자의 LLM 호출이 실패했을 때 규칙 봇이 그 행동 1번을 대신 두는 것 | semplicevita (신규) | `ai/runner.py` |
 | **관전자** | 좌석 없이 방에 머무르며 게임을 보는 사람 | semplicevita (신규) | `ai/spectate.py` |
 | **전체 공개 관전** | 관전자에게 모든 손패와 전달 중인 카드까지 보여 주는 모드. AI끼리만 하는 판에서만 허용 | 〃 | 〃 |
@@ -168,7 +169,8 @@ flowchart LR
 1. **AI 좌석도 사람과 같은 창구로 정보를 받는다.** 게임 시작 시 AI 좌석 주소를 `ai:<id>` 형태의 가상 세션 id로 둔다. 로비가 사람에게 보내는 것과 똑같이 `game_event`(그 좌석에 보이는 것만)와 `game_state`(그 좌석의 `view`)를 `ai:<id>`로 내보내면, `app.py`의 dispatch가 WebSocket 대신 `AiRunner`로 넘긴다. AI가 받는 정보가 같은 좌석의 사람과 **구조적으로 동일**하므로 비공개 정보가 샐 수 없다.
 2. **로비는 동기·순수 로직 그대로 둔다.** LLM 호출은 `AiRunner`가 asyncio 태스크로 처리하고 결과만 로비에 제출한다. 로비 상태는 이벤트 루프 스레드에서만 건드린다.
 3. **로비 수정은 hook 지점 몇 군데로 최소화한다.** AI·관전 판단은 `ai/hooks.py`가 하고, `lobby.py`에는 "hook에 물어본다"는 호출만 추가한다. hook이 없으면(`NullHooks`) 지금과 똑같이 동작한다. 목록은 `docs/requests/001-lobby-ai-hooks.md`.
-4. **안전망은 기존 대리 진행을 재사용한다.** AI 차례가 `AI_DEADLINE_S`(기본 75초) 넘게 끝나지 않으면 기존 `_auto_play`가 규칙 봇으로 1수 둔다.
+4. **안전망은 기존 대리 진행을 재사용한다.** AI 차례가 `AI_DEADLINE_S`(기본 45초) 넘게 끝나지 않으면 기존 `_auto_play`가 규칙 봇으로 1수 둔다.
+
 
 ### 4.3 신규 모듈 배치 (서버)
 
@@ -256,7 +258,8 @@ sequenceDiagram
 - **방당 동시 호출 1개.** 행동할 좌석은 항상 1명뿐이다.
 - **순번 검사 및 중복 상태 무시.** 로비의 방에 `_start_game`과 `_act`가 일어날 때마다 1씩 단조 증가하는 `action_seq`를 두고 `game_state.seq`로 전달한다. `AiRunner.feed()`는 이미 진행 중이거나 제출을 마친 `(ai_sid, seq)`와 동일한 `seq`의 `game_state`(타 플레이어의 재접속·연결 끊김·이탈로 인해 `_states`가 재전송된 경우)는 무시한다. 더 큰 `seq`가 도착하면 진행 중인 이전 호출 태스크를 즉시 취소(`cancel`)한다.
 - **호출 타임아웃 및 마감 안전 마진.** 기본 30초, 추론 수준 높음은 60초 (카탈로그에서 모델별로 덮어쓸 수 있음). 일시 오류는 남은 시간 안에서 1번만 재시도. `AiRunner`의 전체 작업 마감(`deadline`)은 로비 `tick()`의 `_auto_play`와 동시 제출 경합이 일어나지 않도록 `game_state.timer.seconds_left`를 기준으로 **`now + min(timer.seconds_left, AI_DEADLINE_S) - 3.0초(안전 마진)`**로 계산한다 (`room.acted_at + AI_DEADLINE_S - 3.0초`와 동치).
-- **로비 안전망.** AI 차례가 `AI_DEADLINE_S`(75초) 동안 끝나지 않으면 기존 `_auto_play`가 규칙 봇으로 1수 둔다. 사유 `AI_TIMEOUT`. (`peek` 성공 시 `_act`에서 `room.acted_at`과 `action_seq`가 갱신되므로 2단계 `pass`에도 새로 75초가 부여된다.)
+- **로비 안전망.** AI 차례가 `AI_DEADLINE_S`(45초) 동안 끝나지 않으면 기존 `_auto_play`가 규칙 봇으로 1수 둔다. 사유 `AI_TIMEOUT`. (`peek` 성공 시 `_act`에서 `room.acted_at`과 `action_seq`가 갱신되므로 2단계 `pass`에도 새로 45초가 부여된다.)
+
 - **비동기 동시성 안전성 및 최소 표시 간격.** `AiRunner.feed()`는 정상 LLM 호출뿐 아니라 `FALLBACK` 상태의 규칙 봇 응답, `CHOOSE_EXPLOIT` 처리까지 모든 경우에 비동기 태스크(`asyncio.create_task`)로 호출 스택을 분리하고, 시작 시점으로부터 최소 1.5초(`BOT_DELAY_S`)가 지난 뒤에 `submit_ai_action`을 호출한다. 이 비동기 태스크 분리(동기 재진입 방지)는 **`action_seq` 일치 검증, 동일 `(ai_sid, seq)` 중복 실행 방지, 구버전/방 종료 시 태스크 취소(`cancel`)와 함께 동작하여** 메시지 순서 역전과 중복 행동 적용을 막는다.
 - **익스플로잇.** 기본 모드에서는 카드 심리전에 집중하며, 방 설정이 `exploits: true`인 게임에서는 인간 플레이어와의 완전한 동등성을 위해 LLM이 보유 익스플로잇을 인지하고 `use_exploit`을 호출할 수 있도록 프롬프트와 파서를 확장 지원한다. (`CHOOSE_EXPLOIT` 보유 한도 초과는 우선 규칙 봇 로직으로 안전 처리)
 - **연속 실패.** 같은 AI가 3번 연속 실패하거나 인증 실패·한도 도달이면 판 끝까지 규칙 봇이 맡는다 (상태 `FALLBACK`). 헛된 호출과 비용을 막기 위함.

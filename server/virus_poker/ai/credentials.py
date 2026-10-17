@@ -694,3 +694,42 @@ class JsonFileCredentialStore:
 
     def __repr__(self) -> str:
         return f"JsonFileCredentialStore(path={str(self.path)!r}, wallets={len(self._wallets)}, master_key='<redacted>')"
+
+
+def detect_provider_from_secret(raw_secret: str | None) -> str | None:
+    """사용자가 붙여넣은 API 키 또는 서비스 계정 JSON 패턴으로 공급자('gemini', 'openai', 'anthropic', 'vertex')를 자동 감지한다.
+
+    주의: 예외 메시지나 반환값에 평문 비밀을 절대 포함하지 않는다.
+    """
+    if not isinstance(raw_secret, str):
+        return None
+    text = raw_secret.strip()
+    if not text:
+        return None
+
+    # 1. JSON 형식 서비스 계정 키 (Vertex AI)
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict) and (
+                parsed.get("type") == "service_account"
+                or ("project_id" in parsed and "private_key" in parsed)
+            ):
+                return "vertex"
+        except Exception:
+            pass
+
+    # 2. Google AI Studio (Gemini API Key: AIza...)
+    if text.startswith("AIza"):
+        return "gemini"
+
+    # 3. Anthropic (Claude API Key: sk-ant-...)
+    if text.startswith("sk-ant-"):
+        return "anthropic"
+
+    # 4. OpenAI (GPT API Key: sk-proj-..., sk-svcacct-..., sk-...)
+    if text.startswith("sk-"):
+        return "openai"
+
+    return None
+
