@@ -55,9 +55,71 @@ _REASONING_ERROR_KEYWORDS = (
     "thinkinglevel",
     "thinkingbudget",
     "reasoning",
+    "reasoning_effort",
     "effort",
     "budget_tokens",
 )
+
+
+def is_vertex_openapi_model(model_id: str) -> bool:
+    """Vertex AI의 OpenAI 호환 서버리스 엔드포인트(/endpoints/openapi/chat/completions)를 사용하는 파트너 모델(예: xAI Grok)인지 판별한다."""
+    mid = (model_id or "").strip().lower()
+    if mid.startswith("vertex/"):
+        mid = mid[len("vertex/") :]
+    if mid.startswith("models/"):
+        mid = mid[len("models/") :]
+    return mid.startswith("xai/") or "grok" in mid
+
+
+def normalize_vertex_openapi_model_id(model_id: str) -> str:
+    """Vertex AI OpenAI 호환 엔드포인트용 모델 식별자(예: 'xai/grok-4.7')로 정규화한다."""
+    mid = (model_id or "").strip()
+    if mid.lower().startswith("vertex/"):
+        mid = mid[len("vertex/") :]
+    if mid.lower().startswith("models/"):
+        mid = mid[len("models/") :]
+    # grok-4-7 -> grok-4.7 정규화
+    if "grok-" in mid.lower() and not mid.lower().startswith("xai/"):
+        mid = f"xai/{mid}"
+    mid = mid.replace("grok-4-7", "grok-4.7").replace("grok-4-6", "grok-4.6").replace("grok-4-3", "grok-4.3")
+    return mid
+
+
+def build_vertex_openapi_payload(
+    req: ProviderRequest,
+    *,
+    is_probe: bool = False,
+) -> dict[str, Any]:
+    """Vertex AI OpenAI 호환 엔드포인트(Grok 등)용 Chat Completions 페이로드를 생성한다."""
+    messages: list[dict[str, str]] = []
+    if req.system and req.system.strip():
+        messages.append({"role": "system", "content": req.system.strip()})
+    messages.append({"role": "user", "content": req.user})
+
+    payload: dict[str, Any] = {
+        "model": normalize_vertex_openapi_model_id(req.model.model_id),
+        "messages": messages,
+        "max_tokens": PROBE_MAX_OUTPUT_TOKENS if is_probe else DEFAULT_MAX_OUTPUT_TOKENS,
+    }
+    if not is_probe:
+        payload["response_format"] = {"type": "json_object"}
+
+    reasoning_val = (
+        req.reasoning.value
+        if isinstance(req.reasoning, ReasoningLevel)
+        else str(req.reasoning).strip().lower()
+    )
+    if reasoning_val and reasoning_val != "none" and req.model.supports_reasoning:
+        spec_reasoning = req.model.reasoning if isinstance(req.model.reasoning, dict) else {}
+        level_cfg = spec_reasoning.get(reasoning_val, {})
+        effort = (
+            level_cfg.get("reasoning_effort")
+            if isinstance(level_cfg, dict) and level_cfg.get("reasoning_effort")
+            else reasoning_val
+        )
+        payload["reasoning_effort"] = str(effort)
+
+    return payload
 
 
 def is_gemini_model_candidate(
@@ -268,8 +330,52 @@ def parse_gemini_response(
     )
 
 
+def parse_vertex_openapi_response(
+    data: dict[str, Any],
+    model_id: str,
+    *,
+    require_stop_reason: bool = False,
+) -> ProviderResult:
+    """Vertex AI OpenAI 호환 엔드포인트(Grok 등) 응답에서 텍스트와 토큰 사용량을 추출한다."""
+    if not isinstance(data, dict):
+        raise AiError(AiErrorKind.OUTPUT, "Vertex OpenAPI 응답이 올바른 JSON 객체가 아닙니다.")
+
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise AiError(AiErrorKind.OUTPUT, "Vertex OpenAPI 응답에 choices가 없습니다.")
+
+    first = choices[0] if isinstance(choices[0], dict) else {}
+    finish_reason = str(first.get("finish_reason") or "stop").lower()
+    if require_stop_reason and finish_reason not in ("stop", ""):
+        raise AiError(
+            AiErrorKind.MODEL,
+            f"모델 검증 응답이 정상 종료되지 않았습니다(finish_reason={finish_reason}).",
+        )
+
+    msg = first.get("message") if isinstance(first.get("message"), dict) else {}
+    text = str(msg.get("content") or "").strip()
+    if not text:
+        if finish_reason == "length":
+            raise AiError(
+                AiErrorKind.OUTPUT,
+                "모델 응답이 출력 토큰 한도(length)로 인해 잘렸습니다.",
+            )
+        raise AiError(AiErrorKind.OUTPUT, "Vertex OpenAPI 응답에 텍스트 내용이 없습니다.")
+
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    input_tokens = int(usage.get("prompt_tokens") or 0)
+    output_tokens = int(usage.get("completion_tokens") or 0)
+
+    return ProviderResult(
+        text=text,
+        model_id=str(data.get("model") or model_id),
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+    )
+
+
 class GeminiProvider:
-    """Google AI Studio 및 Vertex AI(Gemini) 통합 Provider."""
+    """Google AI Studio 및 Vertex AI(Gemini · Grok 파트너 모델) 통합 Provider."""
 
     def __init__(
         self,
@@ -358,11 +464,17 @@ class GeminiProvider:
                 timeout_s=min(timeout_s, 15.0),
             )
             base = vertex_base_url(v_info.location)
-            url = (
-                f"{base}/v1beta1/projects/{v_info.project_id}"
-                f"/locations/{v_info.location}/publishers/google"
-                f"/models/{clean_mid}:generateContent"
-            )
+            if is_vertex_openapi_model(clean_mid):
+                url = (
+                    f"{base}/v1/projects/{v_info.project_id}"
+                    f"/locations/{v_info.location}/endpoints/openapi/chat/completions"
+                )
+            else:
+                url = (
+                    f"{base}/v1beta1/projects/{v_info.project_id}"
+                    f"/locations/{v_info.location}/publishers/google"
+                    f"/models/{clean_mid}:generateContent"
+                )
             headers = {
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
@@ -385,6 +497,7 @@ class GeminiProvider:
         meta: dict[str, Any] | None = None,
     ) -> ProviderResult:
         is_vertex = self._is_vertex_request(req, secret)
+        use_openapi = is_vertex and is_vertex_openapi_model(req.model.model_id)
         url, headers = await self._prepare_url_and_headers(
             model_id=req.model.model_id,
             secret=secret,
@@ -392,7 +505,11 @@ class GeminiProvider:
             meta=meta,
             timeout_s=req.timeout_s,
         )
-        payload = build_gemini_payload(req, is_probe=False)
+        payload = (
+            build_vertex_openapi_payload(req, is_probe=False)
+            if use_openapi
+            else build_gemini_payload(req, is_probe=False)
+        )
         resp = await self._post_json(url, headers, payload, timeout_s=req.timeout_s)
         if resp.status_code != 200:
             raise classify_gemini_http_error(resp.status_code, resp.text)
@@ -405,6 +522,8 @@ class GeminiProvider:
                 "Gemini 서버가 유효하지 않은 JSON 응답을 반환했습니다.",
             ) from exc
 
+        if use_openapi:
+            return parse_vertex_openapi_response(data, req.model.model_id, require_stop_reason=False)
         return parse_gemini_response(data, req.model.model_id, require_stop_reason=False)
 
     async def list_models(
@@ -485,6 +604,7 @@ class GeminiProvider:
             clean_mid = clean_mid[len("models/") :]
 
         is_vertex = secret.strip().startswith("{")
+        use_openapi = is_vertex and is_vertex_openapi_model(clean_mid)
         provider_name = "vertex" if is_vertex else "gemini"
         spec = synthesize_dynamic_model(clean_mid, provider=provider_name)
 
@@ -503,14 +623,18 @@ class GeminiProvider:
             user="Reply with OK.",
             timeout_s=20.0,
         )
-        payload = build_gemini_payload(probe_req, is_probe=True)
+        payload = (
+            build_vertex_openapi_payload(probe_req, is_probe=True)
+            if use_openapi
+            else build_gemini_payload(probe_req, is_probe=True)
+        )
         resp = await self._post_json(url, headers, payload, timeout_s=20.0)
 
         supports_reasoning = True
         if resp.status_code != 200:
             err = classify_gemini_http_error(resp.status_code, resp.text)
             if err.is_reasoning_param_error:
-                # 추론 파라미터 미지원 모델인 경우 thinkingConfig를 제거하고 1회 재검증
+                # 추론 파라미터 미지원 모델인 경우 추론 설정을 제거하고 1회 재검증
                 fallback_req = ProviderRequest(
                     model=spec,
                     reasoning="none",
@@ -518,7 +642,11 @@ class GeminiProvider:
                     user="Reply with OK.",
                     timeout_s=20.0,
                 )
-                fallback_payload = build_gemini_payload(fallback_req, is_probe=True)
+                fallback_payload = (
+                    build_vertex_openapi_payload(fallback_req, is_probe=True)
+                    if use_openapi
+                    else build_gemini_payload(fallback_req, is_probe=True)
+                )
                 resp = await self._post_json(url, headers, fallback_payload, timeout_s=20.0)
                 if resp.status_code != 200:
                     raise classify_gemini_http_error(resp.status_code, resp.text)
@@ -531,7 +659,10 @@ class GeminiProvider:
         except ValueError as exc:
             raise AiError(AiErrorKind.MODEL, "모델 검증 응답이 유효한 JSON이 아닙니다.") from exc
 
-        parse_gemini_response(data, clean_mid, require_stop_reason=True)
+        if use_openapi:
+            parse_vertex_openapi_response(data, clean_mid, require_stop_reason=True)
+        else:
+            parse_gemini_response(data, clean_mid, require_stop_reason=True)
         return DiscoveredModel(
             model_id=clean_mid,
             display_name=clean_model_label(clean_mid),
