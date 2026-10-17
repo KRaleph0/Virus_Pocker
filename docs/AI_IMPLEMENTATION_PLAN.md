@@ -201,7 +201,7 @@ flowchart LR
   - 호출 중 추론 수준을 바꾸면 그 호출은 이전 값, 다음 호출은 새 값 (FakeProvider 요청 기록으로 확인)
   - 연속 3회 실패 후에는 provider를 부르지 않고 `bot_delay_s` 간격으로 규칙 봇 행동 제출
 
-### 1-12. 상용 게임 수준 몰입감·편의성 백엔드 확장 (독립 모듈 고도화)
+### 1-12. 페르소나·상태 힌트·관전 배지·통계 칭호·빠른 설정 백엔드 확장
 - 파일: `ai/seat.py`, `ai/prompt.py`, `ai/spectate.py`, `ai/runner.py`, `ai/credentials.py`, `ai/providers/discovery.py`
 - 작업:
   1. **AI 페르소나/플레이스타일 태그 (`AiPersona`)**:
