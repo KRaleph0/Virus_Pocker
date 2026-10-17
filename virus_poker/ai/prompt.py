@@ -8,6 +8,7 @@ from typing import Any
 from ..cards import COPIES_PER_VIRUS, Virus
 from .legal import LegalActions, legal_actions
 
+# 인간 플레이어 기본 대사 프리셋 8종
 EMOTE_PRESETS: dict[str, str] = {
     "CLAIM_TRUTH": "{claim} 맞아요. 진짜로요.",
     "CLAIM_LIE": "이거 {claim} 절대 아닙니다.",
@@ -18,6 +19,62 @@ EMOTE_PRESETS: dict[str, str] = {
     "GREETING": "잘 부탁드립니다.",
     "OOPS": "아, 이건 실수네요.",
 }
+
+# AI 참가자 페르소나별 전용 대사 프리셋 8종 (인간 기본 대사와 차별화)
+PERSONA_EMOTE_PRESETS: dict[str, dict[str, str]] = {
+    "balanced": {
+        "CLAIM_TRUTH": "제 계산대로라면 {claim} 카드가 맞습니다.",
+        "CLAIM_LIE": "이 카드가 {claim}일 가능성은 낮아 보이는군요.",
+        "TAUNT": "{target}님, 이번 선택이 승부를 가를 겁니다.",
+        "DOUBT": "앞뒤 맥락이 맞지 않네요. 거짓말로 보입니다.",
+        "TRUST": "근거가 충분해 보이니 이번엔 믿겠습니다.",
+        "PASS_THREAT": "상황을 정리해서 다음 분께 넘기겠습니다.",
+        "GREETING": "정정당당하게 좋은 승부 겨뤄봅시다.",
+        "OOPS": "예상치 못한 변수가 생겼군요.",
+    },
+    "bluffer": {
+        "CLAIM_TRUTH": "내 눈을 봐요. 진짜 {claim} 맞다니까?",
+        "CLAIM_LIE": "설마 이게 {claim}이겠어? 한번 열어봐요.",
+        "TAUNT": "{target}님, 슬슬 손이 떨리시나 본데요?",
+        "DOUBT": "에이, 배짱 한 번 두둑하네. 거짓말이지?",
+        "TRUST": "좋아, 그 배짱 한 번 믿어주지.",
+        "PASS_THREAT": "폭탄 돌리기 시작합니다. 잘 받아봐요!",
+        "GREETING": "오늘 판 재밌겠는데? 다들 긴장하세요.",
+        "OOPS": "어라, 이건 계산 밖인데...",
+    },
+    "detective": {
+        "CLAIM_TRUTH": "통계적으로 가장 확실한 {claim} 카드입니다.",
+        "CLAIM_LIE": "논리적으로 이게 {claim}일 리는 없겠죠.",
+        "TAUNT": "{target}님, 격리소 확률 계산은 끝났습니다.",
+        "DOUBT": "남은 카드 확률상 그 주장은 거짓이군요.",
+        "TRUST": "패턴을 보니 이번 주장은 진실이 맞겠군요.",
+        "PASS_THREAT": "검증 완료. 가장 치명적인 쪽으로 넘깁니다.",
+        "GREETING": "모든 패의 흐름을 기록하겠습니다.",
+        "OOPS": "데이터에 오차가 있었군요.",
+    },
+    "trickster": {
+        "CLAIM_TRUTH": "진짜 {claim}일까요, 아닐까요? 맞혀봐요~",
+        "CLAIM_LIE": "진짜일지 거짓말일지 나도 몰라요~ {claim} 아니려나?",
+        "TAUNT": "{target}님, 이거 받으면 큰일 날 텐데~?",
+        "DOUBT": "후후, 내 앞에서 밑장 빼기라니! 딱 걸렸어~",
+        "TRUST": "이번엔 속아주는 척 믿어볼까나~",
+        "PASS_THREAT": "까보니까 대박이네! 다음 분께 선물로 드려요~",
+        "GREETING": "누가 진짜고 누가 가짜일지 재밌게 섞어봐요!",
+        "OOPS": "앗, 내 꾀에 내가 넘어갔네!",
+    },
+}
+
+
+def get_emote_presets_for_persona(persona: str | Any | None = None) -> dict[str, str]:
+    """페르소나가 지정된 경우 AI 페르소나별 전용 대사 사전을, 미지정(인간 기본)인 경우 EMOTE_PRESETS를 반환한다."""
+    if persona is None:
+        return EMOTE_PRESETS
+    persona_key = getattr(persona, "value", persona)
+    persona_key = str(persona_key or "").strip().lower()
+    if not persona_key:
+        return EMOTE_PRESETS
+    return PERSONA_EMOTE_PRESETS.get(persona_key, PERSONA_EMOTE_PRESETS["balanced"])
+
 
 PERSONA_GUIDELINES: dict[str, str] = {
     "balanced": (
@@ -189,8 +246,9 @@ def build_prompt(
     if not legal_lines:
         legal_lines.append("(현재 행동할 수 있는 차례가 아닙니다)")
 
-    # 8. 대사 프리셋 목록
-    preset_lines = [f"- {pid}: \"{tmpl}\"" for pid, tmpl in EMOTE_PRESETS.items()]
+    # 8. 대사 프리셋 목록 (AI 페르소나별 전용 말투 적용)
+    persona_presets = get_emote_presets_for_persona(persona_key)
+    preset_lines = [f"- {pid}: \"{tmpl}\"" for pid, tmpl in persona_presets.items()]
 
     user_prompt = f"""현재 게임 상황:
 - 내 좌석: {format_seat_name(you, names)}
