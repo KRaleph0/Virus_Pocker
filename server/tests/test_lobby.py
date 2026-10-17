@@ -318,9 +318,28 @@ class GameFlowTest(LobbyTestBase):
         self.drive(code)
         room = self.lobby.rooms[code]
         self.assertEqual(room.members, [a, b, c])
-        self.assertIn("연결", self.error(self.lobby.handle(a, {"type": "start_game"}), a))
         out = self.advance(ROOM_GRACE_S)
         self.assertEqual([m["id"] for m in last(out, a, "room")["members"]], [a, b])
+
+    def test_start_not_blocked_by_disconnected_member(self):
+        # 대기실에서 끊겨도 시작은 막지 않는다 — 시작되면 자리에 앉고 게임 중 규칙을 따른다
+        code, (a, b, c) = self.room_with(3)
+        self.lobby.disconnect(c)
+        self.advance(ROOM_GRACE_S - 5)
+        out = self.lobby.handle(a, {"type": "start_game"})
+        self.assertEqual(last(out, a, "room")["state"], "PLAYING")
+        room = self.lobby.rooms[code]
+        self.assertEqual(room.seats, [a, b, c])
+        self.assertFalse(last(out, a, "game_state")["seats"][2]["connected"])
+        self.advance(ROOM_GRACE_S)  # 대기실 퇴출 기한이 지나도 게임 중이므로 자리 유지
+        self.assertIn(c, room.members)
+        self.assertNotIn(2, room.bots)
+
+    def test_waiting_room_disconnect_still_kicked_without_start(self):
+        code, (a, b) = self.room_with(2)
+        self.lobby.disconnect(b)
+        self.advance(ROOM_GRACE_S)
+        self.assertEqual(self.lobby.rooms[code].members, [a])
 
     def events(self, out, sid, kind):
         return [m["data"] for m in msgs(out, sid, "game_event") if m["kind"] == kind]
