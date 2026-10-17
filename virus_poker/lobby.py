@@ -243,8 +243,6 @@ class Lobby:
             raise ProtocolError("이미 게임이 진행 중입니다")
         if len(room.members) < MIN_PLAYERS:
             raise ProtocolError(f"{MIN_PLAYERS}명 이상이어야 시작할 수 있습니다")
-        if not all(self.sessions[m].connected for m in room.members):
-            raise ProtocolError("연결이 끊긴 사람이 있어 시작할 수 없습니다")
         room.seats = list(room.members)
         room.seat_names = [self.sessions[m].nickname for m in room.members]
         room.bots = set()
@@ -254,6 +252,10 @@ class Lobby:
         room.last_result = None
         room.acted_at = self.clock()
         room.reserve = [self.turn_reserve] * len(room.seats)
+        for sid in room.seats:
+            # 대기실에서 끊긴 채 시작된 사람도 자리에 앉힌다 — 이제부터는 게임 중 규칙(판 끝까지 자리 유지,
+            # 차례가 오면 AI 대리)을 따르므로 대기실 퇴출 기한을 지운다
+            self.sessions[sid].deadline = None
         return self._room_update(room) + self._broadcast(room, room.game.initial_events)
 
     # ---- 게임 행동 ----
