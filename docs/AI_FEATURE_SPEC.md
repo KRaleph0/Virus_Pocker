@@ -17,6 +17,8 @@
 | v0.1 | 초기 아키텍처, 가상 세션(`ai:<id>`), 이중 키 암호화, 로비 Hook 인터페이스 정의 |
 | v0.2 | 좌석 프로필 카드 UI 일관화, 하스스톤식 대사 프리셋(Emote), 익스플로잇 단계적 지원, 하이브리드 모델 탐색 도입 |
 | v0.3 | 4대 공급자 실제 API 스펙 대조 검증 반영 (공식 `display_name` 우선 채택, OpenAI 변종 필터, Vertex AI 및 신규 모델 단건 Direct Probe 검증, 400 Fallback 상태 캐싱, Android Keystore Envelope Wrapping, 로비 비동기 재진입 방어 및 세션 수명주기 정합성 보완) |
+| v0.4 | 상용 모바일 게임 수준 몰입감·편의성 고도화 5종 반영 (AI 페르소나/플레이스타일 4종, 턴 대기 중 단계별 마이크로 상태 연출, 전체 공개 관전 전용 진실/블러핑 실시간 판정 배지, 판 종료 AI 하이라이트 칭호 배지, 키 패턴 기반 공급자 자동 감지 및 원탭 빠른 시작) |
+
 
 ### 설계 방향
 
@@ -212,6 +214,7 @@ AiSeat
   model_key      : str    # 카탈로그 키
   credential_id  : str    # 소유자 지갑 안의 인증 정보 id
   reasoning      : str    # low / medium / high
+  persona        : str    # balanced / bluffer / detective / trickster (플레이스타일 페르소나)
   nickname       : str    # 게임 시작 시 배정 (대기실에서는 빈 값)
   status         : enum   # READY / THINKING / WAITING_LIMIT / FALLBACK
 ```
