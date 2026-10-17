@@ -1,0 +1,312 @@
+"""1-12단계 백엔드 확장(페르소나, 상태 힌트, 관전 판정 배지, 통계 칭호, 원탭 빠른 설정) 단위 테스트."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import random
+import tempfile
+import unittest
+
+from virus_poker.ai.catalog import load_catalog
+from virus_poker.ai.credentials import CredentialSummary, detect_provider_from_secret
+from virus_poker.ai.levels import ReasoningLevel
+from virus_poker.ai.limits import LimitConfig, UsageLimiter
+from virus_poker.ai.prompt import PERSONA_GUIDELINES, build_prompt
+from virus_poker.ai.providers.discovery import ProviderRegistry, recommend_quick_setup
+from virus_poker.ai.providers.fake import FakeProvider
+from virus_poker.ai.runner import (
+    DEFAULT_DEADLINE_S,
+    AiActionNotice,
+    AiRunner,
+    AiSeatStats,
+    compute_post_game_awards,
+    compute_thinking_hint,
+)
+from virus_poker.ai.seat import (
+    AiPersona,
+    AiSeat,
+    AiSeatStatus,
+    display_subtitle,
+    display_waiting_room_subtitle,
+    validate_new_seat,
+)
+from virus_poker.ai.spectate import spectator_view
+from virus_poker.cards import Virus
+from virus_poker.game import Game, Rules
+
+
+class FakeClock:
+    def __init__(self, initial: float = 100.0) -> None:
+        self.now = initial
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.catalog = load_catalog()
+        self.game = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(7))
+
+    def test_default_deadline_is_45_seconds(self) -> None:
+        """팀원 요청에 따라 AI 차례 기본 마감 시간이 45.0초로 설정되어 있는지 검증."""
+        self.assertEqual(DEFAULT_DEADLINE_S, 45.0)
+
+    def test_persona_enum_seat_subtitle_and_prompt_injection(self) -> None:
+        """4종 AI 페르소나 파싱, 좌석 부제 표기 및 프롬프트 지침 주입 검증."""
+        self.assertEqual(AiPersona.from_str(None), AiPersona.BALANCED)
+        self.assertEqual(AiPersona.from_str("bluffer"), AiPersona.BLUFFER)
+        self.assertEqual(AiPersona.from_str("DETECTIVE"), AiPersona.DETECTIVE)
+        self.assertEqual(AiPersona.from_str("trickster"), AiPersona.TRICKSTER)
+        with self.assertRaises(ValueError):
+            AiPersona.from_str("berserker")
+
+        seat = AiSeat(
+            ai_id="a1",
+            owner_sid="s1",
+            owner_wallet="w1",
+            owner_nickname="semplicevita",
+            model_key="gemini/gemini-3.8-flash",
+            model_label="Gemini 3.8 Flash",
+            credential_id="c1",
+            reasoning=ReasoningLevel.HIGH,
+            persona=AiPersona.BLUFFER,
+            nickname="Riki",
+        )
+        self.assertEqual(display_subtitle(seat), "Gemini 3.8 Flash · 높음 · 타짜 블러퍼")
+        self.assertEqual(
+            display_waiting_room_subtitle(seat),
+            "Gemini 3.8 Flash · 높음 · 타짜 블러퍼 — semplicevita 추가",
+        )
+        room_dict = seat.to_room_dict()
+        self.assertEqual(room_dict["persona"], "bluffer")
+        self.assertEqual(room_dict["persona_label"], "타짜 블러퍼")
+
+        # validate_new_seat에서도 잘못된 페르소나 거부
+        cred = CredentialSummary(
+            id="c1",
+            wallet_id="w1",
+            alias="키",
+            provider="gemini",
+            public_meta={"hint": "…1234"},
+            models=["gemini/gemini-3.8-flash"],
+            limits={"preset": "gemini_free"},
+        )
+        validate_new_seat("gemini/gemini-3.8-flash", cred, "high", catalog=self.catalog, persona="detective")
+        with self.assertRaises(ValueError):
+            validate_new_seat("gemini/gemini-3.8-flash", cred, "high", catalog=self.catalog, persona="invalid_persona")
+
+        # 프롬프트에 페르소나별 전략 지침이 정확히 포함되는지 검증
+        view = self.game.view(self.game.active)
+        for p_key, expected_guide in PERSONA_GUIDELINES.items():
+            parts = build_prompt(view, persona=p_key)
+            self.assertIn(expected_guide, parts.system)
+            self.assertIn(expected_guide, parts.user)
+
+    async def test_thinking_micro_status_hints_and_runner_callback(self) -> None:
+        """게임 단계별 마이크로 상태 힌트 생성 및 AiRunner의 on_status_change 콜백 검증."""
+        active = self.game.active
+        receiver = (active + 1) % 3
+        card = self.game.players[active].hand[0]
+
+        # 1. PLAY 단계
+        play_view = self.game.view(active)
+        h_play = compute_thinking_hint(play_view, AiSeatStatus.THINKING)
+        self.assertEqual(h_play["hint_code"], "SCANNING_HAND")
+        self.assertIn("손패를 스캔", h_play["hint_text"])
+
+        # 2. RESPOND 단계 (peek 전: 주장 의심 고민)
+        self.game.play(active, card.id, receiver, Virus.MEMZ)
+        resp_view_before = self.game.view(receiver)
+        h_resp1 = compute_thinking_hint(resp_view_before, AiSeatStatus.THINKING)
+        self.assertEqual(h_resp1["hint_code"], "EVALUATING_CLAIM")
+        self.assertIn("주장을 의심할지", h_resp1["hint_text"])
+
+        # 3. RESPOND 단계 (peek 후: 우회 2단계 표정 숨기기)
+        self.game.peek(receiver)
+        resp_view_after = self.game.view(receiver)
+        h_resp2 = compute_thinking_hint(resp_view_after, AiSeatStatus.THINKING)
+        self.assertEqual(h_resp2["hint_code"], "PEEKED_PLOTTING")
+        self.assertIn("몰래 확인하고", h_resp2["hint_text"])
+
+        # 4. WAITING_LIMIT 및 FALLBACK 상태
+        h_limit = compute_thinking_hint(resp_view_after, AiSeatStatus.WAITING_LIMIT)
+        self.assertEqual(h_limit["hint_code"], "WAITING_LIMIT")
+        h_fb = compute_thinking_hint(resp_view_after, AiSeatStatus.FALLBACK)
+        self.assertEqual(h_fb["hint_code"], "FALLBACK")
+
+        # 5. AiRunner 실행 시 on_status_change 콜백 호출 순서 검증
+        with tempfile.TemporaryDirectory() as tmp:
+            clock = FakeClock()
+            limiter = UsageLimiter(Path(tmp) / "u.json", clock=clock, sleep=clock.sleep)
+            provider = FakeProvider()
+            status_events: list[tuple[str, dict]] = []
+            submissions: list[tuple[str, int, dict, AiActionNotice | None]] = []
+
+            runner = AiRunner(
+                submit=lambda sid, seq, act, n: submissions.append((sid, seq, act, n)),
+                provider_for=lambda _ep: provider,
+                open_secret=lambda _w, _c: "fake-secret",
+                limiter=limiter,
+                catalog=self.catalog,
+                clock=clock,
+                sleep=clock.sleep,
+                on_status_change=lambda sid, hint: status_events.append((sid, hint)),
+            )
+            seat = AiSeat(
+                ai_id="a_resp",
+                owner_sid="s1",
+                owner_wallet="w1",
+                model_key="gemini/gemini-3.8-flash",
+                credential_id="c1",
+                persona=AiPersona.TRICKSTER,
+            )
+            runner.register_seat(
+                seat,
+                game_id="g1",
+                limits=LimitConfig(preset="custom", rpm=60, rpd=500, per_game=100),
+            )
+            target = 3 - active - receiver
+            provider.add_response(
+                json.dumps(
+                    {
+                        "action": "pass",
+                        "target": target,
+                        "claim": "WANNACRY",
+                        "preset_id": "PASS_THREAT",
+                        "reason": "확인 후 제3자에게 폭탄 넘기기",
+                    }
+                )
+            )
+            task = runner.feed(
+                seat.session_id,
+                {
+                    "type": "game_state",
+                    "seq": 5,
+                    "view": resp_view_after,
+                    "timer": {"seconds_left": 45.0},
+                },
+            )
+            self.assertIsNotNone(task)
+            await task
+
+            codes = [item[1]["hint_code"] for item in status_events]
+            self.assertIn("WAITING_LIMIT", codes)
+            self.assertIn("PEEKED_PLOTTING", codes)
+            self.assertEqual(codes[-1], "READY")
+            # 프롬프트에 TRICKSTER 페르소나가 반영되었는지 확인
+            self.assertIn("교란 트릭스터", provider.complete_calls[0][0].system)
+
+    def test_spectator_verdict_badge_only_in_full_reveal(self) -> None:
+        """전체 공개 관전(reveal=True)에서만 진실/블러핑 판정 배지가 붙고 일반 관전에서는 숨겨지는지 검증."""
+        active = self.game.active
+        receiver = (active + 1) % 3
+        card = self.game.players[active].hand[0]
+
+        # 1. 진실 주장 (claim == card.virus)
+        self.game.play(active, card.id, receiver, card.virus)
+        reveal_truth = spectator_view(self.game, reveal=True)
+        self.assertFalse(reveal_truth["transfer"]["is_bluff"])
+        self.assertEqual(reveal_truth["transfer"]["verdict_badge"], "TRUTH")
+        self.assertEqual(reveal_truth["transfer"]["verdict_label"], "진실")
+
+        normal_truth = spectator_view(self.game, reveal=False)
+        self.assertNotIn("is_bluff", normal_truth["transfer"])
+        self.assertNotIn("verdict_badge", normal_truth["transfer"])
+        self.assertNotIn("verdict_label", normal_truth["transfer"])
+        self.assertNotIn("TRUTH", json.dumps(normal_truth))
+
+        # 2. 블러핑 주장 (claim != card.virus)
+        game2 = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(11))
+        a2 = game2.active
+        r2 = (a2 + 1) % 3
+        c2 = game2.players[a2].hand[0]
+        fake_claim = next(v for v in Virus if v != c2.virus)
+        game2.play(a2, c2.id, r2, fake_claim)
+
+        reveal_bluff = spectator_view(game2, reveal=True)
+        self.assertTrue(reveal_bluff["transfer"]["is_bluff"])
+        self.assertEqual(reveal_bluff["transfer"]["verdict_badge"], "BLUFF")
+        self.assertEqual(reveal_bluff["transfer"]["verdict_label"], "블러핑!")
+
+        normal_bluff = spectator_view(game2, reveal=False)
+        self.assertNotIn("is_bluff", normal_bluff["transfer"])
+        self.assertNotIn("verdict_badge", normal_bluff["transfer"])
+        self.assertNotIn("BLUFF", json.dumps(normal_bluff))
+
+    def test_compute_post_game_awards(self) -> None:
+        """판 종료 통계 기반 AI 하이라이트 칭호 배지(사기꾼, 탐정, 번개 두뇌, 포커페이스) 산출 검증."""
+        stats_list = [
+            {
+                "seat": 0,
+                "ai_id": "a0",
+                "nickname": "Riki",
+                "avg_latency_ms": 2400,
+                "bluff_attempts": 3,
+                "bluff_successes": 3,
+                "challenge_attempts": 2,
+                "challenge_hits": 0,
+            },
+            {
+                "seat": 1,
+                "ai_id": "a1",
+                "nickname": "Nova",
+                "avg_latency_ms": 1100,
+                "bluff_attempts": 1,
+                "bluff_successes": 0,
+                "challenge_attempts": 4,
+                "challenge_hits": 3,
+            },
+        ]
+        awards = compute_post_game_awards(stats_list)
+        by_code = {a["code"]: a for a in awards}
+
+        self.assertEqual(by_code["BEST_BLUFFER"]["nickname"], "Riki")
+        self.assertEqual(by_code["POKER_FACE"]["nickname"], "Riki")
+        self.assertEqual(by_code["SHARP_DETECTIVE"]["nickname"], "Nova")
+        self.assertEqual(by_code["SPEED_DEMON"]["nickname"], "Nova")
+
+        # 각 좌석 dict 내부의 awards 리스트에도 기록되었는지 확인
+        riki_codes = {b["code"] for b in stats_list[0]["awards"]}
+        nova_codes = {b["code"] for b in stats_list[1]["awards"]}
+        self.assertIn("BEST_BLUFFER", riki_codes)
+        self.assertIn("POKER_FACE", riki_codes)
+        self.assertIn("SHARP_DETECTIVE", nova_codes)
+        self.assertIn("SPEED_DEMON", nova_codes)
+
+    def test_detect_provider_and_recommend_quick_setup(self) -> None:
+        """키 패턴 기반 공급자 자동 감지 및 원탭 빠른 시작 추천 설정 검증."""
+        self.assertEqual(detect_provider_from_secret("AIzaSyDummyGeminiKey12345"), "gemini")
+        self.assertEqual(detect_provider_from_secret("sk-ant-api03-dummyClaudeKey"), "anthropic")
+        self.assertEqual(detect_provider_from_secret("sk-proj-dummyOpenAiKey"), "openai")
+        self.assertEqual(
+            detect_provider_from_secret('{"type": "service_account", "project_id": "p1", "private_key": "k"}'),
+            "vertex",
+        )
+        self.assertIsNone(detect_provider_from_secret(""))
+        self.assertIsNone(detect_provider_from_secret("unknown-token-format"))
+
+        gem_setup = recommend_quick_setup("gemini", catalog=self.catalog)
+        self.assertEqual(gem_setup["recommended_model_key"], "gemini/gemini-3.8-flash")
+        self.assertEqual(gem_setup["recommended_limits"]["preset"], "gemini_free")
+        self.assertEqual(gem_setup["recommended_reasoning"], "medium")
+        self.assertEqual(gem_setup["recommended_persona"], "balanced")
+
+        oai_setup = recommend_quick_setup("openai", catalog=self.catalog)
+        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-4o")
+        self.assertEqual(oai_setup["recommended_limits"]["preset"], "paid_standard")
+
+        ant_setup = recommend_quick_setup("anthropic", catalog=self.catalog)
+        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-3-7-sonnet")
+
+        vtx_setup = recommend_quick_setup("vertex", catalog=self.catalog)
+        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-3.8-flash")
+        self.assertEqual(vtx_setup["recommended_limits"]["preset"], "vertex_standard")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

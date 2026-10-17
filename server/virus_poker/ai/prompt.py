@@ -19,6 +19,27 @@ EMOTE_PRESETS: dict[str, str] = {
     "OOPS": "아, 이건 실수네요.",
 }
 
+PERSONA_GUIDELINES: dict[str, str] = {
+    "balanced": (
+        "[플레이스타일: 정석형(balanced)] 손패와 격리소 확률을 균형 있게 계산하여 "
+        "진실과 블러핑을 적절히 섞고, 상대의 주장 신빙성을 통계적으로 판단하십시오."
+    ),
+    "bluffer": (
+        "[플레이스타일: 타짜 블러퍼(bluffer)] 과감한 거짓 주장(블러핑)과 우회(peek -> pass)로 "
+        "상대의 격리소 약점을 집요하게 찌르며, 대사 프리셋(CLAIM_TRUTH, TAUNT, PASS_THREAT)으로 "
+        "심리전을 적극적으로 거십시오."
+    ),
+    "detective": (
+        "[플레이스타일: 냉철한 탐정(detective)] 공개된 격리소 카드 수와 내 손패 매수를 철저히 카운팅하여 "
+        "상대의 거짓말 확률이 높을 때 날카롭게 의심(declare says_true=false, DOUBT)으로 간파하고, "
+        "내 턴에는 안전한 진실 위주로 리스크를 관리하십시오."
+    ),
+    "trickster": (
+        "[플레이스타일: 교란 트릭스터(trickster)] 상대가 패턴을 읽지 못하도록 진실인데도 거짓말인 척 "
+        "대사(CLAIM_LIE)를 치거나 우회(peek -> pass)로 폭탄을 돌리는 등 변칙적인 심리전을 구사하십시오."
+    ),
+}
+
 
 @dataclass
 class PromptParts:
@@ -61,16 +82,21 @@ def format_seat_name(seat: int, seat_names: list[str]) -> str:
 
 def build_prompt(
     view: dict[str, Any],
-    history: list[str] | None = None,
+    history: list[str] | list[dict[str, Any]] | None = None,
     seat_names: list[str] | None = None,
+    persona: str | Any = "balanced",
 ) -> PromptParts:
-    """view(pid)와 공개 기록을 바탕으로 LLM용 시스템/사용자 프롬프트를 조립한다."""
+    """view(pid)와 공개 기록 및 페르소나를 바탕으로 LLM용 시스템/사용자 프롬프트를 조립한다."""
     names = seat_names or []
     hist = history or []
     you = view.get("you", 0)
     phase = view.get("phase", "PLAY")
     turn = view.get("turn", 0)
     active = view.get("active", 0)
+    persona_key = getattr(persona, "value", persona)
+    persona_key = str(persona_key or "balanced").strip().lower()
+    persona_guide = PERSONA_GUIDELINES.get(persona_key, PERSONA_GUIDELINES["balanced"])
+
 
     # 1. 합법적 행동 추출
     legal = legal_actions(view)
@@ -168,6 +194,7 @@ def build_prompt(
 
     user_prompt = f"""현재 게임 상황:
 - 내 좌석: {format_seat_name(you, names)}
+- 내 플레이스타일 지침: {persona_guide}
 - 현재 턴: {turn}턴, 현재 단계: {phase}, 활성 플레이어: {format_seat_name(active, names)}
 - 내 손패: {hand_str}
 - 플레이어 현황:
@@ -192,4 +219,6 @@ def build_prompt(
 위 합법적 행동 목록 중 1개를 선택하여 유효한 JSON 형식으로 출력하십시오.
 """
 
-    return PromptParts(system=SYSTEM_PROMPT_TEMPLATE.strip(), user=user_prompt.strip())
+    system_prompt = f"{SYSTEM_PROMPT_TEMPLATE.strip()}\n\n6. [페르소나 지침]\n   {persona_guide}"
+    return PromptParts(system=system_prompt, user=user_prompt.strip())
+

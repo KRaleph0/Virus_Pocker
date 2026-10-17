@@ -183,7 +183,7 @@ flowchart LR
 ### 1-11. AiRunner
 - 파일: `ai/runner.py`
 - 작업 (명세 5.2~5.3). 로비에 직접 의존하지 않고 콜백을 주입받는다.
-  - `AiRunner(submit, provider_for, open_secret, limiter, catalog, clock, bot_delay_s=1.5, deadline_s=75.0)`
+  - `AiRunner(submit, provider_for, open_secret, limiter, catalog, clock, bot_delay_s=1.5, deadline_s=45.0)`
   - `feed(ai_sid, msg)`: `game_event`는 좌석별 기록에 추가, `game_state`는 내 차례이고 **아직 처리하지 않은 새 `seq`**일 때만 비동기 태스크(`asyncio.create_task`)로 호출 시작 (타 플레이어 재접속/끊김으로 인한 동일 `seq` 중복 `game_state` 무시)
   - **마감 안전 마진**: 작업 마감 시각은 `now + min(timer.seconds_left, deadline_s) - 3.0`으로 설정해 로비 `_auto_play`와의 동시 제출 경합 방지
   - **비동기 동시성 및 최소 표시 간격 보장**: 정상 LLM 응답, `FALLBACK` 상태의 규칙 봇 대체 응답, `CHOOSE_EXPLOIT` 모두 비동기 태스크 분리 + 시작 후 최소 `bot_delay_s`(1.5초) 경과 후 `submit(ai_sid, seq, action, notice)` 호출
@@ -228,12 +228,12 @@ flowchart LR
 
 ### 2-1. 로비 hook 지점
 - 파일: `virus_poker/lobby.py` (요청 001에서 합의한 줄만), `ai/hooks.py`의 `NullHooks`
-- 작업: 요청 001 목록대로 hook 호출, `Room.action_seq` 단조 증가 및 `_state_msg`의 `seq` 포함, `ai:` 가상 좌석 분기(`_start_game`, `_ai_wait`, `_receivers`), 관전자 예외 방어(`_leave`, `_game_message`의 `s.id in room.seats` 검사) 추가. 기본값 `NullHooks`는 지금과 똑같이 동작
+- 작업: 요청 001 목록대로 hook 호출, `Room.action_seq` 단조 증가 및 `_state_msg`의 `seq` 포함, `ai:` 가상 좌석 분기(`_start_game`, `_ai_due`, `_receivers`), 관전자 예외 방어(`_leave`, `_game_message`의 `s.id in room.seats` 검사), `submit_ai_action`의 `seat not in room.bots` 검사 추가. 기본값 `NullHooks`는 지금과 똑같이 동작
 - 완료 조건: 기존 테스트가 **한 줄도 고치지 않고** 통과. KRaleph0님 리뷰 완료
 
 ### 2-2. AI 좌석 추가·수정·삭제, 페르소나 설정, 역할 변경, 대사 프리셋
 - 파일: `ai/hooks.py`
-- 작업: `add_ai_seat`(`persona` 포함), `update_ai_seat`, `remove_ai_seat`, `set_role`, `talk` 핸들러, `room` 메시지에 `ai_seats`·`role` 추가, 행동 및 `talk` 시 `TALK` 이벤트 브로드캐스트
+- 작업: `add_ai_seat`(`persona` 포함), `update_ai_seat`, `remove_ai_seat`, `set_role`, `talk` 핸들러(`talk`는 `acted_at`·`action_seq` 미변경), `room` 메시지에 `ai_seats`·`role` 추가, 행동 및 `talk` 시 `TALK` 이벤트 브로드캐스트
 - 완료 조건 / 테스트 (`test_ai_lobby.py`)
   - 플레이어·관전자 모두 추가 가능(페르소나 지정 포함), 정원 초과 거부
   - 소유자만 수정, 방장은 남의 AI 삭제 가능·수정 불가
@@ -249,7 +249,8 @@ flowchart LR
   - AI 좌석 표시 정보(닉네임, 모델, 추론 수준, 페르소나, 추가한 사람)
 
 ### 2-4. AI 행동 제출, 마이크로 상태 브로드캐스트와 안전망
-- 작업: `submit_ai_action(ai_sid, seq, msg, notice)` (진행 중 게임 여부·`action_seq == seq`·현재 차례 좌석 검사), AI 생각 시작·우회 확인 후 고민·분당 한도 대기 시 `AI_STATUS`(마이크로 행동 힌트) 이벤트 브로드캐스트, `_ai_wait`의 AI 분기(`AI_DEADLINE_S`), `AI_FALLBACK` 이벤트
+- 작업: `submit_ai_action(ai_sid, seq, msg, notice)` (진행 중 게임 여부·`action_seq == seq`·현재 차례 좌석·`seat not in room.bots` 검사), AI 생각 시작·우회 확인 후 고민·분당 한도 대기 시 `AI_STATUS`(마이크로 행동 힌트) 이벤트 브로드캐스트, `_ai_due`의 AI 분기(`AI_DEADLINE_S = 45.0`), `AI_FALLBACK` 이벤트
+
 - 완료 조건 / 테스트 (`FakeClock` 사용)
   - 순번이 다르면 무시
   - 규칙상 불가 행동은 상태 변화 없음
