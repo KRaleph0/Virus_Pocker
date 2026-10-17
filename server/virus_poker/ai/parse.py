@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from .legal import LegalActions
-from .prompt import EMOTE_PRESETS
+from .prompt import EMOTE_PRESETS, get_emote_presets_for_persona
 
 
 class ParseError(Exception):
@@ -43,9 +43,11 @@ def render_emote_text(
     claim: str | None = None,
     target: int | None = None,
     seat_names: list[str] | None = None,
+    persona: str | Any | None = None,
 ) -> str | None:
-    """대사 프리셋 템플릿의 변수({claim}, {target})를 실제 맥락 값으로 치환한다."""
-    template = EMOTE_PRESETS.get(preset_id)
+    """대사 프리셋 템플릿의 변수({claim}, {target})를 페르소나 전용 말투(미지정 시 인간 기본 대사)와 맥락 값으로 치환한다."""
+    presets = get_emote_presets_for_persona(persona)
+    template = presets.get(preset_id) or EMOTE_PRESETS.get(preset_id)
     if not template:
         return None
 
@@ -66,6 +68,7 @@ def parse_action(
     text: str,
     legal: LegalActions,
     seat_names: list[str] | None = None,
+    persona: str | Any | None = None,
 ) -> dict[str, Any]:
     """LLM 응답 텍스트를 파싱하고 합법적 행동 목록과 대조하여 클라이언트 메시지 형식으로 변환한다."""
     raw = extract_json_object(text)
@@ -180,6 +183,7 @@ def parse_action(
             claim=res.get("claim"),
             target=res.get("target"),
             seat_names=seat_names,
+            persona=persona,
         )
         if talk_text:
             res["preset_id"] = preset_id

@@ -699,7 +699,7 @@ class AiRunner:
         )
 
         try:
-            parsed = parse_action(result.text, legal, names_list)
+            parsed = parse_action(result.text, legal, names_list, persona=persona_snapshot)
         except ParseError as exc:
             raise AiError(AiErrorKind.OUTPUT, f"AI 응답 형식이 올바르지 않습니다: {exc}") from exc
 
