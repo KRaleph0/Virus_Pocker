@@ -170,11 +170,14 @@ class ProviderRegistry:
 
         probed = await adapter.probe_model(clean_mid, secret, meta=meta)
 
-        existing_key = f"{prov}/{probed.model_id}"
-        existing = self.catalog.get(existing_key)
-        if existing is not None and not existing.is_dynamic:
-            existing.supports_reasoning = probed.supports_reasoning
-            return existing
+        candidate_keys = [f"{prov}/{probed.model_id}"]
+        if probed.model_id.lower().startswith("xai/"):
+            candidate_keys.append(f"{prov}/{probed.model_id[4:]}")
+        for cand_key in candidate_keys:
+            existing = self.catalog.get(cand_key)
+            if existing is not None and not existing.is_dynamic:
+                existing.supports_reasoning = probed.supports_reasoning
+                return existing
 
         dyn_spec = synthesize_dynamic_model(
             model_id=probed.model_id,
@@ -202,7 +205,14 @@ _PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
     "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-2.5-flash"),
     "openai": ("openai/gpt-5.4-mini", "openai/gpt-5.4", "openai/gpt-4o"),
     "anthropic": ("anthropic/claude-sonnet-4-6", "anthropic/claude-opus-4-7", "anthropic/claude-3-7-sonnet"),
-    "vertex": ("vertex/gemini-3.8-flash", "vertex/gemini-2.5-flash", "vertex/claude-opus-5-5"),
+    "vertex": (
+        "vertex/gemini-3.8-flash",
+        "vertex/gemini-4-argon",
+        "vertex/claude-opus-5-5",
+        "vertex/grok-4.7",
+        "vertex/claude-sonnet-5-5",
+        "vertex/gemini-2.5-flash",
+    ),
 }
 
 

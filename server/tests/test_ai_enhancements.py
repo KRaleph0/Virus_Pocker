@@ -7,15 +7,21 @@ import random
 import tempfile
 import unittest
 
-from virus_poker.ai.catalog import load_catalog
+from virus_poker.ai.catalog import determine_icon_key, load_catalog, synthesize_dynamic_model
 from virus_poker.ai.credentials import CredentialSummary, detect_provider_from_secret
 from virus_poker.ai.legal import legal_actions
 from virus_poker.ai.levels import ReasoningLevel
 from virus_poker.ai.limits import LimitConfig, UsageLimiter
 from virus_poker.ai.parse import parse_action, render_emote_text
 from virus_poker.ai.prompt import EMOTE_PRESETS, PERSONA_EMOTE_PRESETS, PERSONA_GUIDELINES, build_prompt
+from virus_poker.ai.providers.base import ProviderRequest
 from virus_poker.ai.providers.discovery import ProviderRegistry, recommend_quick_setup
 from virus_poker.ai.providers.fake import FakeProvider
+from virus_poker.ai.providers.gemini_provider import (
+    build_vertex_openapi_payload,
+    is_vertex_openapi_model,
+    parse_vertex_openapi_response,
+)
 from virus_poker.ai.runner import (
     DEFAULT_DEADLINE_S,
     AiActionNotice,
@@ -349,6 +355,66 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-3.8-flash")
         self.assertEqual(vtx_setup["recommended_limits"]["preset"], "vertex_standard")
 
+    def test_vertex_flagship_catalog_and_grok_openapi_support(self) -> None:
+        """Vertex AI 최신 플래그십 카탈로그(Gemini 4 Argon, Grok 4.7, Claude 5.5 3종) 및 Grok OpenAPI 빌더·파서 검증."""
+        argon = self.catalog.get("vertex/gemini-4-argon")
+        grok = self.catalog.get("vertex/grok-4.7")
+        opus55 = self.catalog.get("vertex/claude-opus-5-5")
+        sonnet55 = self.catalog.get("vertex/claude-sonnet-5-5")
+        haiku55 = self.catalog.get("vertex/claude-haiku-5-5")
+
+        self.assertIsNotNone(argon)
+        self.assertIsNotNone(grok)
+        self.assertIsNotNone(opus55)
+        self.assertIsNotNone(sonnet55)
+        self.assertIsNotNone(haiku55)
+
+        if argon and grok and opus55 and sonnet55 and haiku55:
+            self.assertEqual(argon.label, "Gemini 4 Argon")
+            self.assertEqual(argon.icon_key, "gemini")
+            self.assertEqual(grok.label, "Grok 4.7")
+            self.assertEqual(grok.icon_key, "grok")
+            self.assertEqual(grok.model_id, "xai/grok-4.7")
+            self.assertEqual(opus55.label, "Claude Opus 5.5")
+            self.assertEqual(sonnet55.label, "Claude Sonnet 5.5")
+            self.assertEqual(haiku55.label, "Claude Haiku 5.5")
+
+            # Grok OpenAPI 페이로드 및 응답 파싱 검증
+            self.assertTrue(is_vertex_openapi_model("xai/grok-4.7"))
+            self.assertTrue(is_vertex_openapi_model("grok-4.7"))
+            self.assertFalse(is_vertex_openapi_model("gemini-4-argon"))
+
+            req = ProviderRequest(
+                model=grok,
+                reasoning=ReasoningLevel.HIGH,
+                system="You are a player.",
+                user="Choose an action.",
+                timeout_s=30.0,
+            )
+            payload = build_vertex_openapi_payload(req, is_probe=False)
+            self.assertEqual(payload["model"], "xai/grok-4.7")
+            self.assertEqual(payload["reasoning_effort"], "high")
+            self.assertEqual(payload["response_format"], {"type": "json_object"})
+
+            parsed = parse_vertex_openapi_response(
+                {
+                    "model": "xai/grok-4.7",
+                    "choices": [{"finish_reason": "stop", "message": {"content": '{"action": "peek"}'}}],
+                    "usage": {"prompt_tokens": 950, "completion_tokens": 420},
+                },
+                grok.model_id,
+                require_stop_reason=True,
+            )
+            self.assertEqual(parsed.text, '{"action": "peek"}')
+            self.assertEqual(parsed.input_tokens, 950)
+            self.assertEqual(parsed.output_tokens, 420)
+
+        # 동적 모델 합성 시에도 grok 아이콘과 reasoning_effort가 자동 매핑되는지 확인
+        self.assertEqual(determine_icon_key("xai/grok-4.7", "vertex"), "grok")
+        dyn_grok = synthesize_dynamic_model("xai/grok-4.6", "vertex")
+        self.assertEqual(dyn_grok.icon_key, "grok")
+        self.assertEqual(dyn_grok.label, "Grok 4.6")
+        self.assertEqual(dyn_grok.reasoning["high"]["reasoning_effort"], "high")
 
 
 if __name__ == "__main__":

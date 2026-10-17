@@ -11,7 +11,7 @@ from .levels import ReasoningLevel
 
 VALID_PROVIDERS = {"openai", "anthropic", "gemini", "vertex"}
 VALID_ENDPOINTS = {"openai", "anthropic", "gemini", "vertex"}
-VALID_ICON_KEYS = {"gemini", "claude", "gpt", "generic"}
+VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "generic"}
 REQUIRED_REASONING_LEVELS = {level.value for level in ReasoningLevel}
 
 
@@ -129,6 +129,8 @@ def load_catalog(path: str | Path | None = None) -> ModelCatalog:
 def clean_model_label(model_id: str) -> str:
     """공식 display_name이 없을 때 model_id를 사람이 읽기 좋은 표시 라벨로 정제한다."""
     name = model_id.strip()
+    if name.lower().startswith("xai/"):
+        name = name[4:]
 
     # 날짜 스냅샷 제거 (예: -20250219, -2024-07-18, @20261101)
     name = re.sub(r"[-@](\d{4}[-_]?\d{2}[-_]?\d{2}|\d{8})$", "", name)
@@ -164,6 +166,8 @@ def determine_icon_key(model_id: str, provider: str) -> str:
     """모델 ID 및 공급자를 기반으로 icon_key를 자동 결정한다."""
     mid = model_id.lower()
     p = provider.lower()
+    if "grok" in mid or mid.startswith("xai/"):
+        return "grok"
     if "gemini" in mid or p == "gemini":
         return "gemini"
     if "claude" in mid or p == "anthropic":
@@ -182,7 +186,6 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
     label = display_name if (display_name and display_name.strip()) else clean_model_label(model_id)
     icon_key = determine_icon_key(model_id, provider)
 
-    mid = model_id.lower()
     reasoning: dict[str, Any] = {}
 
     if icon_key == "gemini":
@@ -202,6 +205,12 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
             "low": {"reasoning": {"effort": "low"}},
             "medium": {"reasoning": {"effort": "medium"}},
             "high": {"reasoning": {"effort": "high"}}
+        }
+    elif icon_key == "grok":
+        reasoning = {
+            "low": {"reasoning_effort": "low"},
+            "medium": {"reasoning_effort": "medium"},
+            "high": {"reasoning_effort": "high"},
         }
     else:
         reasoning = {

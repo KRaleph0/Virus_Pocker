@@ -542,7 +542,7 @@ class CredentialStore(Protocol):
 | 관전 | 입력 없는 읽기 전용 게임 화면. 전체 공개 시 모든 손패 앞면 및 AI 좌석의 최근 판단 근거 요약 표시. **관전 따라가기**: 관전자가 특정 좌석 카드를 터치하면 해당 플레이어 1인칭 시점으로 뷰포트 전환 |
 | 판 종료 | 내 AI별 사용량 요약 (호출 수, 토큰) 및 AI별 게임 통계 (블러핑 성공률, 의심 적중률, 평균 응답 시간) |
 
-**좌석 아이콘**: 앱에 공식 브랜드 로고 및 기본 아바타 리소스를 내장하고, 서버는 `icon_key`(`gemini`, `claude`, `gpt`, `generic`)만 전송한다. 미등록 키는 `generic` 기본 아이콘으로 폴백된다.
+**좌석 아이콘**: 앱에 공식 브랜드 로고 및 기본 아바타 리소스를 내장하고, 서버는 `icon_key`(`gemini`, `claude`, `gpt`, `grok`, `generic`)만 전송한다. 미등록 키는 `generic` 기본 아이콘으로 폴백된다.
 
 **추론 수준 표기**: 화면에는 `낮음 / 중간 / 높음`, 데이터는 `low / medium / high` (단, 동적 모델이 추론 파라미터 미지원으로 확인되어 폴백 캐싱된 경우 `기본`으로 표시하고 변경을 비활성화한다).
 
@@ -554,7 +554,7 @@ class CredentialStore(Protocol):
 
 ### 12.1 정적 카탈로그 (`models.json`)
 
-우리가 직접 파라미터와 성능을 검증한 추천 모델 목록.
+우리가 직접 파라미터와 성능을 검증한 추천 모델 목록 (`gemini/gemini-3.8-flash`, `vertex/gemini-4-argon`, `vertex/gemini-3.8-flash`, `vertex/grok-4.7`, `vertex/claude-opus-5-5`, `vertex/claude-sonnet-5-5`, `vertex/claude-haiku-5-5` 등).
 
 ```json
 {
@@ -582,8 +582,9 @@ class CredentialStore(Protocol):
 
 1. **표시 라벨 결정:**
    - 공급자 API가 공식 `display_name`을 반환한 경우(AI Studio, Anthropic) 이를 그대로 사용한다.
-   - `display_name`이 없는 경우(OpenAI `/v1/models`, Direct Probe)에만 정규식으로 모델 ID의 버전·이름을 정제해 표시 라벨을 생성한다 (예: `gemini-4.0-argon-preview` → `Gemini 4.0 Argon`). UI에서는 `is_dynamic` 플래그로 추천 모델과 동적/직접 추가 모델을 구분한다.
+   - `display_name`이 없는 경우(OpenAI `/v1/models`, Direct Probe)에만 정규식으로 모델 ID의 버전·이름을 정제해 표시 라벨을 생성한다 (예: `gemini-4.0-argon-preview` → `Gemini 4.0 Argon`, `xai/grok-4.7` → `Grok 4.7`). UI에서는 `is_dynamic` 플래그로 추천 모델과 동적/직접 추가 모델을 구분한다.
 2. **아이콘 키 결정:**
+   - `grok` 또는 `xai/` 포함 → `grok`
    - `gemini` 포함 → `gemini`
    - `claude` 포함 → `claude`
    - `gpt` 또는 `^o[1-9]` 포함 → `gpt`
@@ -591,6 +592,7 @@ class CredentialStore(Protocol):
 3. **추론 파라미터 매핑 및 400 Fallback 상태 캐싱:**
    - Gemini 모델: 기본 `thinking_config.thinking_level = low / medium / high` 적용.
    - Claude 모델: 기본 `thinking: {"type": "adaptive"}` + `output_config.effort = low / medium / high` 적용 (단, `thinking` 활성화 시 `temperature` 설정을 제외하고 `max_tokens > budget_tokens` 보장).
+   - Grok 모델 (Vertex OpenAPI): 기본 `reasoning_effort = low / medium / high` 적용.
    - OpenAI 모델: 기본 `reasoning.effort = low / medium / high` 적용.
    - **방어 및 상태 캐싱:** 동적 모델 호출 시 공급자로부터 추론·사고 파라미터 비호환으로 인한 400 Bad Request가 반환되면, 즉시 추론 파라미터를 제거한 표준 호출로 자동 1회 재시도한다. 이 재시도가 `200 OK`로 성공하면 해당 동적 모델 스펙에 `supports_reasoning = False`를 런타임 캐싱하여 **다음 턴부터는 400 에러 없이 즉시 표준 호출**을 수행하고, 좌석의 추론 수준 표기를 `기본`으로 전환한다 (`AI_REASONING_CHANGED`).
 
@@ -600,7 +602,8 @@ class CredentialStore(Protocol):
 |---|---|---|
 | OpenAI (Responses API) | `reasoning.effort` | 같은 이름의 값 |
 | Anthropic (API · Vertex 동일) | `thinking: {"type": "adaptive"}` + `output_config.effort` | 같은 이름의 값 |
-| Gemini 3 이후 (AI Studio · Vertex) | `thinking_config.thinking_level` | 같은 이름의 값 |
+| Gemini 3 이후 (AI Studio · Vertex, `Gemini 3.8 Flash` · `Gemini 4 Argon`) | `thinking_config.thinking_level` | 같은 이름의 값 |
+| xAI Grok (Vertex OpenAPI, `Grok 4.7`) | `reasoning_effort` | 같은 이름의 값 |
 | Gemini 2.5 | `thinking_config.thinking_budget` | 토큰 수로 대응 (예: 1024 / 4096 / 16384) |
 
 - 같은 모델이 여러 경로(예: AI Studio와 Vertex의 Gemini)로 제공되면 키를 따로 둔다 (`gemini/…`, `vertex/…`). 표시 이름은 같다.
