@@ -171,22 +171,21 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <HorizontalScrollView
-                android:id="@+id/handScroll"
+            <!-- 부채꼴 손패. 고른 카드는 위 힌트 줄까지 떠오른다 -->
+            <com.viruspoker.game.HandView
+                android:id="@+id/handView"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:paddingTop="16dp"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/myHand"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:clipChildren="false"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
+                android:layout_height="wrap_content" />
         </LinearLayout>
+
+        <!-- 주장 고르기 패널 (팝업 대신 테이블 가운데에 카드로 펼침) -->
+        <com.viruspoker.game.ClaimPickerView
+            android:id="@+id/claimPicker"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:layout_constraintBottom_toBottomOf="@id/center"
+            app:layout_constraintEnd_toEndOf="@id/center"
+            app:layout_constraintStart_toStartOf="@id/center"
+            app:layout_constraintTop_toTopOf="@id/center" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

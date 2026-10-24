@@ -40,7 +40,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.function.Consumer;
 
 /**
  * 인게임 화면. GameClient에서 받은 GameView를 그대로 그리고, 내 조작을 Action으로 보낸다.
@@ -77,7 +76,8 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private TextView myInfo;
     private LinearLayout myQuarantine;
     private TextView myWarning;
-    private LinearLayout myHand;
+    private HandView handView;
+    private ClaimPickerView claimPicker;
 
     private final Map<Integer, OpponentView> seats = new LinkedHashMap<>();
     private final Map<Integer, Integer> seatAngles = new LinkedHashMap<>();
@@ -110,7 +110,9 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         myInfo = findViewById(R.id.myInfo);
         myQuarantine = findViewById(R.id.myQuarantine);
         myWarning = findViewById(R.id.myWarning);
-        myHand = findViewById(R.id.myHand);
+        handView = findViewById(R.id.handView);
+        handView.setOnCardTap(this::onHandCardClick);
+        claimPicker = findViewById(R.id.claimPicker);
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
         findViewById(R.id.btnDoubt).setOnClickListener(v -> send(Action.declare(false)));
@@ -256,13 +258,21 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         }
         if (view.canPlay()) {
             int cardId = selectedCardId;
-            chooseClaim(nameOf(id) + "에게 뭐라고 할까?", claim -> {
+            claimPicker.show(nameOf(id) + "에게 뭐라고 할까?", virusInHand(cardId), claim -> {
                 selectedCardId = null;
                 send(Action.play(cardId, id, claim));
             });
         } else if (view.hasPeeked()) {
-            chooseClaim(nameOf(id) + "에게 뭐라고 넘길까?", claim -> send(Action.pass(id, claim)));
+            claimPicker.show(nameOf(id) + "에게 뭐라고 넘길까?", view.transfer.card.virus,
+                    claim -> send(Action.pass(id, claim)));
         }
+    }
+
+    private Virus virusInHand(int cardId) {
+        for (Card c : view.hand) {
+            if (c.id == cardId) return c.virus;
+        }
+        return null;
     }
 
     private boolean isTargetable(int id) {
@@ -274,6 +284,10 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     private void render() {
         GameView v = view;
+        // 주장을 고를 상황이 아니게 됐으면(시간 초과로 AI가 대신 둠 등) 고르기 패널을 닫는다
+        if (claimPicker.isShowing() && !(v.canPlay() && selectedCardId != null) && !v.hasPeeked()) {
+            claimPicker.hide();
+        }
         statusText.setText("턴 " + v.turn + " · " + nameOf(v.active) + " 차례");
 
         GameView.TransferView t = v.transfer;
@@ -331,26 +345,15 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     }
 
     private void renderHand(GameView v) {
-        myHand.removeAllViews();
         List<Card> hand = new ArrayList<>(v.hand);
         hand.sort(Comparator.comparing((Card c) -> c.virus).thenComparingInt(c -> c.id));
-        int margin = (int) dp(3);
-        for (Card card : hand) {
-            CardView cv = new CardView(this);
-            cv.showFront(card);
-            cv.setCardSelected(selectedCardId != null && selectedCardId == card.id);
-            cv.setAlpha(v.canPlay() ? 1f : 0.85f);
-            cv.setOnClickListener(x -> onHandCardClick(card));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(margin, 0, margin, 0);
-            myHand.addView(cv, lp);
-        }
+        handView.setHand(hand, selectedCardId, v.canPlay());
     }
 
     private void onHandCardClick(Card card) {
         if (view == null || !view.canPlay()) return;
         selectedCardId = (selectedCardId != null && selectedCardId == card.id) ? null : card.id;
+        claimPicker.hide();  // 다른 카드를 고르면 상대부터 다시 고른다
         render();
     }
 
@@ -366,17 +369,6 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     }
 
     // ---- 대화상자 ----
-
-    private void chooseClaim(String title, Consumer<Virus> onChosen) {
-        Virus[] all = Virus.values();
-        String[] names = new String[all.length];
-        for (int i = 0; i < all.length; i++) names[i] = all[i].displayName;
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setItems(names, (d, which) -> onChosen.accept(all[which]))
-                .setNegativeButton("취소", null)
-                .show();
-    }
 
     private void showPlayerDetail(int id) {
         GameView.PlayerView p = view.player(id);
