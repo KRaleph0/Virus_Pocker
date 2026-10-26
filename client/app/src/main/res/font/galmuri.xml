@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 갈무리11 (SIL OFL 1.1, 라이선스: client/licenses/Galmuri-OFL.txt) — 픽셀 UI에 맞춘 한글 픽셀 폰트 -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <font
+        android:font="@font/galmuri11"
+        android:fontStyle="normal"
+        android:fontWeight="400"
+        app:font="@font/galmuri11"
+        app:fontStyle="normal"
+        app:fontWeight="400" />
+    <font
+        android:font="@font/galmuri11_bold"
+        android:fontStyle="normal"
+        android:fontWeight="700"
+        app:font="@font/galmuri11_bold"
+        app:fontStyle="normal"
+        app:fontWeight="700" />
+</font-family>

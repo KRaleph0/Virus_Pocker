@@ -1,7 +1,6 @@
 package com.viruspoker.game;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -44,6 +43,9 @@ public class ClaimPickerView extends LinearLayout {
         bg.setCornerRadius(dp(14));
         bg.setStroke(dp(1), 0xFF37474F);
         setBackground(bg);
+        if (PixelUi.apply(this, PixelUi.panel(getResources(), PixelUi.PanelTone.BLUE))) {
+            setPadding(dp(16), dp(12), dp(16), dp(14));
+        }
         setElevation(dp(24));
         setClickable(true);  // 패널 뒤(좌석 등)로 터치가 새지 않게
 
@@ -53,7 +55,7 @@ public class ClaimPickerView extends LinearLayout {
         title = new TextView(context);
         title.setTextColor(0xFFFFD54F);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(PixelUi.bold(context));
         header.addView(title, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         TextView cancel = new TextView(context);
         cancel.setText("취소");
@@ -113,7 +115,7 @@ public class ClaimPickerView extends LinearLayout {
             tag.setText("진짜");
             tag.setTextColor(0xFF0B1014);
             tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            tag.setTypeface(Typeface.DEFAULT_BOLD);
+            tag.setTypeface(PixelUi.bold(getContext()));
             tag.setPadding(dp(5), dp(1), dp(5), dp(1));
             GradientDrawable tagBg = new GradientDrawable();
             tagBg.setColor(0xFF69F0AE);
