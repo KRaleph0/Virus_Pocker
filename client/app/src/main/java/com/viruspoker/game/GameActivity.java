@@ -10,7 +10,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.constraintlayout.widget.ConstraintSet;
@@ -49,7 +48,7 @@ import java.util.Random;
  *       카드를 받음 → 신뢰 / 의심 / 우회(카드 확인 → 넘길 상대 탭 → 새 주장 선택).
  */
 public class GameActivity extends AppCompatActivity implements GameListener {
-    private static final int MAX_LOG_LINES = 6;
+    private static final int MAX_LOG_LINES = 4;  // 긴 줄은 두 줄로 넘어가므로 창(최대 7줄)에 넉넉히 들어가게
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Scheduler scheduler = new Scheduler() {
@@ -78,6 +77,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private TextView myWarning;
     private HandView handView;
     private ClaimPickerView claimPicker;
+    private GameOverlay overlay;
 
     private final Map<Integer, OpponentView> seats = new LinkedHashMap<>();
     private final Map<Integer, Integer> seatAngles = new LinkedHashMap<>();
@@ -113,6 +113,8 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         handView = findViewById(R.id.handView);
         handView.setOnCardTap(this::onHandCardClick);
         claimPicker = findViewById(R.id.claimPicker);
+        overlay = findViewById(R.id.overlay);
+        applyPixelUi();
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
         findViewById(R.id.btnDoubt).setOnClickListener(v -> send(Action.declare(false)));
@@ -149,13 +151,24 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     // ---- 게임 시작 ----
 
     /** 메뉴/로비가 생기기 전까지 임시로 인원만 골라 봇과 한 판. */
+    /** 픽셀 UI 팩 배경 적용 (팩이 없는 빌드면 기존 단색 그대로). */
+    private void applyPixelUi() {
+        PixelUi.apply(findViewById(R.id.btnTrust), PixelUi.button(getResources(), PixelUi.Tone.BLUE));
+        PixelUi.apply(findViewById(R.id.btnDoubt), PixelUi.button(getResources(), PixelUi.Tone.RED));
+        PixelUi.apply(btnPass, PixelUi.button(getResources(), PixelUi.Tone.PURPLE));
+        if (PixelUi.apply(logText, PixelUi.panel(getResources(), PixelUi.PanelTone.BLACK))) {
+            int pad = (int) dp(12);
+            logText.setPadding(pad, pad, pad, pad);
+        }
+    }
+
     private void askPlayerCount() {
-        String[] options = {"2인", "3인", "4인", "5인", "6인"};
-        new AlertDialog.Builder(this)
-                .setTitle("인원 선택 (나 + 봇)")
-                .setItems(options, (d, which) -> startGame(which + 2))
-                .setCancelable(false)
-                .show();
+        GameOverlay.Choice[] choices = new GameOverlay.Choice[5];
+        for (int n = 2; n <= 6; n++) {
+            int players = n;
+            choices[n - 2] = new GameOverlay.Choice(n + "인", PixelUi.Tone.WHITE, () -> startGame(players));
+        }
+        overlay.show(GameOverlay.Banner.GREEN, "바이러스 포커", "인원 선택", "나 + 봇", false, choices);
     }
 
     private void startGame(int numPlayers) {
@@ -378,22 +391,17 @@ public class GameActivity extends AppCompatActivity implements GameListener {
             int count = p.countOf(virus);
             if (count > 0) sb.append("  ").append(virus.displayName).append(" × ").append(count).append('\n');
         }
-        new AlertDialog.Builder(this)
-                .setTitle(nameOf(id))
-                .setMessage(sb.toString().trim())
-                .setPositiveButton("닫기", null)
-                .show();
+        overlay.show(GameOverlay.Banner.NONE, null, nameOf(id), sb.toString().trim(), true,
+                new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
     }
 
     private void showGameOver() {
-        String who = view.loser == view.you ? "패배했습니다" : nameOf(view.loser) + " 패배";
-        new AlertDialog.Builder(this)
-                .setTitle(who)
-                .setMessage(EventText.lossReason(view.lossReason))
-                .setCancelable(false)
-                .setPositiveButton("다시 하기", (d, w) -> askPlayerCount())
-                .setNegativeButton("나가기", (d, w) -> finish())
-                .show();
+        boolean iLost = view.loser == view.you;
+        String who = iLost ? "패배" : nameOf(view.loser) + " 패배";
+        overlay.show(iLost ? GameOverlay.Banner.RED : GameOverlay.Banner.GREEN, who, null,
+                EventText.lossReason(view.lossReason), false,
+                new GameOverlay.Choice("다시 하기", PixelUi.Tone.BLUE, this::askPlayerCount),
+                new GameOverlay.Choice("나가기", PixelUi.Tone.WHITE, this::finish));
     }
 
     // ---- 유틸 ----

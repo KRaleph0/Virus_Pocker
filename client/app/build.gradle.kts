@@ -1,3 +1,6 @@
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -26,6 +29,72 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+
+// ---- 픽셀 UI 에셋 (유료 구매 에셋 — 저장소에 넣지 않고 빌드할 때 로컬 팩에서 복사) ----
+// 사용할 파일 목록은 client/pixelui-assets.txt, 팩 경로는 local.properties의 pixelui.dir
+
+abstract class CopyPixelUiTask : DefaultTask() {
+    @get:InputFile
+    abstract val assetList: RegularFileProperty
+
+    @get:Input
+    abstract val packDir: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile.resolve("drawable-nodpi")
+        out.deleteRecursively()
+        out.mkdirs()
+        val pack = packDir.get().takeIf { it.isNotBlank() }?.let { File(it, "Sprites") }
+        val packOk = pack != null && pack.isDirectory
+        if (!packOk) {
+            logger.warn("픽셀 UI 팩을 찾지 못해 빈 이미지로 대신합니다 (client/local.properties의 pixelui.dir 확인)")
+        }
+        val placeholder = Base64.getDecoder().decode(PLACEHOLDER_PNG)
+        assetList.get().asFile.readLines(Charsets.UTF_8)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .forEach { line ->
+                val (name, rel) = line.split("=", limit = 2).map { it.trim() }
+                val target = out.resolve("pixel_$name.png")
+                val src = if (packOk) File(pack, rel) else null
+                if (src != null && src.isFile) {
+                    src.copyTo(target, overwrite = true)
+                } else {
+                    if (packOk) logger.warn("픽셀 UI 파일이 팩에 없습니다: $rel")
+                    target.writeBytes(placeholder)
+                }
+            }
+    }
+
+    companion object {
+        /** 1x1 투명 PNG — 팩이 없을 때 대신 넣는 빈 이미지 */
+        const val PLACEHOLDER_PNG =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="
+    }
+}
+
+val pixelUiDir: String = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { props.load(it) }
+    props.getProperty("pixelui.dir") ?: System.getenv("PIXELUI_DIR") ?: ""
+}
+
+val copyPixelUi = tasks.register<CopyPixelUiTask>("copyPixelUi") {
+    assetList.set(rootProject.layout.projectDirectory.file("pixelui-assets.txt"))
+    packDir.set(pixelUiDir)
+    outputs.upToDateWhen { false }  // 팩 폴더 내용이 바뀌어도 반영되게 매번 복사 (파일 몇 개라 가벼움)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(copyPixelUi, CopyPixelUiTask::outputDir)
     }
 }
 

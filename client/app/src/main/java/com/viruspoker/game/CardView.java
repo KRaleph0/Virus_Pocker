@@ -10,6 +10,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 
+import com.viruspoker.R;
 import com.viruspoker.model.Card;
 
 /** 카드 1장. 카드 아트가 나오기 전까지 바이러스 색 + 이름으로 그린다. */
@@ -27,6 +28,13 @@ public class CardView extends View {
     private boolean playable;
     private int count = 1;  // 같은 종류를 겹쳐 쌓은 장수 (손패 묶음 표시)
 
+    // 픽셀 UI 카드 테두리 (Card.png 32x49: 모서리 9분할 경계 5/6/5/5, 안쪽 테두리 두께 왼2·위3·오른2·아래2)
+    private final PixelFrame frameNormal;
+    private final PixelFrame framePlayable;
+    private final PixelFrame frameSelected;
+    private final int pixelScale;
+    private final RectF inner = new RectF();
+
     public CardView(Context context) {
         this(context, null);
     }
@@ -35,7 +43,7 @@ public class CardView extends View {
         super(context, attrs);
         stroke.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setFakeBoldText(true);
+        text.setTypeface(PixelUi.bold(context));
         // 카드 모양 그대로 그림자가 지도록 (손에 쥔 카드의 입체감)
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
@@ -46,6 +54,11 @@ public class CardView extends View {
             }
         });
         setElevation(dp(3));
+
+        frameNormal = PixelFrame.of(getResources(), R.drawable.pixel_card_frame, 5, 6, 5, 5);
+        framePlayable = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_playable, 5, 6, 5, 5);
+        frameSelected = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_selected, 5, 6, 5, 5);
+        pixelScale = PixelFrame.scaleFor(getResources());
     }
 
     public void showFront(Card card) {
@@ -95,22 +108,33 @@ public class CardView extends View {
         // 묶음이면 뒤 카드들을 오른쪽 위로 살짝 비켜 그려 두께를 보여 준다 (최대 2장분)
         int layers = card == null ? 0 : Math.min(count - 1, 2);
         float off = dp(3);
+        boolean pixel = frameNormal.isAvailable();
         for (int k = layers; k >= 1; k--) {
             rect.set(inset + k * off, inset, getWidth() - inset - (layers - k) * off, getHeight() - inset - k * off);
-            fill.setColor(darker(card.virus.color, 0.55f + 0.15f * (layers - k)));
-            canvas.drawRoundRect(rect, radius, radius, fill);
-            stroke.setStrokeWidth(dp(1));
-            stroke.setColor(0x55FFFFFF);
-            canvas.drawRoundRect(rect, radius, radius, stroke);
+            int back = darker(card.virus.color, 0.55f + 0.15f * (layers - k));
+            if (pixel) {
+                drawPixelFace(canvas, frameNormal, back);
+            } else {
+                fill.setColor(back);
+                canvas.drawRoundRect(rect, radius, radius, fill);
+                stroke.setStrokeWidth(dp(1));
+                stroke.setColor(0x55FFFFFF);
+                canvas.drawRoundRect(rect, radius, radius, stroke);
+            }
         }
         rect.set(inset, inset + layers * off, getWidth() - inset - layers * off, getHeight() - inset);
 
-        fill.setColor(card == null ? BACK_COLOR : card.virus.color);
-        canvas.drawRoundRect(rect, radius, radius, fill);
-
-        stroke.setStrokeWidth(selected ? dp(3) : playable ? dp(2) : dp(1));
-        stroke.setColor(selected ? SELECT_COLOR : playable ? PLAYABLE_COLOR : 0x66FFFFFF);
-        canvas.drawRoundRect(rect, radius, radius, stroke);
+        int face = card == null ? BACK_COLOR : card.virus.color;
+        if (pixel) {
+            // 상태는 테두리 색으로: 선택 = 금색, 낼 수 있음 = 파랑, 평소 = 검정
+            drawPixelFace(canvas, selected ? frameSelected : playable ? framePlayable : frameNormal, face);
+        } else {
+            fill.setColor(face);
+            canvas.drawRoundRect(rect, radius, radius, fill);
+            stroke.setStrokeWidth(selected ? dp(3) : playable ? dp(2) : dp(1));
+            stroke.setColor(selected ? SELECT_COLOR : playable ? PLAYABLE_COLOR : 0x66FFFFFF);
+            canvas.drawRoundRect(rect, radius, radius, stroke);
+        }
 
         if (card == null) {
             text.setColor(0xFF90A4AE);
@@ -139,6 +163,15 @@ public class CardView extends View {
         float measured = text.measureText(name);
         if (measured > maxWidth) text.setTextSize(size * maxWidth / measured);
         canvas.drawText(name, rect.centerX(), rect.top + rect.height() * 0.78f, text);
+    }
+
+    /** rect 자리에 픽셀 테두리를 그리고, 테두리 안쪽을 카드 색으로 채운다 (안쪽 검은 선 1픽셀은 남긴다). */
+    private void drawPixelFace(Canvas canvas, PixelFrame frame, int fillColor) {
+        frame.draw(canvas, rect, pixelScale);
+        inner.set(rect.left + PixelFrame.px(3, pixelScale), rect.top + PixelFrame.px(4, pixelScale),
+                rect.right - PixelFrame.px(3, pixelScale), rect.bottom - PixelFrame.px(3, pixelScale));
+        fill.setColor(fillColor);
+        canvas.drawRect(inner, fill);
     }
 
     private static int darker(int color, float factor) {

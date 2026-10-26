@@ -1,7 +1,7 @@
 package com.viruspoker.game;
 
 import android.content.Context;
-import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -22,6 +22,9 @@ public class OpponentView extends LinearLayout {
     private final TextView info;
     private final LinearLayout chips;
     private final GradientDrawable bg = new GradientDrawable();
+    /** 픽셀 UI 좌석 테두리 (팩이 없으면 null → 단색 테두리) — 상태별로 미리 만들어 둔다. */
+    private final Drawable[] pixelBg = new Drawable[4];
+    private final boolean pixel;
 
     public OpponentView(Context context) {
         super(context);
@@ -32,11 +35,21 @@ public class OpponentView extends LinearLayout {
         setMinimumWidth(dp(110));
         bg.setColor(BG_COLOR);
         bg.setCornerRadius(dp(10));
-        setBackground(bg);
+        for (PixelUi.SeatTone tone : PixelUi.SeatTone.values()) {
+            pixelBg[tone.ordinal()] = PixelUi.seat(getResources(), tone);
+        }
+        pixel = pixelBg[0] != null;
+        if (pixel) {
+            int p = dp(10);
+            setPadding(p, dp(8), p, dp(8));
+            setBackground(pixelBg[0]);
+        } else {
+            setBackground(bg);
+        }
 
         name = new TextView(context);
         name.setTextColor(0xFFFFFFFF);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTypeface(PixelUi.bold(context));
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         addView(name);
 
@@ -64,7 +77,11 @@ public class OpponentView extends LinearLayout {
         info.setText("손패 " + p.handCount + status);
         QuarantineChips.bind(chips, p, 16);
 
-        if (selectable) {
+        if (pixel) {
+            PixelUi.SeatTone tone = selectable ? PixelUi.SeatTone.TARGET : holding ? PixelUi.SeatTone.HOLDING
+                    : active ? PixelUi.SeatTone.ACTIVE : PixelUi.SeatTone.NORMAL;
+            setBackground(pixelBg[tone.ordinal()]);
+        } else if (selectable) {
             bg.setStroke(dp(3), SELECTABLE_STROKE);
         } else if (holding) {
             bg.setStroke(dp(2), HOLDING_STROKE);
