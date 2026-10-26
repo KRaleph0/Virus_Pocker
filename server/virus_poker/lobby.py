@@ -25,6 +25,7 @@ from enum import Enum
 from typing import Any, Callable
 
 from . import bot
+from .ai.hooks import NullHooks
 from .cards import Virus
 from .game import Event, Game, IllegalAction, Phase, Rules
 
@@ -79,6 +80,7 @@ class Room:
     bots: set[int] = field(default_factory=set)          # 나간 사람 자리 — 판 끝까지 AI
     acted_at: float = 0.0                                # 마지막으로 게임 상태가 바뀐 시각 = 지금 행동 차례의 시작
     reserve: list[float] = field(default_factory=list)   # 좌석별 남은 예비 시간
+    action_seq: int = 0                                  # 행동이 적용될 때마다 1씩 단조 증가하는 순번
     last_result: dict | None = None
 
 
@@ -89,7 +91,7 @@ class Lobby:
     def __init__(self, rng: random.Random | None = None, clock: Callable[[], float] = time.monotonic,
                  room_grace: float = ROOM_GRACE_S, auto_play_delay: float = AUTO_PLAY_DELAY_S,
                  bot_delay: float = BOT_DELAY_S, turn_base: float = TURN_BASE_S,
-                 turn_reserve: float = TURN_RESERVE_S):
+                 turn_reserve: float = TURN_RESERVE_S, hooks: Any = None):
         self.rng = rng or random.Random()
         self.clock = clock
         self.room_grace = room_grace
@@ -100,6 +102,8 @@ class Lobby:
         self.sessions: dict[str, Session] = {}
         self.tokens: dict[str, str] = {}
         self.rooms: dict[str, Room] = {}
+        self.hooks = hooks if hooks is not None else NullHooks()
+        self.hooks.bind(self)
         self._handlers: dict[str, Callable[[Session, Message], Outbox]] = {
             "set_nickname": self._set_nickname,
             "list_rooms": self._list_rooms,
@@ -109,6 +113,7 @@ class Lobby:
             "update_room": self._update_room,
             "start_game": self._start_game,
             **{kind: self._game_message for kind in GAME_ACTIONS},
+            **self.hooks.handlers(),
         }
 
     # ---- 연결 ----
@@ -172,6 +177,10 @@ class Lobby:
         except (ProtocolError, IllegalAction) as e:
             return [(sid, {"type": "error", "request": kind, "message": str(e)})]
 
+    def submit_ai_action(self, ai_sid: str, seq: int, msg: Message, notice: Any = None) -> Outbox:
+        """AI 실행기가 선택한 행동을 제출한다."""
+        return self.hooks.submit_ai_action(ai_sid, seq, msg, notice)
+
     # ---- 로비 ----
 
     def _set_nickname(self, s: Session, msg: Message) -> Outbox:
@@ -187,12 +196,12 @@ class Lobby:
             {
                 "code": r.code,
                 "name": r.name,
-                "players": len(r.members),
+                "players": self.hooks.occupied_count(r),
                 "max_players": r.max_players,
                 "host": self.sessions[r.host].nickname,
             }
             for r in self.rooms.values()
-            if r.public and r.state is RoomState.WAITING and len(r.members) < r.max_players
+            if r.public and r.state is RoomState.WAITING and self.hooks.occupied_count(r) < r.max_players
         ]
         return [(s.id, {"type": "room_list", "rooms": rooms})]
 
@@ -216,8 +225,9 @@ class Lobby:
             raise ProtocolError("방을 찾을 수 없습니다")
         if room.state is not RoomState.WAITING:
             raise ProtocolError("이미 게임이 진행 중인 방입니다")
-        if len(room.members) >= room.max_players:
+        if not self.hooks.can_join(room, s, msg):
             raise ProtocolError("방이 가득 찼습니다")
+        self.hooks.on_member_join(room, s, msg)
         room.members.append(s.id)
         s.room = room.code
         return self._room_update(room)
@@ -241,11 +251,15 @@ class Lobby:
         self._require_host(room, s)
         if room.state is not RoomState.WAITING:
             raise ProtocolError("이미 게임이 진행 중입니다")
-        if len(room.members) < MIN_PLAYERS:
+        seats, seat_names = self.hooks.prepare_game_seats(room)
+        if len(seats) < MIN_PLAYERS:
             raise ProtocolError(f"{MIN_PLAYERS}명 이상이어야 시작할 수 있습니다")
-        room.seats = list(room.members)
-        room.seat_names = [self.sessions[m].nickname for m in room.members]
+        if len(seats) > room.max_players:
+            raise ProtocolError("최대 인원을 초과하여 시작할 수 없습니다")
+        room.seats = seats
+        room.seat_names = seat_names
         room.bots = set()
+        room.action_seq += 1
         room.game = Game(len(room.seats), Rules(exploits_enabled=room.exploits),
                          random.Random(self.rng.getrandbits(64)))
         room.state = RoomState.PLAYING
@@ -255,7 +269,9 @@ class Lobby:
         for sid in room.seats:
             # 대기실에서 끊긴 채 시작된 사람도 자리에 앉힌다 — 이제부터는 게임 중 규칙(판 끝까지 자리 유지,
             # 차례가 오면 AI 대리)을 따르므로 대기실 퇴출 기한을 지운다
-            self.sessions[sid].deadline = None
+            if sid in self.sessions:
+                self.sessions[sid].deadline = None
+        self.hooks.on_game_started(room)
         return self._room_update(room) + self._broadcast(room, room.game.initial_events)
 
     # ---- 게임 행동 ----
@@ -264,20 +280,27 @@ class Lobby:
         room = self._room_of(s)
         if room.game is None:
             raise ProtocolError("게임이 진행 중이 아닙니다")
+        if s.id not in room.seats:
+            raise ProtocolError("관전자는 행동할 수 없습니다")
         return self._act(room, room.seats.index(s.id), msg)
 
     def _act(self, room: Room, seat: int, msg: Message, notice: Event | None = None) -> Outbox:
         """좌석 seat의 행동 1건 적용 — 사람이 보낸 것이든 AI가 정한 것이든 같은 경로.
         notice: AI가 대신 둔 경우 그 사실을 알리는 이벤트 (행동이 성공했을 때만 앞에 붙인다)."""
+        ctx = self.hooks.before_apply_action(room, seat, msg)
         events = self._apply(room.game, seat, msg)
+        self.hooks.after_apply_action(room, seat, msg, events, ctx)
         now = self.clock()
-        if notice is None or notice.data.get("reason") == "TIMEOUT":
+        if (notice is None and not self.hooks.is_ai_seat(room.seats[seat])) or (
+            notice is not None and notice.data.get("reason") == "TIMEOUT"
+        ):
             # 기본 시간을 넘겨 쓴 만큼 예비 시간에서 뺀다 (시간 초과로 AI가 둔 경우 = 예비 소진)
             used = now - room.acted_at - self.turn_base
             room.reserve[seat] = max(0.0, room.reserve[seat] - max(0.0, used))
         if notice is not None:
             events = [notice, *events]
         room.acted_at = now
+        room.action_seq += 1
         out = self._broadcast(room, events)
         if room.game.phase is Phase.GAME_OVER:
             out += self._finish(room)
@@ -304,6 +327,8 @@ class Lobby:
         """좌석 seat 차례에 AI가 대신 두게 되는 사유와 그 시각."""
         if seat in room.bots:
             return "LEFT", room.acted_at + self.bot_delay
+        if self.hooks.is_ai_seat(room.seats[seat]):
+            return self.hooks.ai_due(room, seat)
         s = self.sessions[room.seats[seat]]
         if not s.connected:
             # 끊긴 사람은 짧게 기다린다 — 차례가 끊긴 뒤에 왔으면 그때부터
@@ -319,7 +344,12 @@ class Lobby:
         if now < due:
             return []
         # 나간 사람 자리는 늘 AI이므로 알릴 필요 없음 — 사람 자리를 대신 둔 경우만 알린다
-        notice = None if reason == "LEFT" else Event("AUTO_PLAYED", {"player": seat, "reason": reason})
+        if reason == "LEFT":
+            notice = None
+        elif self.hooks.is_ai_seat(room.seats[seat]):
+            notice = self.hooks.auto_play_notice(room, seat, reason)
+        else:
+            notice = Event("AUTO_PLAYED", {"player": seat, "reason": reason})
         try:
             return self._act(room, seat, bot.decide(room.game.view(seat), self.rng), notice)
         except (ProtocolError, IllegalAction):
@@ -332,13 +362,15 @@ class Lobby:
     def _leave(self, s: Session) -> Outbox:
         room = self.rooms[s.room]
         out: Outbox = []
-        if room.game is not None:
-            # 게임 도중 나가면 그 자리는 판이 끝날 때까지 AI가 맡는다
+        if room.game is not None and s.id in room.seats:
+            # 게임 도중 나가면 그 자리는 판이 끝날 때까지 AI가 맡는다 (관전자는 제외)
             room.bots.add(room.seats.index(s.id))
         room.members.remove(s.id)
         s.room = None
         out.append((s.id, {"type": "left_room"}))
-        if not room.members:
+        closing = not room.members
+        self.hooks.on_member_leave(room, s, closing=closing)
+        if closing:
             self.rooms.pop(room.code, None)  # 사람이 아무도 없으면 판도 같이 끝
             return out
         if room.host == s.id:
@@ -351,6 +383,7 @@ class Lobby:
 
     def _expire(self, s: Session) -> Outbox:
         out = self._leave(s) if s.room in self.rooms else []
+        self.hooks.on_session_expire(s)
         self._forget(s)
         return [(to, msg) for to, msg in out if to != s.id]
 
@@ -363,6 +396,7 @@ class Lobby:
             "bot": game.loser in room.bots,
             "reason": game.loss_reason,
         }
+        extra_out = self.hooks.on_game_finish(room, game)
         room.game = None
         room.seats, room.seat_names, room.bots, room.reserve = [], [], set(), []
         room.state = RoomState.WAITING
@@ -371,7 +405,7 @@ class Lobby:
             m = self.sessions[mid]
             if not m.connected:
                 m.deadline = now + self.room_grace
-        return self._room_update(room)
+        return self._room_update(room) + extra_out
 
     def _forget(self, s: Session) -> None:
         self.sessions.pop(s.id, None)
@@ -389,13 +423,16 @@ class Lobby:
 
     def _seat(self, room: Room, seat: int) -> Message:
         sid = room.seats[seat]
+        if self.hooks.is_ai_seat(sid):
+            return self.hooks.seat_dict(room, seat)
         s = self.sessions.get(sid)
-        return {
+        data = {
             "id": sid,
             "nickname": room.seat_names[seat],
             "connected": seat not in room.bots and s is not None and s.connected,
             "bot": seat in room.bots,
         }
+        return self.hooks.decorate_human_seat(room, seat, data)
 
     def _room_update(self, room: Room) -> Outbox:
         msg = {
@@ -410,11 +447,13 @@ class Lobby:
             "members": [self._member(m) for m in room.members],
             "last_result": room.last_result,
         }
+        self.hooks.decorate_room(room, msg)
         return [(m, msg) for m in room.members if self.sessions[m].connected]
 
     def _state_msg(self, room: Room, seat: int) -> Message:
         return {
             "type": "game_state",
+            "seq": room.action_seq,
             "seats": [self._seat(room, i) for i in range(len(room.seats))],
             "view": room.game.view(seat),
             "timer": self._timer(room),
@@ -437,12 +476,15 @@ class Lobby:
         return timer
 
     def _receivers(self, room: Room) -> list[tuple[int, str]]:
-        """게임 정보를 받을 (좌석, 세션 id) — 아직 방에 있고 접속 중인 사람만."""
+        """게임 정보를 받을 (좌석, 세션 id) — 아직 방에 있고 접속 중인 사람 및 AI 좌석."""
         return [(seat, sid) for seat, sid in enumerate(room.seats)
-                if seat not in room.bots and sid in self.sessions and self.sessions[sid].connected]
+                if seat not in room.bots and (
+                    (sid in self.sessions and self.sessions[sid].connected)
+                    or self.hooks.is_ai_seat(sid)
+                )]
 
     def _states(self, room: Room) -> Outbox:
-        return [(sid, self._state_msg(room, seat)) for seat, sid in self._receivers(room)]
+        return [(sid, self._state_msg(room, seat)) for seat, sid in self._receivers(room)] + self.hooks.spectator_states(room)
 
     def _broadcast(self, room: Room, events: list[Event]) -> Outbox:
         """각 좌석에 볼 수 있는 이벤트만 보낸 뒤, 그 사람 시점의 상태를 보낸다."""
@@ -452,7 +494,7 @@ class Lobby:
                 if e.visible(seat):
                     out.append((sid, {"type": "game_event", "kind": e.kind, "data": e.data}))
             out.append((sid, self._state_msg(room, seat)))
-        return out
+        return out + self.hooks.spectator_broadcast(room, events)
 
     # ---- 검증 헬퍼 ----
 
@@ -476,8 +518,9 @@ class Lobby:
             max_players = _int(msg, "max_players")
             if not MIN_PLAYERS <= max_players <= MAX_PLAYERS:
                 raise ProtocolError(f"최대 인원은 {MIN_PLAYERS}~{MAX_PLAYERS}명입니다")
-            if max_players < len(room.members):
+            if max_players < self.hooks.occupied_count(room):
                 raise ProtocolError("현재 인원보다 적게 설정할 수 없습니다")
+        self.hooks.apply_room_options(room, msg)
         room.public, room.exploits, room.max_players = public, exploits, max_players
 
     def _new_code(self) -> str:
