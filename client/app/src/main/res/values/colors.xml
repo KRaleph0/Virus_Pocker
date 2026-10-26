@@ -11,4 +11,5 @@
     <color name="trust">#FF2E7D32</color>
     <color name="doubt">#FFC62828</color>
     <color name="pass">#FF1565C0</color>
+    <color name="input_bg">#FF26343F</color>  <!-- 입력 칸: 어두운 패널 위에서도 구분되게 -->
 </resources>

@@ -3,6 +3,7 @@ package com.viruspoker.game;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
@@ -10,6 +11,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.constraintlayout.widget.ConstraintSet;
@@ -26,10 +28,14 @@ import com.viruspoker.model.Card;
 import com.viruspoker.model.GameEvent;
 import com.viruspoker.model.GameView;
 import com.viruspoker.model.Phase;
+import com.viruspoker.model.SeatInfo;
+import com.viruspoker.model.TurnTimer;
 import com.viruspoker.model.Virus;
 import com.viruspoker.net.GameClient;
 import com.viruspoker.net.GameListener;
 import com.viruspoker.net.LocalGameClient;
+import com.viruspoker.net.RemoteGameClient;
+import com.viruspoker.net.ServerConnection;
 import com.viruspoker.net.Scheduler;
 
 import java.util.ArrayDeque;
@@ -48,6 +54,8 @@ import java.util.Random;
  *       카드를 받음 → 신뢰 / 의심 / 우회(카드 확인 → 넘길 상대 탭 → 새 주장 선택).
  */
 public class GameActivity extends AppCompatActivity implements GameListener {
+    /** true면 서버 게임(대기실에서 시작), 없으면 봇과 하는 로컬 연습. */
+    public static final String EXTRA_ONLINE = "online";
     private static final int MAX_LOG_LINES = 4;  // 긴 줄은 두 줄로 넘어가므로 창(최대 7줄)에 넉넉히 들어가게
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -125,7 +133,76 @@ public class GameActivity extends AppCompatActivity implements GameListener {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::positionSeats);
         });
 
-        askPlayerCount();
+        online = getIntent().getBooleanExtra(EXTRA_ONLINE, false);
+        if (online) {
+            startOnline();
+        } else {
+            askPlayerCount();
+        }
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                onBack();
+            }
+        });
+    }
+
+    // ---- 온라인 게임 ----
+
+    private boolean online;
+    private List<SeatInfo> seatInfos;
+    private TurnTimer timer;
+    private long timerReceivedAt;
+    private final Runnable timerTick = new Runnable() {
+        @Override
+        public void run() {
+            renderStatus();
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    private void startOnline() {
+        client = new RemoteGameClient(ServerConnection.get(this));
+        client.setListener(this);
+        client.start();
+        handler.post(timerTick);
+    }
+
+    @Override
+    public void onSeats(List<SeatInfo> seats) {
+        seatInfos = seats;
+    }
+
+    @Override
+    public void onTimer(TurnTimer t) {
+        timer = t;
+        timerReceivedAt = SystemClock.elapsedRealtime();
+    }
+
+    @Override
+    public void onBackToRoom() {
+        // 결과 안내창이 떠 있으면 사용자가 "대기실로"를 누를 때 닫는다
+        if (!gameOverShown) finish();
+    }
+
+    private void onBack() {
+        if (overlay.isShowing()) {
+            overlay.hide();
+            return;
+        }
+        if (!online || view == null || view.phase == Phase.GAME_OVER) {
+            finish();
+            return;
+        }
+        overlay.show(GameOverlay.Banner.NONE, null, "게임에서 나갈까요?",
+                "나가면 이 판이 끝날 때까지 AI가 내 자리를 대신 둡니다", true,
+                new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::leaveOnline),
+                new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null));
+    }
+
+    private void leaveOnline() {
+        ServerConnection.get(this).leaveRoom();
+        finish();
     }
 
     @Override
@@ -301,14 +378,14 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         if (claimPicker.isShowing() && !(v.canPlay() && selectedCardId != null) && !v.hasPeeked()) {
             claimPicker.hide();
         }
-        statusText.setText("턴 " + v.turn + " · " + nameOf(v.active) + " 차례");
+        renderStatus();
 
         GameView.TransferView t = v.transfer;
         for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
             int id = e.getKey();
             boolean active = v.phase == Phase.PLAY && v.active == id;
             boolean holding = t != null && t.receiver == id;
-            e.getValue().bind(nameOf(id), v.player(id), active, holding, isTargetable(id));
+            e.getValue().bind(seatLabel(id), v.player(id), active, holding, isTargetable(id));
         }
 
         renderCenter(v);
@@ -398,17 +475,47 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private void showGameOver() {
         boolean iLost = view.loser == view.you;
         String who = iLost ? "패배" : nameOf(view.loser) + " 패배";
-        overlay.show(iLost ? GameOverlay.Banner.RED : GameOverlay.Banner.GREEN, who, null,
-                EventText.lossReason(view.lossReason), false,
-                new GameOverlay.Choice("다시 하기", PixelUi.Tone.BLUE, this::askPlayerCount),
-                new GameOverlay.Choice("나가기", PixelUi.Tone.WHITE, this::finish));
+        GameOverlay.Banner banner = iLost ? GameOverlay.Banner.RED : GameOverlay.Banner.GREEN;
+        if (online) {
+            // 서버는 판이 끝나면 방을 대기실로 돌려놓는다 — 다음 판은 대기실에서 방장이 시작
+            overlay.show(banner, who, null, EventText.lossReason(view.lossReason), false,
+                    new GameOverlay.Choice("대기실로", PixelUi.Tone.BLUE, this::finish));
+        } else {
+            overlay.show(banner, who, null, EventText.lossReason(view.lossReason), false,
+                    new GameOverlay.Choice("다시 하기", PixelUi.Tone.BLUE, this::askPlayerCount),
+                    new GameOverlay.Choice("나가기", PixelUi.Tone.WHITE, this::finish));
+        }
+    }
+
+    /** 위쪽 상태 줄: 턴, 차례인 사람, (온라인) 남은 시간. */
+    private void renderStatus() {
+        if (view == null) return;
+        String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
+        if (online && timer != null && timer.seat >= 0 && view.phase != Phase.GAME_OVER) {
+            line += " · " + nameOf(timer.seat) + " " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
+        }
+        if (online && ServerConnection.get(this).state() != ServerConnection.State.CONNECTED) {
+            line = "재연결 중… · " + line;  // 다시 붙으면 서버가 최신 상태를 보내 준다
+        }
+        statusText.setText(line);
     }
 
     // ---- 유틸 ----
 
     private String nameOf(int id) {
         if (view != null && id == view.you) return "나";
+        if (seatInfos != null && id >= 0 && id < seatInfos.size()) return seatInfos.get(id).nickname;
         return "P" + (id + 1);
+    }
+
+    /** 좌석 이름표 — 온라인이면 연결 상태도 붙인다. */
+    private String seatLabel(int id) {
+        String name = nameOf(id);
+        if (seatInfos == null || id >= seatInfos.size()) return name;
+        SeatInfo s = seatInfos.get(id);
+        if (s.bot) return name + " [AI]";
+        if (!s.connected) return name + " [끊김]";
+        return name;
     }
 
     private float dp(float v) {

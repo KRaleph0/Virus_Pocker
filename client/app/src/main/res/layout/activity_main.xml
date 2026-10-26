@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 시작 화면: 닉네임, 방 만들기/코드 입장/혼자 연습 (왼쪽), 공개방 목록 (오른쪽). 16:9 안전영역 -->
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/table_outer">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/safeArea"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/table"
+        android:padding="16dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="16:9"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/MenuBanner"
+            android:text="@string/app_name"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <TextView
+            android:id="@+id/connStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- 왼쪽: 내 정보와 시작 버튼들 -->
+        <LinearLayout
+            android:id="@+id/leftPanel"
+            style="@style/MenuPanel"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="8dp"
+            app:layout_constraintBottom_toTopOf="@id/message"
+            app:layout_constraintEnd_toStartOf="@id/rightPanel"
+            app:layout_constraintHorizontal_weight="1"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/title">
+
+            <TextView
+                style="@style/MenuLabel"
+                android:text="닉네임" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/nickname"
+                    style="@style/MenuInput"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="1~12자"
+                    android:imeOptions="actionDone"
+                    android:inputType="text"
+                    android:maxLength="12" />
+
+                <Button
+                    android:id="@+id/btnNickname"
+                    style="@style/MenuButton"
+                    android:text="접속" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/MenuLabel"
+                android:layout_marginTop="10dp"
+                android:text="방 코드로 입장" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/roomCode"
+                    style="@style/MenuInput"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="예) K7M2QX"
+                    android:imeOptions="actionGo"
+                    android:inputType="textCapCharacters|textNoSuggestions"
+                    android:maxLength="6" />
+
+                <Button
+                    android:id="@+id/btnJoin"
+                    style="@style/MenuButton"
+                    android:text="입장" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnCreate"
+                    style="@style/MenuButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="방 만들기" />
+
+                <Button
+                    android:id="@+id/btnPractice"
+                    style="@style/MenuButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="혼자 연습 (봇)" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 오른쪽: 공개방 목록 -->
+        <LinearLayout
+            android:id="@+id/rightPanel"
+            style="@style/MenuPanel"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="12dp"
+            app:layout_constraintBottom_toTopOf="@id/message"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintHorizontal_weight="1"
+            app:layout_constraintStart_toEndOf="@id/leftPanel"
+            app:layout_constraintTop_toBottomOf="@id/title">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/MenuLabel"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="공개방" />
+
+                <Button
+                    android:id="@+id/btnRefresh"
+                    style="@style/MenuButton"
+                    android:text="새로고침" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:id="@+id/roomList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- 아래: 안내·오류 한 줄 (팝업 대신) -->
+        <TextView
+            android:id="@+id/message"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:minHeight="20dp"
+            android:textColor="@color/hint"
+            android:textSize="13sp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

@@ -101,5 +101,7 @@ androidComponents {
 dependencies {
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)
+    implementation(libs.okhttp)  // 서버 WebSocket 연결
     testImplementation(libs.junit)
+    testImplementation(libs.orgjson)  // 단위 테스트용 org.json (android.jar의 org.json은 빈 껍데기)
 }

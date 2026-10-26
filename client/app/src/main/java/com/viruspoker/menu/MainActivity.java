@@ -1,0 +1,243 @@
+package com.viruspoker.menu;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.viruspoker.R;
+import com.viruspoker.game.GameActivity;
+import com.viruspoker.game.PixelUi;
+import com.viruspoker.model.RoomInfo;
+import com.viruspoker.net.Protocol;
+import com.viruspoker.net.ServerConnection;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.List;
+
+/**
+ * 시작 화면: 닉네임으로 서버 접속(게스트), 방 만들기, 코드로 입장, 공개방 목록, 혼자 연습(봇).
+ * 방에 들어가면(서버의 room 메시지) 대기실 화면으로 넘어간다.
+ */
+public class MainActivity extends AppCompatActivity implements ServerConnection.Listener {
+    private ServerConnection conn;
+    private EditText nickname;
+    private EditText roomCode;
+    private TextView connStatus;
+    private TextView message;
+    private LinearLayout roomList;
+    private boolean openingRoom;  // room 메시지가 연달아 와도 대기실은 한 번만 연다
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        MenuUi.fullscreen(this);
+        conn = ServerConnection.get(this);
+
+        nickname = findViewById(R.id.nickname);
+        roomCode = findViewById(R.id.roomCode);
+        connStatus = findViewById(R.id.connStatus);
+        message = findViewById(R.id.message);
+        roomList = findViewById(R.id.roomList);
+
+        MenuUi.banner(findViewById(R.id.title));
+        MenuUi.panel(findViewById(R.id.leftPanel), PixelUi.PanelTone.BLUE);
+        MenuUi.panel(findViewById(R.id.rightPanel), PixelUi.PanelTone.BLACK);
+        MenuUi.button(findViewById(R.id.btnNickname), PixelUi.Tone.WHITE);
+        MenuUi.button(findViewById(R.id.btnJoin), PixelUi.Tone.BLUE);
+        MenuUi.button(findViewById(R.id.btnCreate), PixelUi.Tone.BLUE);
+        MenuUi.button(findViewById(R.id.btnPractice), PixelUi.Tone.PURPLE);
+        MenuUi.button(findViewById(R.id.btnRefresh), PixelUi.Tone.WHITE);
+
+        nickname.setText(conn.nickname());
+        findViewById(R.id.btnNickname).setOnClickListener(v -> saveNicknameAndConnect());
+        nickname.setOnEditorActionListener((v, actionId, e) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) saveNicknameAndConnect();
+            return false;
+        });
+        findViewById(R.id.btnJoin).setOnClickListener(v -> join(roomCode.getText().toString()));
+        roomCode.setOnEditorActionListener((v, actionId, e) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO) join(roomCode.getText().toString());
+            return false;
+        });
+        findViewById(R.id.btnCreate).setOnClickListener(v -> sendIfOnline(simple("create_room")));
+        findViewById(R.id.btnRefresh).setOnClickListener(v -> refresh());
+        findViewById(R.id.btnPractice).setOnClickListener(v ->
+                startActivity(new Intent(this, GameActivity.class)));
+
+        if (conn.nickname().isEmpty()) {
+            say("닉네임을 정하고 접속을 눌러 주세요");
+        } else {
+            conn.connect();
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        openingRoom = false;
+        conn.addListener(this);
+        MenuUi.showConnection(connStatus, conn);
+        if (conn.lastRoom() != null) {
+            openRoom();  // 재접속했더니 이미 방에 있는 경우
+        } else if (conn.state() == ServerConnection.State.CONNECTED) {
+            refresh();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        conn.removeListener(this);
+        super.onStop();
+    }
+
+    // ---- 서버 메시지 ----
+
+    @Override
+    public void onConnectionState(ServerConnection.State state) {
+        MenuUi.showConnection(connStatus, conn);
+    }
+
+    @Override
+    public void onMessage(String type, JSONObject msg) {
+        switch (type) {
+            case "welcome":
+                nickname.setText(msg.optString("nickname"));
+                say(msg.optString("nickname") + "님, 환영합니다");
+                refresh();
+                break;
+            case "room":
+                openRoom();
+                break;
+            case "room_list":
+                try {
+                    renderRooms(Protocol.roomList(msg));
+                } catch (JSONException e) {
+                    say("방 목록을 읽지 못했습니다");
+                }
+                break;
+            case "error":
+                say(msg.optString("message"));
+                break;
+            default:
+                break;
+        }
+    }
+
+    // ---- 동작 ----
+
+    private void saveNicknameAndConnect() {
+        String nick = nickname.getText().toString().trim();
+        if (nick.isEmpty()) {
+            say("닉네임을 입력해 주세요");
+            return;
+        }
+        conn.setNickname(nick);
+        if (conn.state() == ServerConnection.State.DISCONNECTED) {
+            conn.connect();
+            say("접속하는 중…");
+        } else {
+            say("닉네임을 바꿨습니다");
+        }
+    }
+
+    private void join(String code) {
+        code = code.trim().toUpperCase();
+        if (code.length() != 6) {
+            say("방 코드는 6자리입니다");
+            return;
+        }
+        try {
+            sendIfOnline(simple("join_room").put("code", code));
+        } catch (JSONException ignored) {
+            // 문자열 값만 넣으므로 실패하지 않는다
+        }
+    }
+
+    private void refresh() {
+        sendIfOnline(simple("list_rooms"));
+    }
+
+    private void openRoom() {
+        if (openingRoom) return;
+        openingRoom = true;
+        startActivity(new Intent(this, RoomActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    private void sendIfOnline(JSONObject msg) {
+        if (msg == null) return;
+        if (!conn.send(msg)) say("서버에 접속되어 있지 않습니다");
+    }
+
+    private JSONObject simple(String type) {
+        try {
+            return Protocol.simple(type);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    private void say(String text) {
+        message.setText(text);
+    }
+
+    // ---- 공개방 목록 ----
+
+    private void renderRooms(List<RoomInfo.Summary> rooms) {
+        roomList.removeAllViews();
+        if (rooms.isEmpty()) {
+            TextView empty = text("열려 있는 공개방이 없습니다", 13, 0xFFB0BEC5);
+            empty.setPadding(0, dp(12), 0, 0);
+            roomList.addView(empty);
+            return;
+        }
+        for (RoomInfo.Summary r : rooms) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4), dp(6), dp(4), dp(6));
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            TextView name = text(r.name, 15, 0xFFECEFF1);
+            PixelUi.boldText(name);
+            info.addView(name);
+            info.addView(text("방장 " + r.hostNickname + " · " + r.players + "/" + r.maxPlayers + "명", 12, 0xFFB0BEC5));
+            row.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button enter = new Button(this);
+            enter.setText("입장");
+            enter.setAllCaps(false);
+            enter.setTextColor(0xFFFFFFFF);
+            enter.setStateListAnimator(null);
+            PixelUi.boldText(enter);
+            MenuUi.button(enter, PixelUi.Tone.BLUE);
+            String code = r.code;
+            enter.setOnClickListener(v -> join(code));
+            row.addView(enter);
+            roomList.addView(row);
+        }
+    }
+
+    private TextView text(String s, float sp, int color) {
+        TextView tv = new TextView(this);
+        tv.setText(s);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setTextColor(color);
+        return tv;
+    }
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+}
