@@ -1,0 +1,222 @@
+package com.viruspoker.ai.model;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 판 종료 시 제공되는 AI 사용량 요약({@code ai_usage}) 및
+ * 전체 결과창 AI 통계·하이라이트 칭호({@code room.last_result.ai_stats}, {@code ai_awards}) 모델.
+ */
+public final class UsageSummary {
+    public final List<SeatUsage> items;
+    public final List<Award> awards;
+    public final boolean loserIsAi;
+
+    public UsageSummary(List<SeatUsage> items, List<Award> awards, boolean loserIsAi) {
+        this.items = Collections.unmodifiableList(new ArrayList<>(items));
+        this.awards = Collections.unmodifiableList(new ArrayList<>(awards));
+        this.loserIsAi = loserIsAi;
+    }
+
+    /** 전체 AI 좌석의 총 호출 수를 반환한다. */
+    public int totalCalls() {
+        int sum = 0;
+        for (SeatUsage item : items) {
+            sum += item.calls;
+        }
+        return sum;
+    }
+
+    /** 전체 AI 좌석의 총 사용 토큰 수를 반환한다. */
+    public int totalTokens() {
+        int sum = 0;
+        for (SeatUsage item : items) {
+            sum += item.totalTokens;
+        }
+        return sum;
+    }
+
+    /** 소유자에게 전송되는 {@code ai_usage} 메시지를 파싱한다. */
+    public static UsageSummary fromAiUsageMap(Map<String, Object> map) {
+        if (map == null) {
+            return new UsageSummary(Collections.emptyList(), Collections.emptyList(), false);
+        }
+        List<SeatUsage> items = new ArrayList<>();
+        for (Map<String, Object> itemMap : AiJson.objList(map, "items")) {
+            items.add(SeatUsage.fromMap(itemMap));
+        }
+        List<Award> awards = new ArrayList<>();
+        for (Map<String, Object> awardMap : AiJson.objList(map, "awards")) {
+            awards.add(Award.fromMap(awardMap));
+        }
+        return new UsageSummary(items, awards, false);
+    }
+
+    public static UsageSummary fromAiUsageJson(String json) {
+        return fromAiUsageMap(AiJson.parseObject(json));
+    }
+
+    /** 방 전체에 브로드캐스트되는 {@code room.last_result} 맵에서 AI 통계와 칭호를 파싱한다. */
+    public static UsageSummary fromLastResultMap(Map<String, Object> lastResultMap) {
+        if (lastResultMap == null) {
+            return new UsageSummary(Collections.emptyList(), Collections.emptyList(), false);
+        }
+        boolean loserIsAi = AiJson.bool(lastResultMap, "ai", false);
+        List<SeatUsage> items = new ArrayList<>();
+        for (Map<String, Object> statMap : AiJson.objList(lastResultMap, "ai_stats")) {
+            items.add(SeatUsage.fromMap(statMap));
+        }
+        List<Award> awards = new ArrayList<>();
+        for (Map<String, Object> awardMap : AiJson.objList(lastResultMap, "ai_awards")) {
+            awards.add(Award.fromMap(awardMap));
+        }
+        return new UsageSummary(items, awards, loserIsAi);
+    }
+
+    /**
+     * AI 좌석 1개의 판 종료 통계 및 토큰 사용량 항목.
+     */
+    public static final class SeatUsage {
+        public final String aiId;
+        public final int seat;
+        public final String nickname;
+        public final String modelLabel;
+        public final ReasoningLevel reasoning;
+        public final AiPersona persona;
+        public final String personaLabel;
+        public final int calls;
+        public final int inputTokens;
+        public final int outputTokens;
+        public final int totalTokens;
+        public final int avgLatencyMs;
+        public final int bluffAttempts;
+        public final int bluffSuccesses;
+        public final int challengeAttempts;
+        public final int challengeHits;
+        public final List<Award> awards;
+
+        public SeatUsage(
+                String aiId,
+                int seat,
+                String nickname,
+                String modelLabel,
+                ReasoningLevel reasoning,
+                AiPersona persona,
+                String personaLabel,
+                int calls,
+                int inputTokens,
+                int outputTokens,
+                int totalTokens,
+                int avgLatencyMs,
+                int bluffAttempts,
+                int bluffSuccesses,
+                int challengeAttempts,
+                int challengeHits,
+                List<Award> awards
+        ) {
+            this.aiId = aiId != null ? aiId : "";
+            this.seat = seat;
+            this.nickname = nickname != null ? nickname : "";
+            this.modelLabel = modelLabel != null ? modelLabel : "";
+            this.reasoning = reasoning != null ? reasoning : ReasoningLevel.MEDIUM;
+            this.persona = persona != null ? persona : AiPersona.BALANCED;
+            this.personaLabel = personaLabel != null && !personaLabel.isEmpty()
+                    ? personaLabel
+                    : this.persona.label;
+            this.calls = calls;
+            this.inputTokens = inputTokens;
+            this.outputTokens = outputTokens;
+            this.totalTokens = totalTokens > 0 ? totalTokens : (inputTokens + outputTokens);
+            this.avgLatencyMs = avgLatencyMs;
+            this.bluffAttempts = bluffAttempts;
+            this.bluffSuccesses = bluffSuccesses;
+            this.challengeAttempts = challengeAttempts;
+            this.challengeHits = challengeHits;
+            this.awards = awards != null
+                    ? Collections.unmodifiableList(new ArrayList<>(awards))
+                    : Collections.emptyList();
+        }
+
+        /** 블러핑 성공률(0~100%)을 반환한다. 시도가 없으면 0. */
+        public int bluffSuccessRatePercent() {
+            if (bluffAttempts <= 0) return 0;
+            return Math.round((bluffSuccesses * 100.0f) / bluffAttempts);
+        }
+
+        /** 거짓말 간파(의심 적중)율(0~100%)을 반환한다. 시도가 없으면 0. */
+        public int challengeHitRatePercent() {
+            if (challengeAttempts <= 0) return 0;
+            return Math.round((challengeHits * 100.0f) / challengeAttempts);
+        }
+
+        public static SeatUsage fromMap(Map<String, Object> map) {
+            String aiId = AiJson.str(map, "ai_id", "");
+            int seat = AiJson.intVal(map, "seat", -1);
+            String nickname = AiJson.str(map, "nickname", "");
+            String modelLabel = AiJson.str(map, "model_label", "");
+            ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "medium"));
+            AiPersona persona = AiPersona.fromWire(AiJson.str(map, "persona", "balanced"));
+            String personaLabel = AiJson.str(map, "persona_label", persona.label);
+            int calls = AiJson.intVal(map, "calls", 0);
+            int inTok = AiJson.intVal(map, "input_tokens", 0);
+            int outTok = AiJson.intVal(map, "output_tokens", 0);
+            int totalTok = AiJson.intVal(map, "total_tokens", inTok + outTok);
+            int avgLatency = AiJson.intVal(map, "avg_latency_ms", 0);
+            int bluffAtt = AiJson.intVal(map, "bluff_attempts", 0);
+            int bluffSucc = AiJson.intVal(map, "bluff_successes", 0);
+            int chalAtt = AiJson.intVal(map, "challenge_attempts", 0);
+            int chalHits = AiJson.intVal(map, "challenge_hits", 0);
+
+            List<Award> awards = new ArrayList<>();
+            for (Map<String, Object> awMap : AiJson.objList(map, "awards")) {
+                awards.add(Award.fromMap(awMap, seat, aiId, nickname));
+            }
+            return new SeatUsage(
+                    aiId, seat, nickname, modelLabel, reasoning, persona, personaLabel,
+                    calls, inTok, outTok, totalTok, avgLatency,
+                    bluffAtt, bluffSucc, chalAtt, chalHits, awards
+            );
+        }
+    }
+
+    /**
+     * 판 종료 하이라이트 칭호 배지 (예: {@code BEST_BLUFFER} "오늘의 사기꾼", {@code SHARP_DETECTIVE} "인간 거짓말 탐지기" 등).
+     */
+    public static final class Award {
+        public final String code;
+        public final String title;
+        public final String detail;
+        public final int seat;
+        public final String aiId;
+        public final String nickname;
+
+        public Award(String code, String title, String detail, int seat, String aiId, String nickname) {
+            this.code = code != null ? code : "";
+            this.title = title != null ? title : "";
+            this.detail = detail != null ? detail : "";
+            this.seat = seat;
+            this.aiId = aiId != null ? aiId : "";
+            this.nickname = nickname != null ? nickname : "";
+        }
+
+        public static Award fromMap(Map<String, Object> map, int fallbackSeat, String fallbackAiId, String fallbackNickname) {
+            if (map == null) {
+                return new Award("", "", "", fallbackSeat, fallbackAiId, fallbackNickname);
+            }
+            return new Award(
+                    AiJson.str(map, "code", ""),
+                    AiJson.str(map, "title", ""),
+                    AiJson.str(map, "detail", ""),
+                    AiJson.intVal(map, "seat", fallbackSeat),
+                    AiJson.str(map, "ai_id", fallbackAiId),
+                    AiJson.str(map, "nickname", fallbackNickname)
+            );
+        }
+
+        public static Award fromMap(Map<String, Object> map) {
+            return fromMap(map, -1, "", "");
+        }
+    }
+}
