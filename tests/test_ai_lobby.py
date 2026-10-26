@@ -219,7 +219,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         self.assertEqual(len(room_msg["ai_seats"]), 1)
         ai1 = room_msg["ai_seats"][0]
         self.assertEqual(ai1["persona"], "bluffer")
-        self.assertEqual(ai1["persona_label"], "타짜 블러퍼")
+        self.assertEqual(ai1["persona_label"], "승부사")
         self.assertEqual(ai1["owner"], host)
 
         # 손님은 관전자로 전환한 뒤에도 AI 좌석을 추가할 수 있어야 함 (R1-1)
@@ -228,7 +228,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-4o",
+                "model_key": "openai/gpt-6.1-sol",
                 "credential_id": guest_cred,
                 "reasoning": "medium",
                 "persona": "detective",
@@ -298,7 +298,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-4o",
+                "model_key": "openai/gpt-6.1-sol",
                 "credential_id": guest_cred,
                 "reasoning": "high",
             },
@@ -342,7 +342,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         self.assertEqual(len(set(ai_nicks)), 2)
         self.assertNotIn("Riki", ai_nicks)
         self.assertEqual(spec_state["seats"][0]["ai"]["persona"], "bluffer")
-        self.assertIn("타짜 블러퍼", spec_state["seats"][0]["ai"]["subtitle"])
+        self.assertIn("승부사", spec_state["seats"][0]["ai"]["subtitle"])
 
         # AI 좌석(ai:<id>)도 사람 좌석과 동일한 구조의 game_state를 Outbox로 받는지 검증
         room = self.lobby.rooms[code]
@@ -459,7 +459,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-4o",
+                "model_key": "openai/gpt-6.1-sol",
                 "credential_id": guest_cred,
                 "reasoning": "low",
             },
@@ -472,7 +472,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         # 1. 게임 중 모델 변경은 거부됨
         bad_mod = self.handle(
             guest,
-            {"type": "update_ai_seat", "ai_id": ai_id, "model_key": "openai/gpt-5.4-mini"},
+            {"type": "update_ai_seat", "ai_id": ai_id, "model_key": "openai/gpt-6-astra"},
         )
         self.assertIn("게임 중에는 모델", last(bad_mod, guest, "error")["message"])
 

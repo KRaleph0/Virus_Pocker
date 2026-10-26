@@ -49,10 +49,10 @@ class AiPersona(str, Enum):
 
 
 _PERSONA_LABELS: dict[AiPersona, str] = {
-    AiPersona.BALANCED: "정석형",
-    AiPersona.BLUFFER: "타짜 블러퍼",
-    AiPersona.DETECTIVE: "냉철한 탐정",
-    AiPersona.TRICKSTER: "교란 트릭스터",
+    AiPersona.BALANCED: "정석파",
+    AiPersona.BLUFFER: "승부사",
+    AiPersona.DETECTIVE: "탐정",
+    AiPersona.TRICKSTER: "교란꾼",
 }
 
 

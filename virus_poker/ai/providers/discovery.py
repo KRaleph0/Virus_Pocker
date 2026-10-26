@@ -173,6 +173,11 @@ class ProviderRegistry:
         candidate_keys = [f"{prov}/{probed.model_id}"]
         if probed.model_id.lower().startswith("xai/"):
             candidate_keys.append(f"{prov}/{probed.model_id[4:]}")
+        elif probed.model_id.lower().startswith("deepseek-ai/"):
+            short_ds = probed.model_id[len("deepseek-ai/"):]
+            if short_ds.lower().endswith("-maas"):
+                short_ds = short_ds[:-5]
+            candidate_keys.append(f"{prov}/{short_ds}")
         for cand_key in candidate_keys:
             existing = self.catalog.get(cand_key)
             if existing is not None and not existing.is_dynamic:
@@ -202,25 +207,31 @@ class ProviderRegistry:
 
 
 _PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-2.5-flash"),
-    "openai": ("openai/gpt-5.4-mini", "openai/gpt-5.4", "openai/gpt-4o"),
-    "anthropic": ("anthropic/claude-sonnet-4-6", "anthropic/claude-opus-4-7", "anthropic/claude-3-7-sonnet"),
+    "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-4-argon"),
+    "openai": ("openai/gpt-6.1-sol", "openai/gpt-6-astra", "openai/gpt-6-luna"),
+    "anthropic": (
+        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-fable-5-1",
+        "anthropic/claude-haiku-5-5",
+    ),
     "vertex": (
-        "vertex/gemini-3.8-flash",
         "vertex/gemini-4-argon",
+        "vertex/gemini-3.8-flash",
         "vertex/claude-opus-5-5",
+        "vertex/claude-fable-5-1",
         "vertex/grok-4.7",
+        "vertex/deepseek-v4.1-flash-1017",
         "vertex/claude-sonnet-5-5",
-        "vertex/gemini-2.5-flash",
     ),
 }
 
 
 _DEFAULT_QUICK_LIMITS: dict[str, dict[str, Any]] = {
-    "gemini": {"preset": "gemini_free", "rpm": 8, "rpd": 200, "per_game": 40},
-    "openai": {"preset": "paid_standard", "rpm": 30, "rpd": 1000, "per_game": 60},
-    "anthropic": {"preset": "paid_standard", "rpm": 30, "rpd": 1000, "per_game": 60},
-    "vertex": {"preset": "vertex_standard", "rpm": 30, "rpd": 1000, "per_game": 60},
+    "gemini": {"preset": "gemini_free", "rpm": 10, "rpd": 250, "per_game": 40, "reset_utc_hour": 8},
+    "openai": {"preset": "openai_default", "rpm": 30, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
+    "anthropic": {"preset": "anthropic_default", "rpm": 20, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
+    "vertex": {"preset": "custom", "rpm": 15, "rpd": 300, "per_game": 50, "reset_utc_hour": 0},
 }
 
 
@@ -266,4 +277,3 @@ def recommend_quick_setup(
         "recommended_persona": "balanced",
         "recommended_limits": limits,
     }
-

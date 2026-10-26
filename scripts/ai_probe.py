@@ -5,10 +5,10 @@ r"""실제 공급자 API 키 / 서비스 계정으로 모델 탐색·단건 검�
    .\.venv\Scripts\python.exe scripts/ai_probe.py --provider gemini --key "AIza..." --mode turn
 
 2) Google AI Studio - 특정 모델 3단계(low/medium/high) 전체 추론 검증 및 verified_at 갱신:
-   .\.venv\Scripts\python.exe scripts/ai_probe.py --provider gemini --key "AIza..." --model gemini-2.5-flash --levels low,medium,high --update-verified
+   .\.venv\Scripts\python.exe scripts/ai_probe.py --provider gemini --key "AIza..." --model gemini-3.8-flash --levels low,medium,high --update-verified
 
 3) Vertex AI (서비스 계정 JSON 파일) - 단건 모델 Probe 및 1턴 추론 테스트:
-   .\.venv\Scripts\python.exe scripts/ai_probe.py --provider vertex --sa-file "C:\\path\\to\\sa.json" --location global --model gemini-2.5-flash --mode turn
+   .\.venv\Scripts\python.exe scripts/ai_probe.py --provider vertex --sa-file "C:\\path\\to\\sa.json" --location global --model gemini-3.8-flash --mode turn
 
 주의:
 - 입력한 API 키나 서비스 계정 JSON은 디스크에 저장되지 않으며 콘솔 출력에서도 마스킹됩니다.
@@ -53,8 +53,8 @@ ENV_KEY_BY_PROVIDER = {
 DEFAULT_MODEL_BY_PROVIDER = {
     "gemini": "gemini-3.8-flash",
     "vertex": "gemini-3.8-flash",
-    "openai": "gpt-4o",
-    "anthropic": "claude-3-7-sonnet-20250219",
+    "openai": "gpt-6.1-sol",
+    "anthropic": "claude-sonnet-5-5",
 }
 
 
@@ -340,7 +340,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--model",
         default=None,
-        help="점검할 모델 ID 또는 카탈로그 키 (예: gemini-2.5-flash, claude-opus-5-5)",
+        help="점검할 모델 ID 또는 카탈로그 키 (예: gemini-3.8-flash, claude-opus-5-5)",
     )
     parser.add_argument(
         "--mode",

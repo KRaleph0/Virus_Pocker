@@ -11,7 +11,7 @@ from .levels import ReasoningLevel
 
 VALID_PROVIDERS = {"openai", "anthropic", "gemini", "vertex"}
 VALID_ENDPOINTS = {"openai", "anthropic", "gemini", "vertex"}
-VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "generic"}
+VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "deepseek", "generic"}
 REQUIRED_REASONING_LEVELS = {level.value for level in ReasoningLevel}
 
 
@@ -25,7 +25,7 @@ class ModelSpec:
     icon_key: str
     tier: str = "standard"
     reasoning: dict[str, Any] = field(default_factory=dict)
-    timeout_s: dict[str, int] = field(default_factory=lambda: {"low": 30, "medium": 30, "high": 60})
+    timeout_s: dict[str, int] = field(default_factory=lambda: {"low": 25, "medium": 35, "high": 40})
     verified_at: str | None = None
     doc_url: str | None = None
     supports_reasoning: bool = True
@@ -115,7 +115,7 @@ def load_catalog(path: str | Path | None = None) -> ModelCatalog:
                 icon_key=icon_key,
                 tier=item.get("tier", "standard"),
                 reasoning=reasoning,
-                timeout_s=item.get("timeout_s", {"low": 30, "medium": 30, "high": 60}),
+                timeout_s=item.get("timeout_s", {"low": 25, "medium": 35, "high": 40}),
                 verified_at=item.get("verified_at"),
                 doc_url=item.get("doc_url"),
                 supports_reasoning=item.get("supports_reasoning", True),
@@ -131,6 +131,10 @@ def clean_model_label(model_id: str) -> str:
     name = model_id.strip()
     if name.lower().startswith("xai/"):
         name = name[4:]
+    elif name.lower().startswith("deepseek-ai/"):
+        name = name[len("deepseek-ai/"):]
+    if name.lower().endswith("-maas"):
+        name = name[:-5]
 
     # 날짜 스냅샷 제거 (예: -20250219, -2024-07-18, @20261101)
     name = re.sub(r"[-@](\d{4}[-_]?\d{2}[-_]?\d{2}|\d{8})$", "", name)
@@ -140,9 +144,8 @@ def clean_model_label(model_id: str) -> str:
 
     # 접두사/공급자별 전형적인 형식 정제
     # gemini-4.0-argon-preview -> Gemini 4.0 Argon
-    # claude-3-7-sonnet -> Claude 3.7 Sonnet
-    # gpt-4o-mini -> GPT 4o Mini
-    # o3-mini -> O3 Mini
+    # claude-sonnet-5-5 -> Claude Sonnet 5.5
+    # gpt-6-astra -> GPT 6 Astra
     parts = name.replace("_", "-").split("-")
     cleaned_parts: list[str] = []
     for p in parts:
@@ -152,6 +155,8 @@ def clean_model_label(model_id: str) -> str:
             continue
         if p.lower() == "gpt":
             cleaned_parts.append("GPT")
+        elif p.lower() == "deepseek":
+            cleaned_parts.append("DeepSeek")
         elif re.match(r"^o[1-9]", p.lower()):
             cleaned_parts.append(p.upper() if len(p) <= 2 else p[0].upper() + p[1:])
         elif p.lower() in ("ai", "llm", "api"):
@@ -168,6 +173,8 @@ def determine_icon_key(model_id: str, provider: str) -> str:
     p = provider.lower()
     if "grok" in mid or mid.startswith("xai/"):
         return "grok"
+    if "deepseek" in mid or mid.startswith("deepseek-ai/"):
+        return "deepseek"
     if "gemini" in mid or p == "gemini":
         return "gemini"
     if "claude" in mid or p == "anthropic":
@@ -206,7 +213,7 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
             "medium": {"reasoning": {"effort": "medium"}},
             "high": {"reasoning": {"effort": "high"}}
         }
-    elif icon_key == "grok":
+    elif icon_key in ("grok", "deepseek"):
         reasoning = {
             "low": {"reasoning_effort": "low"},
             "medium": {"reasoning_effort": "medium"},
@@ -228,7 +235,7 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
         icon_key=icon_key,
         tier="dynamic",
         reasoning=reasoning,
-        timeout_s={"low": 30, "medium": 30, "high": 60},
+        timeout_s={"low": 25, "medium": 35, "high": 40},
         supports_reasoning=True,
         is_dynamic=True,
     )
