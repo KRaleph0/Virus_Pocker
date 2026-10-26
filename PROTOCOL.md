@@ -2,7 +2,7 @@
 
 클라이언트(Android)와 서버(FastAPI)가 주고받는 메시지 명세. **서버 권위형**: 클라이언트는 행동 의도만 보내고, 서버가 검증·판정한 뒤 결과를 보낸다.
 
-- 서버 구현: `app.py` (전송), `virus_poker/lobby.py` (방/세션), `virus_poker/game.py` (규칙)
+- 서버 구현: `app.py` (전송), `virus_poker/lobby.py` (방/세션), `virus_poker/game.py` (규칙), `virus_poker/ai/` (AI 참가자·관전자)
 - 경로는 서버 폴더 기준 (main 브랜치의 `server/`, server 브랜치의 최상위)
 - 클라이언트 대응 (main 브랜치): `client/.../net/GameClient.java`, `model/` 패키지
 
@@ -31,10 +31,10 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `hello` | `nickname`, `token?` | 접속. `token`이 유효하면 기존 세션으로 **재접속** (게임 중이면 자리 복귀) |
 | `set_nickname` | `nickname` | 닉네임 변경 (게임 중 불가) |
 | `list_rooms` | — | 로비 목록 요청 (공개 + 대기 중 + 빈자리 있는 방만) |
-| `create_room` | `name?`, `public?`, `max_players?`, `exploits?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 끔. 이름 생략 시 "<닉네임>의 방" |
-| `join_room` | `code` | 코드로 입장 (대소문자·앞뒤 공백 무시). 로비 목록에서 고른 방도 이걸로 입장 |
+| `create_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 끔. 이름 생략 시 "<닉네임>의 방" |
+| `join_room` | `code`, `role?` | 코드로 입장 (대소문자·앞뒤 공백 무시). 로비 목록에서 고른 방도 이걸로 입장 |
 | `leave_room` | — | 방 나가기. **게임 중이면 그 자리는 판이 끝날 때까지 AI가 대신 둔다** (판은 계속) |
-| `update_room` | `name?`, `public?`, `max_players?`, `exploits?` | 방 설정 변경. 방장만, 대기 중에만. 하나라도 잘못되면 아무것도 안 바뀜 |
+| `update_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 설정 변경. 방장만, 대기 중에만. 하나라도 잘못되면 아무것도 안 바뀜 |
 | `start_game` | — | 게임 시작. 방장만, 2명 이상 |
 
 ### 게임 행동
@@ -42,12 +42,13 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 | type | 필드 | 설명 |
 |---|---|---|
-| `play` | `card_id`, `target`, `claim` | 내 턴에 손패 1장을 주장과 함께 줌 |
-| `declare` | `says_true` (bool) | 받은 카드에 신뢰(`true`) / 의심(`false`) |
+| `play` | `card_id`, `target`, `claim`, `preset_id?` | 내 턴에 손패 1장을 주장과 함께 줌 |
+| `declare` | `says_true` (bool), `preset_id?` | 받은 카드에 신뢰(`true`) / 의심(`false`) |
 | `peek` | — | 우회 1단계: 받은 카드 몰래 확인. 이후 신뢰/의심 불가 |
-| `pass` | `target`, `claim` | 우회 2단계: 새 주장으로 넘김 (`peek` 후에만) |
+| `pass` | `target`, `claim`, `preset_id?` | 우회 2단계: 새 주장으로 넘김 (`peek` 후에만) |
 | `use_exploit` | `target?`, `card_id?` | 익스플로잇 사용 (종류에 따라 필요한 필드가 다름) |
 | `choose_exploit` | `keep_id` | 보유 한도 초과 시 남길 익스플로잇 선택 |
+| `talk` | `preset_id`, `claim?`, `target?` | 인게임 대사 프리셋 발신 (`acted_at`·`seq`는 바뀌지 않음) |
 
 `claim`은 바이러스 이름 문자열: `ILOVEYOU`, `MEMZ`, `BEN_DROWNED`, `YOU_ARE_AN_IDIOT`, `WANNACRY`, `BONZI_BUDDY`, `CIH`, `NO_ESCAPE`
 
@@ -59,8 +60,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `room_list` | 요청자 | `rooms: [{code, name, players, max_players, host}]` (`host`는 닉네임) |
 | `room` | 방의 접속 중인 전원 | 방 정보 전체 (아래). 방에 변화가 있을 때마다 |
 | `left_room` | 나간 본인 | 방에서 나감 |
-| `game_event` | 볼 수 있는 사람만 | `kind`, `data` — 연출·로그용 (5장) |
-| `game_state` | 좌석별로 각각 | `seats`, `view` — 화면은 **항상 이것 기준으로** 다시 그린다 |
+| `game_event` | 볼 수 있는 사람만 | `kind`, `data` — 연출·로그용 (6장) |
+| `game_state` | 좌석별로 각각 | `seq`, `seats`, `view`, `timer` — 화면은 **항상 이것 기준으로** 다시 그린다 |
+| `spectator_state` | 관전자 전원 | `seq`, `seats`, `view`, `timer`, `reveal`, `ai_reasons?` (8장) |
 | `error` | 요청자 | `request`(실패한 요청의 type), `message`(사용자에게 보여 줄 한국어 문장). 상태는 바뀌지 않음 |
 
 ### `room`
@@ -74,11 +76,14 @@ uvicorn app:app --host 0.0.0.0 --port 8000
   "max_players": 6,
   "exploits": false,
   "state": "WAITING",
-  "members": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "reconnect_seconds": null}],
+  "members": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "reconnect_seconds": null, "role": "player"}],
+  "ai_seats": [],
+  "reveal_to_spectators": false,
+  "estimated_wait_s": 0.0,
   "last_result": {"loser": "e5f6a7b8", "nickname": "영희", "bot": false, "reason": "SAME_VIRUS"}
 }
 ```
-- `host`, `members[].id`, `last_result.loser`는 **세션 id**.
+- `host`, `members[].id`, `last_result.loser`는 **세션 id** (AI 좌석이 패배한 경우 `ai:<ai_id>`).
 - `state`: `WAITING`(대기실) / `PLAYING`(게임 중). 판이 끝나면 자동으로 `WAITING`으로 돌아오고 `last_result`에 결과가 남는다.
 - `connected: false` = 연결이 끊긴 사람 (재접속 대기 중, 5장 참고).
 - `reconnect_seconds`: 이 메시지 시점에 남은 재접속 대기 시간(초). 이 시간이 지나면 방에서 빠진다. `null`이면 기한 없음 (접속 중이거나, 게임 중이라 판 끝까지 자리 유지). 클라이언트가 직접 카운트다운.
@@ -88,18 +93,22 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ```json
 {
   "type": "game_state",
-  "seats": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "bot": false}, ...],
+  "seq": 1,
+  "seats": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "bot": false, "ai": null}, ...],
   "view": { ... },
   "timer": {"seat": 1, "seconds_left": 110, "reason": "TIMEOUT", "base_left": 20, "reserve_left": 90}
 }
 ```
-`seats[i]`가 게임 안의 플레이어 `i`. 좌석 표시는 세 가지:
+- `seq`: 방에서 `_start_game` 및 행동 적용(`_act`)마다 1씩 단조 증가하는 행동 순번.
+- `seats[i]`가 게임 안의 플레이어 `i`. 좌석 표시는 아래 표 참고:
 
-| `connected` | `bot` | 의미 | 화면 표시 예 |
-|---|---|---|---|
-| `true` | `false` | 사람이 직접 조작 | 평소대로 |
-| `false` | `false` | 연결 끊김 — 차례가 오면 잠시 뒤 AI가 대신 둠, 돌아오면 다시 직접 조작 | "연결 끊김" |
-| `false` | `true` | 방을 나감 — 판 끝까지 AI | "AI" |
+| `connected` | `bot` | `ai` | 의미 | 화면 표시 예 |
+|---|---|---|---|---|
+| `true` | `false` | `null` | 사람이 직접 조작 | 평소대로 |
+| `false` | `false` | `null` | 연결 끊김 — 차례가 오면 잠시 뒤 AI가 대신 둠, 돌아오면 다시 직접 조작 | "연결 끊김" |
+| `false` | `true` | `null` | 방을 나감 — 판 끝까지 규칙 봇 | "AI" |
+| `true` | `false` | 객체 | LLM AI 참가자 좌석 (`8.2` 참고) | 닉네임 + 모델·추론 수준·페르소나 |
+| `false` | `true` | 객체 | 소유자가 나간 AI 참가자 좌석 — 판 끝까지 규칙 봇 | 닉네임 + 규칙 봇 |
 
 `timer`: 지금 행동할 좌석(`seat`)과, 그 좌석이 움직이지 않으면 AI가 대신 두기까지 남은 시간(`seconds_left`). 행동할 사람이 없으면(게임 종료) `null`. 클라이언트가 직접 카운트다운한다.
 
@@ -107,7 +116,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 |---|---|---|---|
 | `TIMEOUT` | 접속 중인 사람의 차례 | 기본 + 예비 남은 시간 | 기본 30초 중 남은 시간 / 그 좌석의 예비 시간 중 남은 시간 |
 | `DISCONNECTED` | 끊긴 사람의 차례 | 8초 대기 중 남은 시간 | `null` |
-| `LEFT` | 나간 자리(AI) | 1.5초 대기 중 남은 시간 | `null` |
+| `LEFT` | 나간 자리(규칙 봇) | 1.5초 대기 중 남은 시간 | `null` |
+| `AI_TIMEOUT` | LLM AI 참가자 차례 | 45초 마감 중 남은 시간 | `null` |
 
 **기본 + 예비 시간 (온라인 마작 방식)**: 행동할 차례마다 기본 30초가 새로 주어진다. 기본을 다 쓰면 예비 시간이 줄어든다. 예비 시간은 판마다 좌석별로 90초를 1번 받고 다시 채워지지 않는다. 화면에는 `base_left`가 0이 될 때까지 기본을, 그다음 `reserve_left`를 줄여 보여 주면 된다 (예: `20 + 90` → `0 + 85`).
 - 둘 다 0이 되면 AI가 그 행동 1번만 대신 두고(`AUTO_PLAYED`, `TIMEOUT`), 그 좌석의 예비 시간은 0이 된다. 이후 그 사람은 매 차례 기본 30초만 쓸 수 있다.
@@ -132,11 +142,11 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ## 4. 흐름
 
 ```
-hello → welcome
+hello → welcome (→ ai_wallet_open → ai_wallet)
 create_room / join_room → room (전원)
-start_game → room(PLAYING) + game_event… + game_state (좌석별)
-  행동 1건마다 → game_event… + game_state (좌석별)
-  GAME_OVER → room(WAITING, last_result) — 같은 방에서 다시 start_game 가능
+start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectator_state (관전자)
+  행동 1건마다 → game_event… + game_state (좌석별) + spectator_state (관전자)
+  GAME_OVER → room(WAITING, last_result) + ai_usage (AI 소유자별) — 같은 방에서 다시 start_game 가능
 ```
 
 - **한 행동의 결과는 항상 `game_event`(0개 이상) → `game_state` 순서**로 온다. 이벤트는 연출용이고, 화면의 정답은 `game_state`.
@@ -148,11 +158,11 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 
 | 상황 | 서버 동작 | 돌아오지 않으면 |
 |---|---|---|
-| 로비·대기실에서 끊김 | 30초 동안 자리·세션 유지 (`reconnect_seconds` 카운트다운) | 방에서 빠지고 토큰 무효 |
+| 로비·대기실에서 끊김 | 30초 동안 자리·세션 유지 (`reconnect_seconds` 카운트다운). 열린 `OpenWallet`도 세션 만료 전까지 메모리에 유지 | 방에서 빠지고 토큰 무효, 지갑 키 메모리 삭제 |
 | 게임 중 접속한 채 행동 없음 | **기본 30초 + 예비 시간(판당 90초)을 다 쓰면 AI가 그 행동 1번만 대신 둔다** (온라인 마작의 시간 초과 자동 처리처럼). 다음 차례는 다시 본인 | — |
-| 게임 중 끊김 | 판 끝까지 자리 유지. **그 사람 차례가 오면 8초 기다린 뒤 AI가 대신 둔다** — 흐름이 멈추지 않음 | 판이 끝나면 그때부터 30초 대기 후 방에서 빠짐 |
-| 게임 중 `leave_room` | 즉시 방에서 빠지고 그 자리는 판 끝까지 AI (1.5초 간격으로 둠) | — |
-| 방에 사람이 아무도 안 남음 (전원 `leave_room`) | 방 삭제 (진행 중이던 판도 끝) | — |
+| 게임 중 끊김 | 판 끝까지 자리 유지. **그 사람 차례가 오면 8초 기다린 뒤 AI가 대신 둔다** — 흐름이 멈추지 않음. 그 사람의 AI 좌석도 열린 지갑으로 계속 정상 호출됨 | 판이 끝나면 그때부터 30초 대기 후 방에서 빠짐 |
+| 게임 중 `leave_room` | 즉시 방에서 빠지고 그 자리는 판 끝까지 규칙 봇 (1.5초 간격으로 둠). 그 사람이 추가한 AI 좌석도 판 끝까지 규칙 봇으로 전환 | — |
+| 방에 사람이 아무도 안 남음 (전원 `leave_room`) | 방 삭제 (진행 중이던 판 및 AI 호출 태스크도 즉시 취소) | — |
 
 - 끊긴 사람이 있어도 판 시작은 막지 않는다. 대기실 유예 30초 안에 시작되면 그 사람도 자리에 앉고, 이후 게임 중 끊김 규칙(판 끝까지 자리 유지, 차례가 오면 AI 대리)을 따른다.
 - 서버가 끊김을 알아차리는 데는 시간이 걸린다 (ping 20초 + 응답 대기 20초, 최대 약 40초). 그동안은 서버도 그 사람이 접속 중이라고 본다.
@@ -173,14 +183,18 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 |---|---|---|
 | `TURN_STARTED` | `player`, `turn` | |
 | `CARD_GIVEN` | `sender`, `receiver`, `claim`, `can_pass` | |
-| `CARD_PEEKED` | `card` | **확인한 본인만** |
+| `CARD_PEEKED` | `card` | **확인한 본인만** (전체 공개 관전에서는 관전자에게도 공개) |
 | `CARD_PASSED` | `sender`, `receiver`, `claim` | |
 | `CARD_REVEALED` | `player`, `card`, `claim`, `says_true`, `correct` | 검역 판정 |
 | `CARD_QUARANTINED` | `player`, `card` | |
 | `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` |
 | `AUTO_PLAYED` | `player`, `reason` | 사람 자리를 AI가 대신 둠 — `TIMEOUT`(시간 초과) / `DISCONNECTED`(끊김). 바로 뒤에 실제 행동 이벤트가 이어진다. 나간 자리(AI)의 행동에는 붙지 않음 |
+| `AI_FALLBACK` | `player`, `reason` | LLM AI 참가자를 규칙 봇이 대신 둠 — `AUTH` / `LIMIT` / `MODEL` / `TEMPORARY` / `OUTPUT` / `AI_TIMEOUT` |
+| `AI_REASONING_CHANGED` | `player`, `reasoning`, `persona?`, `persona_label?`, `subtitle?` | 인게임 추론 수준·페르소나 변경 또는 추론 미지원 폴백(`default`) 알림 |
+| `AI_STATUS` | `player`, `ai_id`, `status`, `hint_code`, `hint_text` | AI 턴 대기 중 단계별 마이크로 행동 상태 힌트 (`SCANNING_HAND`, `EVALUATING_CLAIM`, `PEEKED_PLOTTING`, `WAITING_LIMIT` 등) |
+| `TALK` | `player`, `preset_id`, `text` | 사람·AI 좌석 프로필 카드 상단 말풍선 표시용 (맥락 템플릿 및 페르소나 전용 말투 치환 완료 문자열) |
 | `EXPLOIT_DRAWN` | `player` | 누가 뽑았는지만 공개 |
-| `EXPLOIT_RECEIVED` | `exploit` | **뽑은 본인만** |
+| `EXPLOIT_RECEIVED` | `exploit` | **뽑은 본인만** (전체 공개 관전에서는 관전자에게도 공개) |
 | `EXPLOIT_USED` | `player`, `exploit` | |
 | `FIREWALL_INSTALLED` / `FIREWALL_EXPIRED` | `player` | |
 | `FIREWALL_TRIGGERED` | `player`, `sender`, `card`, `claim` | 카드 전원 공개 후 반송 |
@@ -195,3 +209,44 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별)
 - 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
 - 계정/전적 저장 (지금 세션은 서버 메모리에만 있음 — 서버 재시작 시 사라짐)
 - 익스플로잇 판 시작 시 밴(로테이션) — 서버 규칙 미구현
+
+## 8. AI 참가자 · 관전자 · AI 지갑 (확장 명세)
+
+상세 설계는 `docs/AI_FEATURE_SPEC.md` 참고. 비밀 값(API 키, 서비스 계정 JSON, 지갑 키)은 어떠한 서버→클라이언트 메시지에도 포함되지 않는다.
+
+### 8.1 클라이언트 → 서버 추가 메시지
+
+| type | 필드 | 설명 |
+|---|---|---|
+| `ai_wallet_open` | `wallet_id?`, `device_key` | 접속(`welcome` 수신) 후 32B 기기 키(base64 또는 hex)로 지갑 열기. `wallet_id`가 없으면 새 지갑 생성 |
+| `list_ai_models` | — | 카탈로그 모델 목록(`models`) 및 사용 한도 프리셋(`presets`) 조회 |
+| `detect_ai_provider` | `secret` | 붙여넣은 키 패턴으로 공급자 자동 감지 및 원탭 추천 설정(`recommended_model_key`, `recommended_limits` 등) 조회 |
+| `add_credential` | `provider?`, `alias`, `secret`, `location?`, `limits?` | 인증 정보 등록 (`provider` 생략/auto 시 자동 감지) → 연결 확인·모델 탐색 후 `ai_wallet` 반환 |
+| `probe_ai_model` | `credential_id`, `model_id`, `location?` | 카탈로그·목록 외 모델(또는 Vertex 파트너 모델) 단건 검증 호출 후 사용 가능 모델에 추가 |
+| `update_credential` | `id`, `alias?`, `limits?` | 인증 정보 별칭·한도 변경 |
+| `remove_credential` | `id` | 인증 정보 삭제 |
+| `check_credential` | `id` | 연결 다시 확인 및 모델 목록 갱신 |
+| `add_ai_seat` | `model_key`, `credential_id`, `reasoning?`, `persona?` | 대기실에서 빈자리에 AI 참가자 추가 (`reasoning`: `low`/`medium`/`high`, `persona`: `balanced`/`bluffer`/`detective`/`trickster`) |
+| `update_ai_seat` | `ai_id`, `reasoning?`, `persona?`, `model_key?`, `credential_id?` | 소유자만 가능. 게임 진행 중에는 `reasoning`과 `persona`만 변경 가능 |
+| `remove_ai_seat` | `ai_id` | 대기실에서 AI 좌석 삭제 (소유자 또는 방장) |
+| `set_role` | `role` (`player` / `spectator`) | 대기실에서 본인 역할 전환 (관전자는 정원에 포함되지 않음) |
+
+### 8.2 서버 → 클라이언트 추가 메시지 및 필드
+
+| type / 필드 | 받는 사람 | 내용 |
+|---|---|---|
+| `ai_wallet` | 본인 | `wallet_id`, `credentials: [{id, alias, provider, hint, public_meta, models, limits, usage_today, status}]`, 등록 직후에는 `added_credential_id` 및 `quick_setup` 포함 |
+| `ai_models` | 요청자 | `models: [{key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}]`, `presets: [...]` |
+| `ai_provider_detected` | 요청자 | `provider`, `recommended_model_key`, `recommended_model_label`, `recommended_reasoning`, `recommended_persona`, `recommended_limits` |
+| `ai_model_probed` | 요청자 | `credential_id`, `model: {key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}` |
+| `room.members[].role` | 방 전원 | `"player"` / `"spectator"` |
+| `room.ai_seats` | 방 전원 | `[{ai_id, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner, owner_nickname}]` |
+| `room.reveal_to_spectators` | 방 전원 | `bool` — 방 설정값 (실제 전체 공개는 사람 플레이어가 0명인 판에서만 활성화) |
+| `room.estimated_wait_s` | 방 전원 | 같은 키를 공유하는 AI 수와 분당 한도 기반 1수당 예상 대기 시간(초) |
+| `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
+| `room.last_result.ai_stats` | 방 전원 | 판 종료 시 AI 좌석별 통계: `[{seat, ai_id, nickname, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
+| `room.last_result.ai_awards` | 방 전원 | 판 종료 하이라이트 칭호 배지 목록 (`BEST_BLUFFER`, `SHARP_DETECTIVE`, `SPEED_DEMON`, `POKER_FACE`) |
+| `game_state.seats[i].ai` | 좌석별 / 관전자 | AI 좌석이면 `{ai_id, nickname, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner_nickname, status, subtitle, thinking_hint?}`, 사람이면 `null` |
+| `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal`. `reveal == true`(사람 0명 + 전체 공개 설정)일 때만 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`), `ai_reasons: {seat: str}` 포함 |
+| `ai_notice` | 소유자 본인 | `ai_id`, `kind`, `message` — 오류·한도 도달 상세 안내 |
+| `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
