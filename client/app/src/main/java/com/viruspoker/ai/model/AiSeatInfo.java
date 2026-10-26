@@ -65,13 +65,20 @@ public final class AiSeatInfo {
 
     private String buildDefaultSubtitle() {
         String base = modelLabel;
-        if (supportsReasoning && reasoning != ReasoningLevel.DEFAULT) {
-            base = base + " · 추론 " + reasoning.label;
-        }
         if (personaLabel != null && !personaLabel.isEmpty()) {
             base = base + " · " + personaLabel;
         }
         return base;
+    }
+
+    /** 대기실 좌석 카드용 표시 문자열을 반환한다 (예: "Claude Opus 5.5 · 승부사 — 방장 추가"). */
+    public String displayWaitingRoomSubtitle() {
+        String sub = buildDefaultSubtitle();
+        String ownerTrimmed = ownerNickname != null ? ownerNickname.trim() : "";
+        if (!ownerTrimmed.isEmpty()) {
+            return sub + " — " + ownerTrimmed + " 추가";
+        }
+        return sub;
     }
 
     /** 현재 AI가 생각 중이거나 호출 간격 조절 대기 중인지 여부를 반환한다. */

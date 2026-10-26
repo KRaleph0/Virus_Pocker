@@ -150,16 +150,21 @@ public class AiSettingsControllerTest {
         assertEquals("vertex", vertex.provider);
         assertEquals("vp-demo-project", vertex.vertexProjectId);
         assertEquals("vertex/gemini-4-argon", vertex.recommendedModelKey);
+        assertEquals("medium", vertex.recommendedReasoning.wire);
 
         SecretPatternDetector.DetectionResult anthropic =
                 SecretPatternDetector.detect("sk-ant-api03-FakeAnthropicSecretKey123456");
         assertNotNull(anthropic);
         assertEquals("anthropic", anthropic.provider);
+        assertEquals("anthropic/claude-sonnet-5-5", anthropic.recommendedModelKey);
+        assertEquals("Claude Sonnet 5.5", anthropic.recommendedModelLabel);
 
         SecretPatternDetector.DetectionResult openai =
                 SecretPatternDetector.detect("sk-proj-FakeOpenAiSecretKey1234567890");
         assertNotNull(openai);
         assertEquals("openai", openai.provider);
+        assertEquals("openai/gpt-6.1-sol", openai.recommendedModelKey);
+        assertEquals("GPT-6.1 Sol", openai.recommendedModelLabel);
     }
 
     @Test

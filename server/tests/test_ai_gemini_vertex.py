@@ -59,8 +59,8 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         cls.catalog = load_catalog()
 
     def test_payload_assembly_thinking_level_and_budget(self) -> None:
-        """Gemini 3의 thinkingLevel 및 Gemini 2.5의 thinkingBudget 페이로드 변환을 검증한다."""
-        spec_level = synthesize_dynamic_model("gemini-3.1-pro-preview", provider="gemini")
+        """thinkingLevel 및 thinkingBudget 페이로드 변환을 검증한다."""
+        spec_level = synthesize_dynamic_model("gemini-3.8-flash", provider="gemini")
 
         req_high = ProviderRequest(
             model=spec_level,
@@ -82,10 +82,21 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gen_cfg["responseMimeType"], "application/json")
         self.assertEqual(gen_cfg["thinkingConfig"], {"thinkingLevel": "high"})
 
-        # 정적 카탈로그의 gemini/gemini-2.5-flash (thinking_budget 방식) 검증
-        spec_budget = self.catalog.get("gemini/gemini-2.5-flash")
-        self.assertIsNotNone(spec_budget)
-        assert spec_budget is not None
+        # thinking_budget 방식의 ModelSpec 변환 검증
+        spec_budget = ModelSpec(
+            key="gemini/gemini-budget-test",
+            provider="gemini",
+            endpoint="gemini",
+            model_id="gemini-budget-test",
+            label="Gemini Budget Test",
+            icon_key="gemini",
+            reasoning={
+                "low": {"thinking_config": {"thinking_budget": 1024}},
+                "medium": {"thinking_config": {"thinking_budget": 4096}},
+                "high": {"thinking_config": {"thinking_budget": 16384}},
+            },
+            supports_reasoning=True,
+        )
         req_budget = ProviderRequest(
             model=spec_budget,
             reasoning=ReasoningLevel.MEDIUM,
@@ -129,7 +140,7 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
                         "candidatesTokenCount": 25,
                         "thoughtsTokenCount": 80,
                     },
-                    "modelVersion": "gemini-3-flash-preview",
+                    "modelVersion": "gemini-3.8-flash",
                 },
             )
 
@@ -137,7 +148,7 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.aclose)
 
         provider = GeminiProvider(http_client=client)
-        spec = synthesize_dynamic_model("gemini-3-flash-preview", provider="gemini")
+        spec = synthesize_dynamic_model("gemini-3.8-flash", provider="gemini")
 
         req = ProviderRequest(
             model=spec,
@@ -153,7 +164,7 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         sent = captured_requests[0]
         self.assertEqual(sent.headers.get("x-goog-api-key"), secret_key)
         self.assertIn(
-            "/v1beta/models/gemini-3-flash-preview:generateContent",
+            "/v1beta/models/gemini-3.8-flash:generateContent",
             str(sent.url),
         )
         self.assertEqual(result.text, '{"action": "pass", "reason": "안전하게 통과"}')
@@ -290,7 +301,7 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.aclose)
 
         provider = GeminiProvider(http_client=client)
-        spec = synthesize_dynamic_model("gemini-3.1-pro-preview", provider="vertex")
+        spec = synthesize_dynamic_model("gemini-4-argon", provider="vertex")
 
         req = ProviderRequest(
             model=spec,
@@ -304,7 +315,7 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         await provider.complete(req, secret=self.fake_sa_json, meta={"location": "global"})
         self.assertEqual(
             seen_urls[-1],
-            "https://aiplatform.googleapis.com/v1beta1/projects/test-proj-123/locations/global/publishers/google/models/gemini-3.1-pro-preview:generateContent",
+            "https://aiplatform.googleapis.com/v1beta1/projects/test-proj-123/locations/global/publishers/google/models/gemini-4-argon:generateContent",
         )
         self.assertEqual(seen_auth_headers[-1], "Bearer ya29.vertex_secret_token")
 
@@ -312,7 +323,7 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         await provider.complete(req, secret=self.fake_sa_json, meta={"location": "us-central1"})
         self.assertEqual(
             seen_urls[-1],
-            "https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-proj-123/locations/us-central1/publishers/google/models/gemini-3.1-pro-preview:generateContent",
+            "https://us-central1-aiplatform.googleapis.com/v1beta1/projects/test-proj-123/locations/us-central1/publishers/google/models/gemini-4-argon:generateContent",
         )
         self.assertEqual(vertex_base_url("asia-northeast3"), "https://asia-northeast3-aiplatform.googleapis.com")
 
@@ -327,8 +338,8 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
                     json={
                         "models": [
                             {
-                                "name": "models/gemini-3.1-pro-preview",
-                                "displayName": "Gemini 3.1 Pro Preview",
+                                "name": "models/gemini-3.8-flash",
+                                "displayName": "Gemini 3.8 Flash",
                                 "supportedGenerationMethods": ["generateContent", "countTokens"],
                             },
                             {
@@ -382,8 +393,8 @@ class GeminiAndVertexProviderTests(unittest.IsolatedAsyncioTestCase):
         provider = GeminiProvider(http_client=client)
         models = await provider.list_models(secret="AIzaSyFAKE_KEY")
         self.assertEqual(len(models), 1)
-        self.assertEqual(models[0].model_id, "gemini-3.1-pro-preview")
-        self.assertEqual(models[0].display_name, "Gemini 3.1 Pro Preview")
+        self.assertEqual(models[0].model_id, "gemini-3.8-flash")
+        self.assertEqual(models[0].display_name, "Gemini 3.8 Flash")
         self.assertFalse(is_gemini_model_candidate("models/gemini-2.5-flash-image"))
 
         # probe_model 호출 시 첫 시도(thinkingConfig 포함) 400 -> 두 번째 시도(제거) 200 -> supports_reasoning=False

@@ -601,13 +601,13 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
         TextView guide = makeText(
                 "카탈로그 외 신규 모델이나 Vertex AI 파트너 모델 ID를 입력하면 1회 단건 호출로 응답 및 추론 호환 여부를 검증한 뒤 사용 가능 목록에 추가합니다.\n"
-                        + "• 예시: xai/grok-4.7, gemini-4-argon, claude-opus-5-5, gemini-3.8-flash",
+                        + "• 예시: xai/grok-4.7, deepseek-ai/deepseek-v4.1-flash-1017-maas, gemini-4-argon, claude-fable-5-1, gpt-6-astra",
                 12, COLOR_TEXT_DIM, false
         );
         box.addView(guide);
 
         final EditText modelIdInput = new EditText(this);
-        modelIdInput.setHint("모델 ID 입력 (예: claude-opus-5-5, xai/grok-4.7)");
+        modelIdInput.setHint("모델 ID 입력 (예: xai/grok-4.7, claude-fable-5-1, gpt-6-astra)");
         modelIdInput.setSingleLine(true);
         box.addView(modelIdInput);
 
@@ -738,8 +738,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     public void onQuickSetupReady(String addedCredentialId, CredentialSummary.QuickSetup quickSetup) {
         runOnUiThread(() -> {
             String msg = "연결 완료! 추천 모델: " + quickSetup.recommendedModelLabel
-                    + " (추론 " + quickSetup.recommendedReasoning.label
-                    + " · " + quickSetup.recommendedPersona.label + ")";
+                    + " (기본 페르소나: " + quickSetup.recommendedPersona.label + ")";
             showStatusMessage(msg);
         });
     }

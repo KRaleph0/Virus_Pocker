@@ -29,7 +29,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
     def test_payload_assembly_and_min_output_tokens_guard(self) -> None:
         """reasoning.effort 매핑과 max_output_tokens >= 16 하한 보장을 검증한다."""
-        spec = self.catalog.get("openai/gpt-4o")
+        spec = self.catalog.get("openai/gpt-6.1-sol")
         self.assertIsNotNone(spec)
         assert spec is not None
 
@@ -41,7 +41,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             timeout_s=30.0,
         )
         payload = build_openai_payload(req, max_output_tokens=4)
-        self.assertEqual(payload["model"], "gpt-4o")
+        self.assertEqual(payload["model"], "gpt-6.1-sol")
         self.assertEqual(payload["instructions"], "You are a JSON agent.")
         self.assertEqual(payload["input"], "Return JSON.")
         self.assertEqual(payload["max_output_tokens"], MIN_OPENAI_OUTPUT_TOKENS)
@@ -58,7 +58,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 200,
                 json={
                     "id": "resp_123",
-                    "model": "gpt-4o-2025-01-01",
+                    "model": "gpt-6-astra",
                     "status": "completed",
                     "output": [
                         {
@@ -151,8 +151,8 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                     200,
                     json={
                         "data": [
-                            {"id": "gpt-4o", "owned_by": "system"},
-                            {"id": "gpt-4o-mini", "owned_by": "system"},
+                            {"id": "gpt-6-astra", "owned_by": "system"},
+                            {"id": "gpt-6.1-sol", "owned_by": "system"},
                             {"id": "o3-mini", "owned_by": "system"},
                             {"id": "gpt-4o-2024-08-06", "owned_by": "system"},
                             {"id": "gpt-4o-realtime-preview", "owned_by": "system"},
@@ -191,15 +191,15 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
         provider = OpenAIProvider(http_client=client)
         models = await provider.list_models(secret="sk-fake-key")
-        self.assertEqual([m.model_id for m in models], ["gpt-4o", "gpt-4o-mini", "o3-mini"])
+        self.assertEqual([m.model_id for m in models], ["gpt-6-astra", "gpt-6.1-sol", "o3-mini"])
         self.assertFalse(is_openai_model_candidate("gpt-4o-transcribe"))
         self.assertFalse(is_openai_model_candidate("gpt-4o-2024-11-20"))
 
-        probed = await provider.probe_model("gpt-4o-mini", secret="sk-fake-key")
+        probed = await provider.probe_model("gpt-6-luna", secret="sk-fake-key")
         self.assertEqual(len(probe_payloads), 2)
         self.assertGreaterEqual(probe_payloads[0]["max_output_tokens"], MIN_OPENAI_OUTPUT_TOKENS)
         self.assertFalse(probed.supports_reasoning)
-        self.assertEqual(probed.display_name, "GPT 4o Mini")
+        self.assertEqual(probed.display_name, "GPT 6 Luna")
 
 
 if __name__ == "__main__":

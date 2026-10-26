@@ -84,14 +84,14 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
             persona=AiPersona.BLUFFER,
             nickname="Riki",
         )
-        self.assertEqual(display_subtitle(seat), "Gemini 3.8 Flash · 높음 · 타짜 블러퍼")
+        self.assertEqual(display_subtitle(seat), "Gemini 3.8 Flash · 높음 · 승부사")
         self.assertEqual(
             display_waiting_room_subtitle(seat),
-            "Gemini 3.8 Flash · 높음 · 타짜 블러퍼 — semplicevita 추가",
+            "Gemini 3.8 Flash · 높음 · 승부사 — semplicevita 추가",
         )
         room_dict = seat.to_room_dict()
         self.assertEqual(room_dict["persona"], "bluffer")
-        self.assertEqual(room_dict["persona_label"], "타짜 블러퍼")
+        self.assertEqual(room_dict["persona_label"], "승부사")
 
         # validate_new_seat에서도 잘못된 페르소나 거부
         cred = CredentialSummary(
@@ -247,7 +247,7 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
             self.assertIn("PEEKED_PLOTTING", codes)
             self.assertEqual(codes[-1], "READY")
             # 프롬프트에 TRICKSTER 페르소나가 반영되었는지 확인
-            self.assertIn("교란 트릭스터", provider.complete_calls[0][0].system)
+            self.assertIn("교란꾼", provider.complete_calls[0][0].system)
 
     def test_spectator_verdict_badge_only_in_full_reveal(self) -> None:
         """전체 공개 관전(reveal=True)에서만 진실/블러핑 판정 배지가 붙고 일반 관전에서는 숨겨지는지 검증."""
@@ -345,43 +345,53 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gem_setup["recommended_persona"], "balanced")
 
         oai_setup = recommend_quick_setup("openai", catalog=self.catalog)
-        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-4o")
-        self.assertEqual(oai_setup["recommended_limits"]["preset"], "paid_standard")
+        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-6.1-sol")
+        self.assertEqual(oai_setup["recommended_limits"]["preset"], "openai_default")
 
         ant_setup = recommend_quick_setup("anthropic", catalog=self.catalog)
-        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-3-7-sonnet")
+        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-sonnet-5-5")
+        self.assertEqual(ant_setup["recommended_limits"]["preset"], "anthropic_default")
 
         vtx_setup = recommend_quick_setup("vertex", catalog=self.catalog)
-        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-3.8-flash")
-        self.assertEqual(vtx_setup["recommended_limits"]["preset"], "vertex_standard")
+        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-4-argon")
+        self.assertEqual(vtx_setup["recommended_limits"]["preset"], "custom")
 
     def test_vertex_flagship_catalog_and_grok_openapi_support(self) -> None:
-        """Vertex AI 최신 플래그십 카탈로그(Gemini 4 Argon, Grok 4.7, Claude 5.5 3종) 및 Grok OpenAPI 빌더·파서 검증."""
+        """Vertex AI 최신 플래그십 카탈로그(Gemini 4 Argon, Grok 4.7, DeepSeek 4.1 Flash, Claude Fable 5.1 / 5.5) 및 OpenAPI 빌더·파서 검증."""
         argon = self.catalog.get("vertex/gemini-4-argon")
         grok = self.catalog.get("vertex/grok-4.7")
+        deepseek = self.catalog.get("vertex/deepseek-v4.1-flash-1017")
+        fable51 = self.catalog.get("vertex/claude-fable-5-1")
         opus55 = self.catalog.get("vertex/claude-opus-5-5")
         sonnet55 = self.catalog.get("vertex/claude-sonnet-5-5")
         haiku55 = self.catalog.get("vertex/claude-haiku-5-5")
 
         self.assertIsNotNone(argon)
         self.assertIsNotNone(grok)
+        self.assertIsNotNone(deepseek)
+        self.assertIsNotNone(fable51)
         self.assertIsNotNone(opus55)
         self.assertIsNotNone(sonnet55)
         self.assertIsNotNone(haiku55)
 
-        if argon and grok and opus55 and sonnet55 and haiku55:
+        if argon and grok and deepseek and fable51 and opus55 and sonnet55 and haiku55:
             self.assertEqual(argon.label, "Gemini 4 Argon")
             self.assertEqual(argon.icon_key, "gemini")
             self.assertEqual(grok.label, "Grok 4.7")
             self.assertEqual(grok.icon_key, "grok")
             self.assertEqual(grok.model_id, "xai/grok-4.7")
+            self.assertEqual(deepseek.label, "DeepSeek 4.1 Flash (1017)")
+            self.assertEqual(deepseek.icon_key, "deepseek")
+            self.assertEqual(deepseek.model_id, "deepseek-ai/deepseek-v4.1-flash-1017-maas")
+            self.assertEqual(fable51.label, "Claude Fable 5.1")
             self.assertEqual(opus55.label, "Claude Opus 5.5")
             self.assertEqual(sonnet55.label, "Claude Sonnet 5.5")
             self.assertEqual(haiku55.label, "Claude Haiku 5.5")
 
-            # Grok OpenAPI 페이로드 및 응답 파싱 검증
+            # Grok & DeepSeek OpenAPI 페이로드 및 응답 파싱 검증
             self.assertTrue(is_vertex_openapi_model("xai/grok-4.7"))
             self.assertTrue(is_vertex_openapi_model("grok-4.7"))
+            self.assertTrue(is_vertex_openapi_model("deepseek-ai/deepseek-v4.1-flash-1017-maas"))
             self.assertFalse(is_vertex_openapi_model("gemini-4-argon"))
 
             req = ProviderRequest(
@@ -409,8 +419,9 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(parsed.input_tokens, 950)
             self.assertEqual(parsed.output_tokens, 420)
 
-        # 동적 모델 합성 시에도 grok 아이콘과 reasoning_effort가 자동 매핑되는지 확인
+        # 동적 모델 합성 시에도 grok 및 deepseek 아이콘과 reasoning_effort가 자동 매핑되는지 확인
         self.assertEqual(determine_icon_key("xai/grok-4.7", "vertex"), "grok")
+        self.assertEqual(determine_icon_key("deepseek-ai/deepseek-v4.1-flash-1017-maas", "vertex"), "deepseek")
         dyn_grok = synthesize_dynamic_model("xai/grok-4.6", "vertex")
         self.assertEqual(dyn_grok.icon_key, "grok")
         self.assertEqual(dyn_grok.label, "Grok 4.6")

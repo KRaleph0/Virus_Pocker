@@ -226,8 +226,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `update_credential` | `id`, `alias?`, `limits?` | 인증 정보 별칭·한도 변경 |
 | `remove_credential` | `id` | 인증 정보 삭제 |
 | `check_credential` | `id` | 연결 다시 확인 및 모델 목록 갱신 |
-| `add_ai_seat` | `model_key`, `credential_id`, `reasoning?`, `persona?` | 대기실에서 빈자리에 AI 참가자 추가 (`reasoning`: `low`/`medium`/`high`, `persona`: `balanced`/`bluffer`/`detective`/`trickster`) |
-| `update_ai_seat` | `ai_id`, `reasoning?`, `persona?`, `model_key?`, `credential_id?` | 소유자만 가능. 게임 진행 중에는 `reasoning`과 `persona`만 변경 가능 |
+| `add_ai_seat` | `model_key`, `credential_id`, `reasoning?`, `persona?` | 대기실에서 빈자리에 AI 참가자 추가 (`reasoning` 생략 시 기본값 `medium` 자동 적용, `persona`: `balanced`[정석파] / `bluffer`[승부사] / `detective`[탐정] / `trickster`[교란꾼]) |
+| `update_ai_seat` | `ai_id`, `reasoning?`, `persona?`, `model_key?`, `credential_id?` | 소유자만 가능. 게임 진행 중에는 `persona`(및 `reasoning`)만 변경 가능 |
 | `remove_ai_seat` | `ai_id` | 대기실에서 AI 좌석 삭제 (소유자 또는 방장) |
 | `set_role` | `role` (`player` / `spectator`) | 대기실에서 본인 역할 전환 (관전자는 정원에 포함되지 않음) |
 

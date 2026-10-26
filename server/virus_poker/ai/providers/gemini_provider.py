@@ -1,4 +1,4 @@
-"""Google AI Studio (Gemini API) 및 Vertex AI (Gemini) Provider 구현 모듈.
+"""Google AI Studio (Gemini API) 및 Vertex AI (Gemini · Grok · DeepSeek) Provider 구현 모듈.
 
 설계 원칙 (명세 6.1, 6.2, 12.2, 12.3, 구현 계획 3-1, 3-2, 3-5):
 - AI Studio(`endpoint == "gemini"`)는 `x-goog-api-key` 헤더로 호출하고,
@@ -62,17 +62,22 @@ _REASONING_ERROR_KEYWORDS = (
 
 
 def is_vertex_openapi_model(model_id: str) -> bool:
-    """Vertex AI의 OpenAI 호환 서버리스 엔드포인트(/endpoints/openapi/chat/completions)를 사용하는 파트너 모델(예: xAI Grok)인지 판별한다."""
+    """Vertex AI의 OpenAI 호환 서버리스 엔드포인트(/endpoints/openapi/chat/completions)를 사용하는 파트너 모델(예: xAI Grok, DeepSeek)인지 판별한다."""
     mid = (model_id or "").strip().lower()
     if mid.startswith("vertex/"):
         mid = mid[len("vertex/") :]
     if mid.startswith("models/"):
         mid = mid[len("models/") :]
-    return mid.startswith("xai/") or "grok" in mid
+    return (
+        mid.startswith("xai/")
+        or "grok" in mid
+        or mid.startswith("deepseek-ai/")
+        or "deepseek" in mid
+    )
 
 
 def normalize_vertex_openapi_model_id(model_id: str) -> str:
-    """Vertex AI OpenAI 호환 엔드포인트용 모델 식별자(예: 'xai/grok-4.7')로 정규화한다."""
+    """Vertex AI OpenAI 호환 엔드포인트용 모델 식별자(예: 'xai/grok-4.7', 'deepseek-ai/deepseek-v4.1-flash-1017-maas')로 정규화한다."""
     mid = (model_id or "").strip()
     if mid.lower().startswith("vertex/"):
         mid = mid[len("vertex/") :]
@@ -82,6 +87,8 @@ def normalize_vertex_openapi_model_id(model_id: str) -> str:
     if "grok-" in mid.lower() and not mid.lower().startswith("xai/"):
         mid = f"xai/{mid}"
     mid = mid.replace("grok-4-7", "grok-4.7").replace("grok-4-6", "grok-4.6").replace("grok-4-3", "grok-4.3")
+    if "deepseek" in mid.lower() and not mid.lower().startswith("deepseek-ai/"):
+        mid = f"deepseek-ai/{mid}"
     return mid
 
 
@@ -90,7 +97,7 @@ def build_vertex_openapi_payload(
     *,
     is_probe: bool = False,
 ) -> dict[str, Any]:
-    """Vertex AI OpenAI 호환 엔드포인트(Grok 등)용 Chat Completions 페이로드를 생성한다."""
+    """Vertex AI OpenAI 호환 엔드포인트(Grok, DeepSeek 등)용 Chat Completions 페이로드를 생성한다."""
     messages: list[dict[str, str]] = []
     if req.system and req.system.strip():
         messages.append({"role": "system", "content": req.system.strip()})
@@ -336,7 +343,7 @@ def parse_vertex_openapi_response(
     *,
     require_stop_reason: bool = False,
 ) -> ProviderResult:
-    """Vertex AI OpenAI 호환 엔드포인트(Grok 등) 응답에서 텍스트와 토큰 사용량을 추출한다."""
+    """Vertex AI OpenAI 호환 엔드포인트(Grok, DeepSeek 등) 응답에서 텍스트와 토큰 사용량을 추출한다."""
     if not isinstance(data, dict):
         raise AiError(AiErrorKind.OUTPUT, "Vertex OpenAPI 응답이 올바른 JSON 객체가 아닙니다.")
 
@@ -375,7 +382,7 @@ def parse_vertex_openapi_response(
 
 
 class GeminiProvider:
-    """Google AI Studio 및 Vertex AI(Gemini · Grok 파트너 모델) 통합 Provider."""
+    """Google AI Studio 및 Vertex AI(Gemini · Grok · DeepSeek 파트너 모델) 통합 Provider."""
 
     def __init__(
         self,

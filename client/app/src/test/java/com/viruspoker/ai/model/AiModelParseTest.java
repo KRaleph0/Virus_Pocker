@@ -53,6 +53,11 @@ public class AiModelParseTest {
         assertEquals(250, preset.rpd);
         assertEquals(40, preset.perGame);
         assertEquals(8, preset.resetUtcHour);
+
+        // 서버 icon_key 규격(gpt, deepseek, generic) 일치 확인
+        assertEquals("gpt", ModelInfo.fromModelKey("openai/gpt-6.1-sol").iconKey);
+        assertEquals("deepseek", ModelInfo.fromModelKey("vertex/deepseek-v4.1-flash-1017").iconKey);
+        assertEquals("generic", ModelInfo.fromModelKey("custom/unknown-model").iconKey);
     }
 
     @Test
@@ -118,7 +123,7 @@ public class AiModelParseTest {
                 + "    \"reasoning\":\"high\","
                 + "    \"supports_reasoning\":true,"
                 + "    \"persona\":\"bluffer\","
-                + "    \"persona_label\":\"타짜 블러퍼\","
+                + "    \"persona_label\":\"승부사\","
                 + "    \"owner\":\"s1\","
                 + "    \"owner_nickname\":\" 방장 \""
                 + "  }"
@@ -133,7 +138,8 @@ public class AiModelParseTest {
         assertEquals("claude", s0.iconKey);
         assertEquals(ReasoningLevel.HIGH, s0.reasoning);
         assertEquals(AiPersona.BLUFFER, s0.persona);
-        assertEquals("타짜 블러퍼", s0.personaLabel);
+        assertEquals("승부사", s0.personaLabel);
+        assertEquals("Claude Opus 5.5 · 승부사 — 방장 추가", s0.displayWaitingRoomSubtitle());
 
         String gameStateJson = "{"
                 + "\"type\":\"game_state\","
@@ -148,10 +154,10 @@ public class AiModelParseTest {
                 + "    \"reasoning\":\"high\","
                 + "    \"supports_reasoning\":true,"
                 + "    \"persona\":\"bluffer\","
-                + "    \"persona_label\":\"타짜 블러퍼\","
+                + "    \"persona_label\":\"승부사\","
                 + "    \"owner_nickname\":\"플레이어1\","
                 + "    \"status\":\"THINKING\","
-                + "    \"subtitle\":\"Claude Opus 5.5 · 추론 높음 · 타짜 블러퍼\","
+                + "    \"subtitle\":\"Claude Opus 5.5 · 승부사\","
                 + "    \"thinking_hint\":{\"status\":\"THINKING\",\"hint_code\":\"EVALUATING_CLAIM\",\"hint_text\":\"상대 주장의 진위를 의심하는 중…\"}"
                 + "  }}"
                 + "]"
@@ -276,13 +282,12 @@ public class AiModelParseTest {
         String addSeatMsg = AiProtocolMessages.addAiSeat(
                 "vertex/gemini-4-argon",
                 "cred_vertex",
-                ReasoningLevel.HIGH,
                 AiPersona.DETECTIVE
         );
         Map<String, Object> parsedAdd = AiJson.parseObject(addSeatMsg);
         assertEquals("add_ai_seat", parsedAdd.get("type"));
         assertEquals("vertex/gemini-4-argon", parsedAdd.get("model_key"));
-        assertEquals("high", parsedAdd.get("reasoning"));
+        assertEquals("medium", parsedAdd.get("reasoning"));
         assertEquals("detective", parsedAdd.get("persona"));
 
         String talkMsg = AiProtocolMessages.talk("DOUBT", "WANNACRY", 2);

@@ -31,7 +31,7 @@ public final class ModelInfo {
         this.key = key != null ? key : "";
         this.label = label != null && !label.isEmpty() ? label : this.key;
         this.provider = provider != null ? provider : "";
-        this.iconKey = iconKey != null && !iconKey.isEmpty() ? iconKey : "default";
+        this.iconKey = iconKey != null && !iconKey.isEmpty() ? iconKey : "generic";
         this.supportsReasoning = supportsReasoning;
         this.isDynamic = isDynamic;
         this.tier = tier != null && !tier.isEmpty() ? tier : "flagship";
@@ -45,7 +45,7 @@ public final class ModelInfo {
         String key = AiJson.str(map, "key", "");
         String label = AiJson.str(map, "label", key);
         String provider = AiJson.str(map, "provider", inferProviderFromKey(key));
-        String iconKey = AiJson.str(map, "icon_key", "default");
+        String iconKey = AiJson.str(map, "icon_key", "generic");
         boolean supportsReasoning = AiJson.bool(map, "supports_reasoning", false);
         boolean isDynamic = AiJson.bool(map, "is_dynamic", false);
         String tier = AiJson.str(map, "tier", "flagship");
@@ -77,14 +77,15 @@ public final class ModelInfo {
         String lower = (shortId != null ? shortId : "").toLowerCase();
         if (lower.contains("claude")) return "claude";
         if (lower.contains("grok")) return "grok";
+        if (lower.contains("deepseek")) return "deepseek";
         if (lower.contains("gemini")) return "gemini";
         if (lower.contains("gpt") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4")) {
-            return "openai";
+            return "gpt";
         }
         if ("gemini".equals(provider)) return "gemini";
         if ("anthropic".equals(provider)) return "claude";
-        if ("openai".equals(provider)) return "openai";
-        return "default";
+        if ("openai".equals(provider)) return "gpt";
+        return "generic";
     }
 
     @Override

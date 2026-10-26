@@ -110,6 +110,18 @@ public final class AiProtocolMessages {
         return AiJson.toJson(m);
     }
 
+    /**
+     * {@code add_ai_seat}: 대기실 빈자리에 AI 참가자를 추가한다
+     * (단일 최적 추론 설정 {@link ReasoningLevel#MEDIUM} 자동 적용).
+     */
+    public static String addAiSeat(
+            String modelKey,
+            String credentialId,
+            AiPersona persona
+    ) {
+        return addAiSeat(modelKey, credentialId, ReasoningLevel.MEDIUM, persona);
+    }
+
     /** {@code add_ai_seat}: 대기실 빈자리에 AI 참가자를 추가한다. */
     public static String addAiSeat(
             String modelKey,
@@ -128,6 +140,19 @@ public final class AiProtocolMessages {
             m.put("persona", persona.wire);
         }
         return AiJson.toJson(m);
+    }
+
+    /**
+     * {@code update_ai_seat}: AI 좌석의 페르소나·모델·인증 정보를 변경한다
+     * (게임 진행 중에는 {@code modelKey}, {@code credentialId}를 null로 두어 페르소나만 변경).
+     */
+    public static String updateAiSeat(
+            String aiId,
+            AiPersona persona,
+            String modelKey,
+            String credentialId
+    ) {
+        return updateAiSeat(aiId, null, persona, modelKey, credentialId);
     }
 
     /** {@code update_ai_seat}: AI 좌석 설정을 변경한다 (게임 진행 중에는 추론 수준·페르소나만 변경 가능). */
