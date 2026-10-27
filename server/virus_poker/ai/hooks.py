@@ -188,6 +188,7 @@ class AiLobbyHooks(NullHooks):
         self.limiter = limiter if limiter is not None else UsageLimiter()
         self.ai_deadline_s = float(ai_deadline_s if ai_deadline_s is not None else DEFAULT_DEADLINE_S)
         self._async_dispatch = async_dispatch
+        self._bg_tasks: set[asyncio.Task[None]] = set()  # _run_coro가 서버 루프에 띄운 요청 태스크
 
         if credential_store is not None:
             self.credential_store = credential_store
@@ -397,32 +398,26 @@ class AiLobbyHooks(NullHooks):
         req_type: str,
         coro: Coroutine[Any, Any, list[tuple[str, dict[str, Any]]]],
     ) -> list[tuple[str, dict[str, Any]]]:
-        """코루틴이 즉시 완료되면 동기 반환하고, 대기(I/O)가 발생하면 루프 환경에 맞춰 실행한다."""
-        try:
-            coro.send(None)
-        except StopIteration as stop:
-            return stop.value
-        except Exception:
-            coro.close()
-            raise
+        """루프 밖(동기 테스트)이면 끝까지 실행해 결과를 돌려주고, 서버 루프 안이면 태스크로 실행해
+        결과(또는 error 메시지)를 async_dispatch로 보낸 뒤 빈 Outbox를 돌려준다.
 
-        # 코루틴이 첫 await에서 일시 중단된 경우
-        async def _resume() -> list[tuple[str, dict[str, Any]]]:
-            return await coro
-
+        코루틴을 coro.send(None)로 직접 한 단계 진행하면 안 된다 — 첫 await가 기다리던 Future가
+        루프에 등록되지 않은 채 버려져, 이어서 await할 때 "coroutine is being awaited already"로 깨진다
+        (실제 네트워크 대기가 있는 add_credential / probe_ai_model / check_credential에서 발생).
+        """
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             loop = None
 
         if loop is None:
-            return asyncio.run(_resume())
+            return asyncio.run(coro)
 
         if self._async_dispatch is not None:
             async def _bg() -> None:
                 from ..lobby import ProtocolError
                 try:
-                    out = await _resume()
+                    out = await coro
                 except (ProtocolError, IllegalAction) as exc:
                     out = [(sid, {"type": "error", "request": req_type, "message": str(exc)})]
                 except Exception as exc:
@@ -430,11 +425,14 @@ class AiLobbyHooks(NullHooks):
                 if out and self._async_dispatch is not None:
                     self._async_dispatch(out)
 
-            loop.create_task(_bg())
+            # 실행 중 태스크가 가비지 컬렉션되지 않도록 끝날 때까지 참조를 쥐고 있는다
+            task = loop.create_task(_bg())
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
             return []
 
         with ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(asyncio.run, _resume())
+            fut = pool.submit(asyncio.run, coro)
             return fut.result(timeout=30.0)
 
     # ---- 역할·정원·방 설정 보조 ----

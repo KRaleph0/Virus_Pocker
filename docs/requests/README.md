@@ -10,3 +10,4 @@ AI 참가자 기능을 진행하면서 게임·로비·클라이언트 쪽에 �
 |---|---|---|---|---|
 | 001 | 로비에 AI 좌석·관전자 연결 지점 추가 | semplicevita | KRaleph0 | 요청 |
 | 002 | 저장소 공개 전 커밋 작성자 정보 확인 | semplicevita | KRaleph0 | 요청 |
+| 003 | `_run_coro` 비동기 요청 버그 수정 (수정 완료 알림) | KRaleph0 | semplicevita | 완료 (확인 요청) |
