@@ -1,0 +1,5 @@
+# 홈서버 /etc/cloudflared/config.yml 의 ingress 목록에 추가할 규칙 (마지막 http_status:404 규칙보다 위에).
+# DNS: dreamlens.cc 영역에 CNAME poker → <터널 ID>.cfargotunnel.com (프록시 켬)
+# 클라이언트 접속 주소: wss://poker.dreamlens.cc/ws
+  - hostname: poker.dreamlens.cc
+    service: http://localhost:8000
