@@ -2,7 +2,7 @@ import itertools
 import random
 import unittest
 
-from virus_poker import Card, Exploit, ExploitCard, Game, IllegalAction, Phase, Rules, Virus
+from virus_poker import Card, Exploit, ExploitCard, Game, IllegalAction, Phase, Rules, Virus, bot
 
 V = Virus
 _ids = itertools.count(1000)
@@ -39,8 +39,35 @@ class DealTest(unittest.TestCase):
     def test_firewall_excluded_in_two_player_game(self):
         g = Game(2, rng=random.Random(0))
         self.assertNotIn(Exploit.FIREWALL, {c.kind for c in g.exploit_deck})
-        g = Game(3, rng=random.Random(0))
+        self.assertNotIn(Exploit.FIREWALL, g.exploit_kinds + g.banned_exploits)
+        g = Game(3, Rules(exploit_bans=(0, 0)), rng=random.Random(0))
         self.assertIn(Exploit.FIREWALL, {c.kind for c in g.exploit_deck})
+
+
+class RotationTest(unittest.TestCase):
+    def test_one_or_two_kinds_banned_and_deck_matches(self):
+        for seed in range(50):
+            n = 2 + seed % 5
+            g = Game(n, rng=random.Random(seed))
+            self.assertIn(len(g.banned_exploits), (1, 2))
+            self.assertFalse(set(g.banned_exploits) & set(g.exploit_kinds))
+            self.assertEqual({c.kind for c in g.exploit_deck}, set(g.exploit_kinds))
+            self.assertEqual(len(g.exploit_kinds) + len(g.banned_exploits), len(Exploit) - (n == 2))
+
+    def test_rotation_announced_at_start_and_in_view(self):
+        g = Game(4, rng=random.Random(3))
+        first = g.initial_events[0]
+        self.assertEqual(first.kind, "EXPLOIT_ROTATION")
+        self.assertEqual(first.data["kinds"], [k.value for k in g.exploit_kinds])
+        self.assertEqual(first.data["banned"], [k.value for k in g.banned_exploits])
+        v = g.view(1)
+        self.assertEqual(v["exploit_kinds"], first.data["kinds"])
+        self.assertEqual(v["banned_exploits"], first.data["banned"])
+
+    def test_no_rotation_when_exploits_off(self):
+        g = Game(4, Rules(exploits_enabled=False), random.Random(3))
+        self.assertEqual((g.exploit_kinds, g.banned_exploits, g.exploit_deck), ([], [], []))
+        self.assertNotIn("EXPLOIT_ROTATION", [e.kind for e in g.initial_events])
 
 
 class CoreRuleTest(unittest.TestCase):
@@ -279,6 +306,34 @@ class ExploitTest(unittest.TestCase):
         g.use_exploit(g.active)
         self.assertEqual([len(p.hand) for p in g.players], before_sizes)
         self.assertEqual(sorted(c.id for p in g.players for c in p.hand), before_cards)
+
+
+class BotTest(unittest.TestCase):
+    """서버 봇(나간 자리·시간 초과 대리)이 익스플로잇을 포함해 합법 행동만 하고 판을 끝내는지."""
+
+    def test_bot_only_legal_actions_and_uses_exploits(self):
+        used = set()
+        for seed in range(80):
+            rng = random.Random(seed)
+            g = Game(rng.randint(2, 6), Rules(exploit_draw_every=1), random.Random(seed))
+            for _ in range(5000):
+                if g.phase is Phase.GAME_OVER:
+                    break
+                pid = g.pending_exploit[0] if g.phase is Phase.CHOOSE_EXPLOIT else (
+                    g.transfer.receiver if g.phase is Phase.RESPOND else g.active)
+                msg = bot.decide(g.view(pid), rng)
+                kind = msg.pop("type")
+                if kind == "use_exploit":
+                    used.add(g.players[pid].exploit.kind)
+                    g.use_exploit(pid, **msg)
+                elif kind == "pass":
+                    g.pass_card(pid, msg["target"], Virus(msg["claim"]))
+                elif kind == "play":
+                    g.play(pid, msg["card_id"], msg["target"], Virus(msg["claim"]))
+                else:
+                    getattr(g, kind)(pid, **msg)
+            self.assertEqual(g.phase, Phase.GAME_OVER, f"seed {seed}")
+        self.assertEqual(used, set(Exploit))
 
 
 class RandomPlaythroughTest(unittest.TestCase):

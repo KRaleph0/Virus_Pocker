@@ -11,18 +11,26 @@ public final class RoomInfo {
     public final String host;
     public final int maxPlayers;
     public final boolean playing;
+    /** 익스플로잇(특수카드) 사용 여부. */
+    public final boolean exploits;
     public final List<Member> members;
     /** 직전 판 결과. 없으면 null. */
     public final Result lastResult;
 
     public RoomInfo(String code, String name, boolean isPublic, String host, int maxPlayers, boolean playing,
                     List<Member> members, Result lastResult) {
+        this(code, name, isPublic, host, maxPlayers, playing, false, members, lastResult);
+    }
+
+    public RoomInfo(String code, String name, boolean isPublic, String host, int maxPlayers, boolean playing,
+                    boolean exploits, List<Member> members, Result lastResult) {
         this.code = code;
         this.name = name;
         this.isPublic = isPublic;
         this.host = host;
         this.maxPlayers = maxPlayers;
         this.playing = playing;
+        this.exploits = exploits;
         this.members = members;
         this.lastResult = lastResult;
     }

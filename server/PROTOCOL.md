@@ -133,6 +133,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `turn`, `active` | 턴 번호, 턴을 가진 좌석 |
 | `hand` | 내 손패 `[{id, virus}]` |
 | `exploit` | 내 익스플로잇 `{id, kind}` 또는 `null` |
+| `exploit_used` | 이번 턴에 익스플로잇을 이미 썼는지 (1턴 1장) |
+| `captcha_armed` | 턴 플레이어가 캡차를 써서, 이번에 내는 카드는 받는 사람이 우회할 수 없음 |
+| `exploit_kinds`, `banned_exploits` | 이번 판에 쓰는 익스플로잇 종류 / 로테이션으로 빠진 종류 (익스플로잇을 끈 방이면 둘 다 `[]`) |
 | `players` | `[{id, hand_count, quarantine: [{id, virus}], has_exploit, firewall}]` — 격리소는 공개 정보 |
 | `transfer` | 전달 중인 카드 `{sender, receiver, claim, can_pass, seen_by, card}` 또는 `null`. **`card`는 내가 그 카드를 봤을 때만** 채워짐 |
 | `pass_targets` | 내가 받은 카드를 넘길 수 있는 좌석 목록 |
@@ -193,6 +196,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `AI_REASONING_CHANGED` | `player`, `reasoning`, `persona?`, `persona_label?`, `subtitle?` | 인게임 추론 수준·페르소나 변경 또는 추론 미지원 폴백(`default`) 알림 |
 | `AI_STATUS` | `player`, `ai_id`, `status`, `hint_code`, `hint_text` | AI 턴 대기 중 단계별 마이크로 행동 상태 힌트 (`SCANNING_HAND`, `EVALUATING_CLAIM`, `PEEKED_PLOTTING`, `WAITING_LIMIT` 등) |
 | `TALK` | `player`, `preset_id`, `text` | 사람·AI 좌석 프로필 카드 상단 말풍선 표시용 (맥락 템플릿 및 페르소나 전용 말투 치환 완료 문자열) |
+| `EXPLOIT_ROTATION` | `kinds`, `banned` | 판 시작 시 1번 (익스플로잇을 켠 방만). 이번 판에 쓰는 종류와 빠진 종류 |
 | `EXPLOIT_DRAWN` | `player` | 누가 뽑았는지만 공개 |
 | `EXPLOIT_RECEIVED` | `exploit` | **뽑은 본인만** (전체 공개 관전에서는 관전자에게도 공개) |
 | `EXPLOIT_USED` | `player`, `exploit` | |
@@ -203,6 +207,20 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `P2P_SHARED` | `player` | |
 
 `card` = `{id, virus}`, `exploit` = `{id, kind}`
+
+### 익스플로잇 (`use_exploit`)
+자기 턴(`PLAY`)에 본인만, 1턴에 1장. 격리소에 카드가 2장 쌓일 때마다 1장 드로우하고, 보유 한도는 1장(넘치면 `CHOOSE_EXPLOIT`로 1장 선택). 판마다 1~2종을 랜덤으로 빼고 진행한다 (로테이션, 2인 판은 방화벽 항상 제외).
+
+| kind | 이름 | 필요한 필드 | 효과 |
+|---|---|---|---|
+| `FORCE_QUIT` | 강제종료 | `target` | 카드를 내지 않고 턴 종료, `target`에게 턴을 넘김 |
+| `CAPTCHA` | 캡차 | — | 이번에 내는 카드는 받는 사람이 우회 불가 (사용 후 그대로 카드를 낸다) |
+| `HOTFIX` | 핫픽스 | `target`, `card_id`(내 격리소 카드) | 내 격리소 카드 1장을 `target` 격리소로 (상대가 그걸로 패배할 수 있음) |
+| `SYSTEM_RESTORE` | 시스템복원 | — | 내 격리소 카드 1장을 랜덤으로 손패로 회수 (격리소가 비면 사용 불가) |
+| `P2P_SHARE` | P2P공유 | — | 모든 손패를 모아 섞은 뒤 각자 원래 매수만큼 재분배 |
+| `FIREWALL` | 방화벽업그레이드 | — | 설치(전원에게 표시). 나에게 카드가 오면 전원에게 공개하고 낸 사람 손패로 반송, 낸 사람이 다시 진행. 1회 발동 또는 전체 3턴 경과 시 소멸 |
+
+익스플로잇을 쓴 뒤에도(강제종료 제외) 턴은 계속되므로 카드를 내야 한다.
 
 ## 7. 아직 정하지 않은 것
 - 시간 초과가 반복되는 사람(잠수)을 판 끝까지 AI로 넘길지 — 지금은 매번 그 행동 1번만 대신 둔다

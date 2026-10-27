@@ -24,9 +24,13 @@ public final class LocalGameClient implements GameClient {
     private boolean closed;
 
     public LocalGameClient(int numPlayers, Random rng, Scheduler scheduler) {
+        this(numPlayers, new LocalGame.Rules(), rng, scheduler);
+    }
+
+    public LocalGameClient(int numPlayers, LocalGame.Rules rules, Random rng, Scheduler scheduler) {
         this.rng = rng;
         this.scheduler = scheduler;
-        this.game = new LocalGame(numPlayers, rng);
+        this.game = new LocalGame(numPlayers, rules, rng);
     }
 
     @Override
@@ -68,6 +72,10 @@ public final class LocalGameClient implements GameClient {
                 return game.peek(pid);
             case PASS:
                 return game.pass(pid, a.target, a.claim);
+            case USE_EXPLOIT:
+                return game.useExploit(pid, a.target, a.cardId);
+            case CHOOSE_EXPLOIT:
+                return game.chooseExploit(pid, a.cardId);
             default:
                 throw new IllegalActionException("알 수 없는 행동: " + a.type);
         }

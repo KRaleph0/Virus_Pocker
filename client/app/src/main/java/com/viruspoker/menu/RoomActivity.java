@@ -27,7 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 대기실: 방 코드(누르면 복사), 공개/비공개 전환(방장), 참가자 자리, 게임 시작(방장), 나가기.
+ * 대기실: 방 코드(누르면 복사), 공개/비공개·익스플로잇 켬/끔 전환(방장), 참가자 자리, 게임 시작(방장), 나가기.
  * 방이 게임 중(PLAYING)이 되면 인게임 화면(온라인 모드)을 연다. 판이 끝나면 서버가 방을 대기실로 돌려놓는다.
  *
  * AI 좌석·관전자 UI(요청서 진행 예정)는 빈 자리 칸과 좌석 카드에 붙일 수 있게 자리를 나눠 두었다.
@@ -42,6 +42,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private TextView lastResult;
     private TextView message;
     private Button btnPublic;
+    private Button btnExploits;
     private Button btnStart;
     private LinearLayout seatGrid;
 
@@ -72,6 +73,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         lastResult = findViewById(R.id.lastResult);
         message = findViewById(R.id.message);
         btnPublic = findViewById(R.id.btnPublic);
+        btnExploits = findViewById(R.id.btnExploits);
         btnStart = findViewById(R.id.btnStart);
         seatGrid = findViewById(R.id.seatGrid);
         PixelUi.boldText(roomName);
@@ -79,11 +81,13 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
 
         MenuUi.panel(roomCode, PixelUi.PanelTone.GOLD);
         MenuUi.button(btnPublic, PixelUi.Tone.WHITE);
+        MenuUi.button(btnExploits, PixelUi.Tone.PURPLE);
         MenuUi.button(btnStart, PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnLeave), PixelUi.Tone.RED);
 
         roomCode.setOnClickListener(v -> copyCode());
         btnPublic.setOnClickListener(v -> togglePublic());
+        btnExploits.setOnClickListener(v -> toggleExploits());
         btnStart.setOnClickListener(v -> send(simple("start_game")));
         findViewById(R.id.btnLeave).setOnClickListener(v -> leave());
     }
@@ -157,6 +161,8 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         roomCode.setText("코드 " + room.code);
         btnPublic.setText(room.isPublic ? "공개방" : "비공개방");
         btnPublic.setEnabled(host);
+        btnExploits.setText(room.exploits ? "익스플로잇 켬" : "익스플로잇 끔");
+        btnExploits.setEnabled(host);
         publicNote.setText(room.isPublic ? "로비 목록에 표시됩니다" : "코드로만 들어올 수 있습니다");
 
         btnStart.setVisibility(host ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -231,6 +237,15 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         if (room == null) return;
         try {
             send(simple("update_room").put("public", !room.isPublic));
+        } catch (JSONException ignored) {
+            // 불리언 값만 넣으므로 실패하지 않는다
+        }
+    }
+
+    private void toggleExploits() {
+        if (room == null) return;
+        try {
+            send(simple("update_room").put("exploits", !room.exploits));
         } catch (JSONException ignored) {
             // 불리언 값만 넣으므로 실패하지 않는다
         }

@@ -1,14 +1,18 @@
 package com.viruspoker.engine;
 
 import com.viruspoker.model.Card;
+import com.viruspoker.model.Exploit;
+import com.viruspoker.model.ExploitCard;
 import com.viruspoker.model.GameEvent;
 import com.viruspoker.model.GameView;
 import com.viruspoker.model.Phase;
 import com.viruspoker.model.Virus;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,21 +21,41 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * 서버 game.py 일반 모드 규칙의 Java 포팅 (익스플로잇 제외).
+ * 서버 game.py 일반 모드 규칙(익스플로잇 포함)의 Java 포팅.
  * 서버 없이 인게임 화면을 개발·테스트하고 튜토리얼에 재사용하기 위한 로컬 전용 엔진이다.
  * 실제 대전의 판정은 항상 서버가 하므로, 규칙을 바꿀 때는 game.py와 함께 맞출 것.
  *
- * game.py와 다른 점: 우회를 PEEK(몰래 확인) → PASS(새 주장으로 넘김) 두 단계로 나눴다.
- * 넘길 때 붙일 주장은 카드를 본 뒤에 정해야 하기 때문.
+ * 무작위 결과(분배, 로테이션 등)는 서버와 같은 시드라도 다르게 나온다 — 규칙만 같으면 된다.
  */
 public final class LocalGame {
     public static final int COPIES_PER_VIRUS = 8;
     public static final int SAME_VIRUS_LIMIT = 4;
 
+    /** game.py의 Rules와 같은 값. */
+    public static final class Rules {
+        public boolean exploitsEnabled = true;
+        /** 격리소에 카드가 N장 쌓일 때마다 익스플로잇 1장 드로우. */
+        public int exploitDrawEvery = 2;
+        public int exploitCopies = 3;
+        /** 로테이션: 판 시작 시 빼는 종류 수 (최소~최대). */
+        public int exploitBansMin = 1;
+        public int exploitBansMax = 2;
+        public int firewallTurns = 3;
+
+        public static Rules noExploits() {
+            Rules r = new Rules();
+            r.exploitsEnabled = false;
+            return r;
+        }
+    }
+
     private static final class Player {
         final int id;
         final List<Card> hand = new ArrayList<>();
         final List<Card> quarantine = new ArrayList<>();
+        ExploitCard exploit;
+        Integer firewallUntil;  // 이 턴 번호까지 방화벽 유지
+        int quarantineCount;    // 드로우 주기 계산용 누적 격리 횟수
 
         Player(int id) {
             this.id = id;
@@ -49,6 +73,7 @@ public final class LocalGame {
     }
 
     private final Random rng;
+    private final Rules rules;
     private final List<Player> players = new ArrayList<>();
     private final List<GameEvent> initialEvents;
     private Phase phase = Phase.PLAY;
@@ -59,11 +84,26 @@ public final class LocalGame {
     private String lossReason;
     private List<GameEvent> events = new ArrayList<>();
 
+    private final List<ExploitCard> exploitDeck = new ArrayList<>();
+    private final List<ExploitCard> exploitDiscard = new ArrayList<>();
+    private final List<Exploit> exploitKinds = new ArrayList<>();
+    private final List<Exploit> bannedExploits = new ArrayList<>();
+    private boolean exploitUsed;
+    private boolean captchaArmed;
+    private int pendingPlayer = -1;
+    private ExploitCard pendingExploit;
+    private Runnable resume;
+
     public LocalGame(int numPlayers, Random rng) {
+        this(numPlayers, new Rules(), rng);
+    }
+
+    public LocalGame(int numPlayers, Rules rules, Random rng) {
         if (numPlayers < 2 || numPlayers > 6) {
             throw new IllegalArgumentException("플레이어 수는 2~6명");
         }
         this.rng = rng;
+        this.rules = rules;
         for (int i = 0; i < numPlayers; i++) {
             players.add(new Player(i));
         }
@@ -74,6 +114,28 @@ public final class LocalGame {
         for (int i = 0; i < deck.size(); i++) {
             players.get((i + offset) % numPlayers).hand.add(deck.get(i));
         }
+
+        if (rules.exploitsEnabled) {
+            // 방화벽은 피해 갈 대상이 있어야 의미가 있어 2인 판에서 제외
+            List<Exploit> pool = new ArrayList<>(Arrays.asList(Exploit.values()));
+            if (numPlayers == 2) pool.remove(Exploit.FIREWALL);
+            int bans = rules.exploitBansMin + rng.nextInt(rules.exploitBansMax - rules.exploitBansMin + 1);
+            List<Exploit> shuffled = new ArrayList<>(pool);
+            Collections.shuffle(shuffled, rng);
+            Set<Exploit> banned = EnumSet.noneOf(Exploit.class);
+            banned.addAll(shuffled.subList(0, Math.min(bans, pool.size() - 1)));
+            for (Exploit k : pool) {
+                (banned.contains(k) ? bannedExploits : exploitKinds).add(k);
+            }
+            int id = 0;
+            for (Exploit k : exploitKinds) {
+                for (int i = 0; i < rules.exploitCopies; i++) exploitDeck.add(new ExploitCard(id++, k));
+            }
+            Collections.shuffle(exploitDeck, rng);
+            emit("EXPLOIT_ROTATION", null, "kinds", Collections.unmodifiableList(new ArrayList<>(exploitKinds)),
+                    "banned", Collections.unmodifiableList(new ArrayList<>(bannedExploits)));
+        }
+
         startTurn(rng.nextInt(numPlayers));
         initialEvents = events;
     }
@@ -114,9 +176,10 @@ public final class LocalGame {
         t.receiver = target;
         t.claim = claim;
         t.seenBy.add(pid);
+        t.canPass = !captchaArmed;
+        captchaArmed = false;
         emit("CARD_GIVEN", null, "sender", pid, "receiver", target, "claim", claim, "can_pass", t.canPass);
-        transfer = t;
-        phase = Phase.RESPOND;
+        deliver(t);
         return events;
     }
 
@@ -132,10 +195,7 @@ public final class LocalGame {
         transfer = null;
         emit("CARD_REVEALED", null, "player", pid, "card", t.card, "claim", t.claim,
                 "says_true", saysTrue, "correct", correct);
-        quarantine(eater, t.card);
-        if (phase != Phase.GAME_OVER) {
-            startTurn(eater);
-        }
+        quarantine(eater, t.card, () -> startTurn(eater));
         return events;
     }
 
@@ -174,6 +234,55 @@ public final class LocalGame {
         t.claim = claim;
         t.peeked = false;
         emit("CARD_PASSED", null, "sender", pid, "receiver", target, "claim", claim);
+        deliver(t);
+        return events;
+    }
+
+    /** 자기 턴에 본인만, 1턴에 1장. target / cardId(내 격리소 카드)는 종류에 따라 필요 (없으면 -1). */
+    public List<GameEvent> useExploit(int pid, int target, int cardId) {
+        begin();
+        requireActive(pid);
+        Player me = players.get(pid);
+        if (exploitUsed) {
+            throw new IllegalActionException("이번 턴에 이미 익스플로잇을 사용했습니다");
+        }
+        if (me.exploit == null) {
+            throw new IllegalActionException("보유한 익스플로잇이 없습니다");
+        }
+        Runnable apply = prepareExploit(me, me.exploit.kind, target, cardId);
+        emit("EXPLOIT_USED", null, "player", pid, "exploit", me.exploit);
+        exploitDiscard.add(me.exploit);
+        me.exploit = null;
+        exploitUsed = true;
+        apply.run();
+        return events;
+    }
+
+    /** 보유 한도(1장) 초과 시 남길 카드를 고르고 나머지는 폐기. */
+    public List<GameEvent> chooseExploit(int pid, int keepId) {
+        begin();
+        if (phase != Phase.CHOOSE_EXPLOIT || pendingPlayer != pid) {
+            throw new IllegalActionException("지금은 익스플로잇을 고를 수 없습니다");
+        }
+        Player me = players.get(pid);
+        ExploitCard keep;
+        ExploitCard drop;
+        if (me.exploit.id == keepId) {
+            keep = me.exploit;
+            drop = pendingExploit;
+        } else if (pendingExploit.id == keepId) {
+            keep = pendingExploit;
+            drop = me.exploit;
+        } else {
+            throw new IllegalActionException("고를 수 없는 카드입니다");
+        }
+        me.exploit = keep;
+        exploitDiscard.add(drop);
+        pendingPlayer = -1;
+        pendingExploit = null;
+        Runnable r = resume;
+        resume = null;
+        r.run();
         return events;
     }
 
@@ -193,6 +302,7 @@ public final class LocalGame {
     public int currentActor() {
         if (phase == Phase.PLAY) return active;
         if (phase == Phase.RESPOND) return transfer.receiver;
+        if (phase == Phase.CHOOSE_EXPLOIT) return pendingPlayer;
         return -1;
     }
 
@@ -206,7 +316,8 @@ public final class LocalGame {
         List<GameView.PlayerView> pv = new ArrayList<>();
         for (Player p : players) {
             pv.add(new GameView.PlayerView(p.id, p.hand.size(),
-                    Collections.unmodifiableList(new ArrayList<>(p.quarantine))));
+                    Collections.unmodifiableList(new ArrayList<>(p.quarantine)),
+                    p.exploit != null, p.firewallUntil != null));
         }
         Transfer t = transfer;
         GameView.TransferView tv = null;
@@ -217,10 +328,23 @@ public final class LocalGame {
                     t.seenBy.contains(pid) ? t.card : null);
             if (t.receiver == pid) targets = passTargets();
         }
+        GameView.ExploitState ex = GameView.ExploitState.NONE;
+        if (rules.exploitsEnabled) {
+            List<ExploitCard> pending = pendingPlayer == pid
+                    ? Collections.unmodifiableList(Arrays.asList(me.exploit, pendingExploit)) : null;
+            ex = new GameView.ExploitState(me.exploit, exploitUsed, captchaArmed,
+                    Collections.unmodifiableList(new ArrayList<>(exploitKinds)),
+                    Collections.unmodifiableList(new ArrayList<>(bannedExploits)), pending);
+        }
         return new GameView(pid, phase, turn, active,
                 Collections.unmodifiableList(new ArrayList<>(me.hand)),
                 Collections.unmodifiableList(pv), tv, Collections.unmodifiableList(targets),
-                loser, lossReason);
+                loser, lossReason, ex);
+    }
+
+    /** 테스트용: 익스플로잇을 쥐여 준다 (기존 카드는 덮어씀). */
+    void giveExploit(int pid, Exploit kind) {
+        players.get(pid).exploit = new ExploitCard(1000 + turn * 10 + pid, kind);
     }
 
     // ---- 진행 ----
@@ -228,6 +352,14 @@ public final class LocalGame {
     private void startTurn(int pid) {
         turn++;
         active = pid;
+        exploitUsed = false;
+        captchaArmed = false;
+        for (Player p : players) {
+            if (p.firewallUntil != null && turn > p.firewallUntil) {
+                p.firewallUntil = null;
+                emit("FIREWALL_EXPIRED", null, "player", p.id);
+            }
+        }
         emit("TURN_STARTED", null, "player", pid, "turn", turn);
         if (players.get(pid).hand.isEmpty()) {
             lose(pid, "NO_CARDS");
@@ -236,7 +368,27 @@ public final class LocalGame {
         phase = Phase.PLAY;
     }
 
-    private void quarantine(int pid, Card card) {
+    private void deliver(Transfer t) {
+        Player receiver = players.get(t.receiver);
+        if (receiver.firewallUntil == null) {
+            transfer = t;
+            phase = Phase.RESPOND;
+            return;
+        }
+        // 방화벽: 공개 후 진위와 상관없이 낸 사람 손패로 반송, 1회 발동 시 소멸
+        receiver.firewallUntil = null;
+        transfer = null;
+        players.get(t.sender).hand.add(t.card);
+        emit("FIREWALL_TRIGGERED", null, "player", receiver.id, "sender", t.sender,
+                "card", t.card, "claim", t.claim);
+        if (t.sender == active) {
+            phase = Phase.PLAY;
+        } else {
+            startTurn(t.sender);
+        }
+    }
+
+    private void quarantine(int pid, Card card, Runnable then) {
         Player p = players.get(pid);
         p.quarantine.add(card);
         emit("CARD_QUARANTINED", null, "player", pid, "card", card);
@@ -246,9 +398,42 @@ public final class LocalGame {
         }
         if (Collections.max(counts.values()) >= SAME_VIRUS_LIMIT) {
             lose(pid, "SAME_VIRUS");
-        } else if (counts.size() == Virus.values().length) {
-            lose(pid, "HIGHLANDER");
+            return;
         }
+        if (counts.size() == Virus.values().length) {
+            lose(pid, "HIGHLANDER");
+            return;
+        }
+        p.quarantineCount++;
+        if (rules.exploitsEnabled && p.quarantineCount % rules.exploitDrawEvery == 0) {
+            drawExploit(p, then);
+        } else {
+            then.run();
+        }
+    }
+
+    private void drawExploit(Player p, Runnable then) {
+        if (exploitDeck.isEmpty() && !exploitDiscard.isEmpty()) {
+            exploitDeck.addAll(exploitDiscard);
+            exploitDiscard.clear();
+            Collections.shuffle(exploitDeck, rng);
+        }
+        if (exploitDeck.isEmpty()) {
+            then.run();
+            return;
+        }
+        ExploitCard card = exploitDeck.remove(exploitDeck.size() - 1);
+        emit("EXPLOIT_DRAWN", null, "player", p.id);
+        emit("EXPLOIT_RECEIVED", Collections.singleton(p.id), "exploit", card);
+        if (p.exploit == null) {
+            p.exploit = card;
+            then.run();
+            return;
+        }
+        pendingPlayer = p.id;
+        pendingExploit = card;
+        resume = then;
+        phase = Phase.CHOOSE_EXPLOIT;
     }
 
     private void lose(int pid, String reason) {
@@ -257,6 +442,63 @@ public final class LocalGame {
         loser = pid;
         lossReason = reason;
         emit("GAME_OVER", null, "loser", pid, "reason", reason);
+    }
+
+    // ---- 익스플로잇 ----
+
+    /** 검증만 하고 실제 효과는 돌려준 Runnable에서 적용 (검증 실패 시 카드 소모 없음). */
+    private Runnable prepareExploit(Player me, Exploit kind, int target, int cardId) {
+        switch (kind) {
+            case FORCE_QUIT:
+                // 카드를 내지 않고 내 턴을 즉시 종료, 원하는 상대에게 턴을 넘김
+                checkOther(me.id, target);
+                return () -> startTurn(target);
+            case CAPTCHA:
+                // 이번에 내는 카드는 받는 사람이 우회 불가
+                return () -> captchaArmed = true;
+            case FIREWALL:
+                return () -> {
+                    me.firewallUntil = turn + rules.firewallTurns;
+                    emit("FIREWALL_INSTALLED", null, "player", me.id);
+                };
+            case HOTFIX: {
+                // 내 격리소 카드 1장을 다른 사람 격리소로
+                Card card = find(me.quarantine, cardId);
+                checkOther(me.id, target);
+                return () -> {
+                    me.quarantine.remove(card);
+                    emit("HOTFIX_MOVED", null, "sender", me.id, "receiver", target, "card", card);
+                    quarantine(target, card, () -> phase = Phase.PLAY);
+                };
+            }
+            case SYSTEM_RESTORE:
+                // 내 격리소 카드 1장을 랜덤으로 손패로 회수
+                if (me.quarantine.isEmpty()) {
+                    throw new IllegalActionException("격리소가 비어 있습니다");
+                }
+                return () -> {
+                    Card card = me.quarantine.remove(rng.nextInt(me.quarantine.size()));
+                    me.hand.add(card);
+                    emit("SYSTEM_RESTORED", null, "player", me.id, "card", card);
+                };
+            case P2P_SHARE:
+                // 모든 손패를 모아 섞은 뒤 각자 원래 매수만큼 재분배
+                return () -> {
+                    List<Card> pool = new ArrayList<>();
+                    for (Player p : players) pool.addAll(p.hand);
+                    Collections.shuffle(pool, rng);
+                    int at = 0;
+                    for (Player p : players) {
+                        int n = p.hand.size();
+                        p.hand.clear();
+                        p.hand.addAll(pool.subList(at, at + n));
+                        at += n;
+                    }
+                    emit("P2P_SHARED", null, "player", me.id);
+                };
+            default:
+                throw new IllegalActionException("구현되지 않은 익스플로잇: " + kind);
+        }
     }
 
     // ---- 검증 헬퍼 ----

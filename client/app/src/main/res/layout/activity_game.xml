@@ -117,6 +117,33 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
 
+        <!-- 오른쪽 아래(로그 왼쪽): 내 익스플로잇 칸. 익스플로잇을 켠 판에서만 보인다 -->
+        <LinearLayout
+            android:id="@+id/exploitSlot"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/logText">
+
+            <TextView
+                android:id="@+id/exploitCaption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="익스플로잇"
+                android:textColor="#FFB388FF"
+                android:textSize="10sp" />
+
+            <com.viruspoker.game.CardView
+                android:id="@+id/exploitCard"
+                android:layout_width="56dp"
+                android:layout_height="78dp"
+                android:layout_marginTop="2dp" />
+        </LinearLayout>
+
         <!-- 아래: 내 정보 + 격리소 + 손패 -->
         <LinearLayout
             android:id="@+id/myArea"
@@ -129,7 +156,7 @@
             android:paddingEnd="8dp"
             android:paddingBottom="6dp"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/logText"
+            app:layout_constraintEnd_toStartOf="@id/exploitSlot"
             app:layout_constraintStart_toStartOf="parent">
 
             <TextView

@@ -3,6 +3,9 @@ package com.viruspoker.game;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -10,7 +13,7 @@ import android.widget.TextView;
 
 import com.viruspoker.model.GameView;
 
-/** 상대 플레이어 압축 표시: 이름, 손패 수 뱃지, 격리소 칩. 탭하면 상세 보기 또는 대상 선택. */
+/** 상대 플레이어 압축 표시: 이름, 손패 수 뱃지, 익스플로잇·방화벽 표시, 격리소 칩. 탭하면 상세 보기 또는 대상 선택. */
 public class OpponentView extends LinearLayout {
     private static final int BG_COLOR = 0xE61E2A33;
     private static final int IDLE_STROKE = 0xFF455A64;
@@ -20,6 +23,7 @@ public class OpponentView extends LinearLayout {
 
     private final TextView name;
     private final TextView info;
+    private final TextView tags;
     private final LinearLayout chips;
     private final GradientDrawable bg = new GradientDrawable();
     /** 픽셀 UI 좌석 테두리 (팩이 없으면 null → 단색 테두리) — 상태별로 미리 만들어 둔다. */
@@ -58,6 +62,13 @@ public class OpponentView extends LinearLayout {
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         addView(info);
 
+        // 익스플로잇 보유(종류는 비공개) / 방화벽 설치 — 둘 다 공개 정보
+        tags = new TextView(context);
+        tags.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tags.setTypeface(PixelUi.bold(context));
+        tags.setVisibility(GONE);
+        addView(tags);
+
         chips = new LinearLayout(context);
         chips.setOrientation(HORIZONTAL);
         chips.setMinimumHeight(dp(16));
@@ -75,6 +86,7 @@ public class OpponentView extends LinearLayout {
         name.setText(displayName);
         String status = holding ? " · 고민 중" : active ? " · 차례" : "";
         info.setText("손패 " + p.handCount + status);
+        bindTags(p);
         QuarantineChips.bind(chips, p, 16);
 
         if (pixel) {
@@ -90,6 +102,25 @@ public class OpponentView extends LinearLayout {
         } else {
             bg.setStroke(dp(1), IDLE_STROKE);
         }
+    }
+
+    private void bindTags(GameView.PlayerView p) {
+        if (!p.hasExploit && !p.firewall) {
+            tags.setVisibility(GONE);
+            return;
+        }
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        if (p.hasExploit) tag(sb, "EX 1장", 0xFFB388FF);
+        if (p.firewall) tag(sb, "방화벽", 0xFF69F0AE);
+        tags.setText(sb);
+        tags.setVisibility(VISIBLE);
+    }
+
+    private static void tag(SpannableStringBuilder sb, String text, int color) {
+        if (sb.length() > 0) sb.append("  ");
+        int start = sb.length();
+        sb.append(text);
+        sb.setSpan(new ForegroundColorSpan(color), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private int dp(float v) {

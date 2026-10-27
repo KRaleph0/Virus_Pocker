@@ -1,5 +1,6 @@
 package com.viruspoker.model;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -20,9 +21,17 @@ public final class GameView {
     public final List<Integer> passTargets;
     public final Integer loser;
     public final String lossReason;
+    /** 익스플로잇 관련 상태. 익스플로잇을 끈 판이면 ExploitState.NONE. */
+    public final ExploitState exploits;
 
     public GameView(int you, Phase phase, int turn, int active, List<Card> hand, List<PlayerView> players,
                     TransferView transfer, List<Integer> passTargets, Integer loser, String lossReason) {
+        this(you, phase, turn, active, hand, players, transfer, passTargets, loser, lossReason, ExploitState.NONE);
+    }
+
+    public GameView(int you, Phase phase, int turn, int active, List<Card> hand, List<PlayerView> players,
+                    TransferView transfer, List<Integer> passTargets, Integer loser, String lossReason,
+                    ExploitState exploits) {
         this.you = you;
         this.phase = phase;
         this.turn = turn;
@@ -33,6 +42,7 @@ public final class GameView {
         this.passTargets = passTargets;
         this.loser = loser;
         this.lossReason = lossReason;
+        this.exploits = exploits;
     }
 
     public PlayerView player(int id) {
@@ -56,9 +66,20 @@ public final class GameView {
         return canRespond() && transfer.card != null;
     }
 
-    /** 지금 행동해야 하는 플레이어. 없으면 -1. */
+    /** 지금 내 익스플로잇을 쓸 수 있는지 (자기 턴, 1턴 1장). */
+    public boolean canUseExploit() {
+        return canPlay() && exploits.mine != null && !exploits.used;
+    }
+
+    /** 익스플로잇 2장 중 남길 1장을 내가 골라야 하는 상태. */
+    public boolean mustChooseExploit() {
+        return phase == Phase.CHOOSE_EXPLOIT && exploits.pending != null;
+    }
+
+    /** 지금 행동해야 하는 플레이어. 없으면 -1 (익스플로잇 고르기는 고르는 사람만 알 수 있어 남에게는 -1). */
     public int actor() {
         if (phase == Phase.PLAY) return active;
+        if (mustChooseExploit()) return you;
         if (phase == Phase.RESPOND && transfer != null) return transfer.receiver;
         return -1;
     }
@@ -67,11 +88,21 @@ public final class GameView {
         public final int id;
         public final int handCount;
         public final List<Card> quarantine;
+        /** 익스플로잇을 1장 들고 있는지 (종류는 본인만 안다). */
+        public final boolean hasExploit;
+        /** 방화벽 설치됨. */
+        public final boolean firewall;
 
         public PlayerView(int id, int handCount, List<Card> quarantine) {
+            this(id, handCount, quarantine, false, false);
+        }
+
+        public PlayerView(int id, int handCount, List<Card> quarantine, boolean hasExploit, boolean firewall) {
             this.id = id;
             this.handCount = handCount;
             this.quarantine = quarantine;
+            this.hasExploit = hasExploit;
+            this.firewall = firewall;
         }
 
         public int countOf(Virus virus) {
@@ -108,6 +139,39 @@ public final class GameView {
             this.canPass = canPass;
             this.seenBy = seenBy;
             this.card = card;
+        }
+    }
+
+    /** 익스플로잇 상태 (서버 view의 exploit / exploit_used / captcha_armed / exploit_kinds / banned_exploits / pending_exploit). */
+    public static final class ExploitState {
+        public static final ExploitState NONE = new ExploitState(null, false, false,
+                Collections.emptyList(), Collections.emptyList(), null);
+
+        /** 내 익스플로잇. 없으면 null. */
+        public final ExploitCard mine;
+        /** 이번 턴에 이미 씀. */
+        public final boolean used;
+        /** 턴 플레이어가 캡차를 써서 이번에 내는 카드는 우회 불가. */
+        public final boolean captchaArmed;
+        /** 이번 판에 쓰는 종류 (비면 익스플로잇을 끈 판). */
+        public final List<Exploit> kinds;
+        /** 로테이션으로 빠진 종류. */
+        public final List<Exploit> banned;
+        /** 보유 한도 초과로 고를 때 [기존, 새것]. 아니면 null. */
+        public final List<ExploitCard> pending;
+
+        public ExploitState(ExploitCard mine, boolean used, boolean captchaArmed, List<Exploit> kinds,
+                            List<Exploit> banned, List<ExploitCard> pending) {
+            this.mine = mine;
+            this.used = used;
+            this.captchaArmed = captchaArmed;
+            this.kinds = kinds;
+            this.banned = banned;
+            this.pending = pending;
+        }
+
+        public boolean enabled() {
+            return !kinds.isEmpty();
         }
     }
 }

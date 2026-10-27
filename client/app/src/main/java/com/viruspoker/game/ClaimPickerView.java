@@ -14,6 +14,7 @@ import android.widget.TextView;
 import com.viruspoker.model.Card;
 import com.viruspoker.model.Virus;
 
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -80,11 +81,18 @@ public class ClaimPickerView extends LinearLayout {
      * @param truth 실제 카드 종류 ("진짜" 표시). 모르면 null
      */
     public void show(String titleText, Virus truth, Consumer<Virus> onChosen) {
+        show(titleText, truth, null, onChosen);
+    }
+
+    /**
+     * @param allowed 고를 수 있는 종류만 펼친다 (핫픽스: 내 격리소에 있는 종류). null이면 8종 전부
+     */
+    public void show(String titleText, Virus truth, Set<Virus> allowed, Consumer<Virus> onChosen) {
         this.onChosen = onChosen;
         title.setText(titleText);
         row.removeAllViews();
         for (Virus v : Virus.values()) {
-            row.addView(option(v, v == truth));
+            if (allowed == null || allowed.contains(v)) row.addView(option(v, v == truth));
         }
         setVisibility(VISIBLE);
         setAlpha(0f);

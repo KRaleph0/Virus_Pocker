@@ -25,6 +25,8 @@ import com.viruspoker.R;
 import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
+import com.viruspoker.model.Exploit;
+import com.viruspoker.model.ExploitCard;
 import com.viruspoker.model.GameEvent;
 import com.viruspoker.model.GameView;
 import com.viruspoker.model.Phase;
@@ -41,10 +43,12 @@ import com.viruspoker.net.Scheduler;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * 인게임 화면. GameClient에서 받은 GameView를 그대로 그리고, 내 조작을 Action으로 보낸다.
@@ -52,6 +56,7 @@ import java.util.Random;
  *
  * 조작: 내 턴 → 손패 카드 탭 → 상대 좌석 탭 → 주장 선택.
  *       카드를 받음 → 신뢰 / 의심 / 우회(카드 확인 → 넘길 상대 탭 → 새 주장 선택).
+ *       익스플로잇 → 내 턴에 특수카드 칸 탭 → 사용 (종류에 따라 격리소 카드 / 상대 좌석을 더 고름).
  */
 public class GameActivity extends AppCompatActivity implements GameListener {
     /** true면 서버 게임(대기실에서 시작), 없으면 봇과 하는 로컬 연습. */
@@ -86,6 +91,9 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private HandView handView;
     private ClaimPickerView claimPicker;
     private GameOverlay overlay;
+    private View exploitSlot;
+    private TextView exploitCaption;
+    private CardView exploitCard;
 
     private final Map<Integer, OpponentView> seats = new LinkedHashMap<>();
     private final Map<Integer, Integer> seatAngles = new LinkedHashMap<>();
@@ -97,8 +105,19 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private Integer selectedCardId;
     /** 가장 최근 검역에서 공개된 카드. 다음 카드가 오갈 때까지 가운데에 보여 준다. */
     private Card lastRevealed;
-    private boolean lastCorrect;
+    private String revealTitle;
+    private String revealResult;
+    private boolean revealGood;
     private boolean gameOverShown;
+
+    /** 대상(상대 좌석)을 고르는 중인 익스플로잇. 없으면 null. */
+    private Exploit exploitMode;
+    /** 핫픽스로 떠넘길 내 격리소 카드. */
+    private int hotfixCardId = -1;
+    /** 이번 판 로테이션 안내를 띄웠는지. */
+    private boolean rotationShown;
+    /** "2장 중 1장 남기기" 안내창이 떠 있는지. */
+    private boolean chooseShown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -122,6 +141,10 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         handView.setOnCardTap(this::onHandCardClick);
         claimPicker = findViewById(R.id.claimPicker);
         overlay = findViewById(R.id.overlay);
+        exploitSlot = findViewById(R.id.exploitSlot);
+        exploitCaption = findViewById(R.id.exploitCaption);
+        exploitCard = findViewById(R.id.exploitCard);
+        exploitCard.setOnClickListener(v -> onExploitClick());
         applyPixelUi();
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
@@ -187,7 +210,13 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     private void onBack() {
         if (overlay.isShowing()) {
+            if (chooseShown) return;  // 남길 카드는 꼭 골라야 한다
             overlay.hide();
+            return;
+        }
+        if (exploitMode != null) {
+            exitExploitMode();
+            render();
             return;
         }
         if (!online || view == null || view.phase == Phase.GAME_OVER) {
@@ -243,25 +272,37 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         GameOverlay.Choice[] choices = new GameOverlay.Choice[5];
         for (int n = 2; n <= 6; n++) {
             int players = n;
-            choices[n - 2] = new GameOverlay.Choice(n + "인", PixelUi.Tone.WHITE, () -> startGame(players));
+            choices[n - 2] = new GameOverlay.Choice(n + "인", PixelUi.Tone.WHITE, () -> askExploits(players));
         }
         overlay.show(GameOverlay.Banner.GREEN, "바이러스 포커", "인원 선택", "나 + 봇", false, choices);
     }
 
-    private void startGame(int numPlayers) {
+    private void askExploits(int numPlayers) {
+        overlay.show(GameOverlay.Banner.GREEN, "바이러스 포커", "익스플로잇 (특수카드)",
+                "격리소에 카드가 쌓이면 특수카드를 받아 자기 턴에 쓸 수 있습니다", false,
+                new GameOverlay.Choice("켜기", PixelUi.Tone.PURPLE, () -> startGame(numPlayers, true)),
+                new GameOverlay.Choice("끄기", PixelUi.Tone.WHITE, () -> startGame(numPlayers, false)));
+    }
+
+    private void startGame(int numPlayers, boolean exploits) {
         if (client != null) client.close();
         scheduler.cancelAll();
         view = null;
         selectedCardId = null;
         lastRevealed = null;
         gameOverShown = false;
+        exploitMode = null;
+        hotfixCardId = -1;
+        rotationShown = false;
+        chooseShown = false;
         log.clear();
         pendingEvents.clear();
         for (OpponentView seat : seats.values()) safeArea.removeView(seat);
         seats.clear();
         seatAngles.clear();
 
-        client = new LocalGameClient(numPlayers, new Random(), scheduler);
+        client = new LocalGameClient(numPlayers,
+                exploits ? new LocalGame.Rules() : LocalGame.Rules.noExploits(), new Random(), scheduler);
         client.setListener(this);
         client.start();
     }
@@ -278,7 +319,14 @@ public class GameActivity extends AppCompatActivity implements GameListener {
             lastRevealed = null;
         } else if (e.kind.equals("CARD_REVEALED")) {
             lastRevealed = e.card("card");
-            lastCorrect = e.b("correct");
+            revealGood = e.b("correct");
+            revealTitle = "검역 결과";
+            revealResult = revealGood ? "선언 적중" : "선언 빗나감";
+        } else if (e.kind.equals("FIREWALL_TRIGGERED")) {
+            lastRevealed = e.card("card");
+            revealGood = true;
+            revealTitle = nameOf(e.i("player")) + " 방화벽 차단!";
+            revealResult = "낸 사람에게 반송";
         }
         // 이름 표시에 내 번호(view.you)가 필요하므로 로그 변환은 상태를 받은 뒤에 한다
         pendingEvents.add(e);
@@ -295,10 +343,26 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         while (log.size() > MAX_LOG_LINES) log.removeFirst();
         if (seats.isEmpty()) buildSeats();
         if (selectedCardId != null && !v.canPlay()) selectedCardId = null;
+        if (exploitMode != null && !v.canUseExploit()) exitExploitMode();
         render();
-        if (v.phase == Phase.GAME_OVER && !gameOverShown) {
-            gameOverShown = true;
-            showGameOver();
+        if (v.phase == Phase.GAME_OVER) {
+            if (!gameOverShown) {
+                gameOverShown = true;
+                chooseShown = false;
+                showGameOver();
+            }
+        } else if (v.mustChooseExploit()) {
+            if (!chooseShown) showChooseExploit(v.exploits.pending);
+        } else {
+            if (chooseShown) {
+                // 시간 초과 등으로 서버(AI)가 대신 골랐다
+                chooseShown = false;
+                overlay.hide();
+            }
+            if (!rotationShown && v.exploits.enabled()) {
+                rotationShown = true;
+                showRotation(v.exploits);
+            }
         }
     }
 
@@ -346,6 +410,13 @@ public class GameActivity extends AppCompatActivity implements GameListener {
             showPlayerDetail(id);
             return;
         }
+        if (exploitMode != null) {
+            Exploit kind = exploitMode;
+            int cardId = kind == Exploit.HOTFIX ? hotfixCardId : -1;
+            exitExploitMode();
+            send(Action.useExploit(id, cardId));
+            return;
+        }
         if (view.canPlay()) {
             int cardId = selectedCardId;
             claimPicker.show(nameOf(id) + "에게 뭐라고 할까?", virusInHand(cardId), claim -> {
@@ -366,6 +437,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     }
 
     private boolean isTargetable(int id) {
+        if (exploitMode != null) return view.canUseExploit() && id != view.you;
         if (view.canPlay()) return selectedCardId != null && id != view.you;
         return view.hasPeeked() && view.passTargets.contains(id);
     }
@@ -375,7 +447,9 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private void render() {
         GameView v = view;
         // 주장을 고를 상황이 아니게 됐으면(시간 초과로 AI가 대신 둠 등) 고르기 패널을 닫는다
-        if (claimPicker.isShowing() && !(v.canPlay() && selectedCardId != null) && !v.hasPeeked()) {
+        // (내 턴에 카드를 안 골랐는데 열려 있으면 핫픽스로 격리소 카드를 고르는 중)
+        boolean pickerNeeded = (v.canPlay() && (selectedCardId != null || v.canUseExploit())) || v.hasPeeked();
+        if (claimPicker.isShowing() && !pickerNeeded) {
             claimPicker.hide();
         }
         renderStatus();
@@ -391,6 +465,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         renderCenter(v);
         renderMe(v);
         renderHand(v);
+        renderExploit(v);
         hintText.setText(hint(v));
         logText.setText(String.join("\n", log));
     }
@@ -408,12 +483,12 @@ public class GameActivity extends AppCompatActivity implements GameListener {
             if (t.card != null) transferCard.showFront(t.card);
             else transferCard.showBack();
         } else if (lastRevealed != null) {
-            transferLabel.setText("검역 결과");
+            transferLabel.setText(revealTitle);
             transferCard.setVisibility(View.VISIBLE);
             transferCard.showFront(lastRevealed);
             resultText.setVisibility(View.VISIBLE);
-            resultText.setText(lastCorrect ? "선언 적중" : "선언 빗나감");
-            resultText.setTextColor(getColor(lastCorrect ? R.color.good : R.color.danger));
+            resultText.setText(revealResult);
+            resultText.setTextColor(getColor(revealGood ? R.color.good : R.color.danger));
         } else {
             transferLabel.setText("");
             transferCard.setVisibility(View.INVISIBLE);
@@ -422,7 +497,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     private void renderMe(GameView v) {
         GameView.PlayerView me = v.me();
-        myInfo.setText("나 · 손패 " + me.handCount + " · 격리소");
+        myInfo.setText("나 · 손패 " + me.handCount + (me.firewall ? " · 방화벽 설치됨" : "") + " · 격리소");
         QuarantineChips.bind(myQuarantine, me, 22);
 
         // 패배 직전 경고: 같은 종류 3장 / 7종 수집
@@ -442,6 +517,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     private void onHandCardClick(Card card) {
         if (view == null || !view.canPlay()) return;
+        if (exploitMode != null) exitExploitMode();  // 카드를 고르면 익스플로잇 대상 고르기는 취소
         selectedCardId = (selectedCardId != null && selectedCardId == card.id) ? null : card.id;
         claimPicker.hide();  // 다른 카드를 고르면 상대부터 다시 고른다
         render();
@@ -449,20 +525,161 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     private String hint(GameView v) {
         if (v.phase == Phase.GAME_OVER) return "게임 종료";
-        if (v.canPlay()) return selectedCardId == null ? "낼 카드를 고르세요" : "카드를 줄 상대를 고르세요";
+        if (v.mustChooseExploit()) return "남길 익스플로잇을 고르세요";
+        if (exploitMode == Exploit.FORCE_QUIT) return "강제종료: 턴을 넘길 상대를 고르세요";
+        if (exploitMode == Exploit.HOTFIX) return "핫픽스: 떠넘길 상대를 고르세요";
+        if (v.canPlay()) {
+            String base = selectedCardId == null ? "낼 카드를 고르세요" : "카드를 줄 상대를 고르세요";
+            return v.exploits.captchaArmed ? "캡차 적용 — " + base : base;
+        }
         if (v.hasPeeked()) return "넘길 상대를 고르세요 (초록 테두리)";
         if (v.canRespond()) {
-            return nameOf(v.transfer.sender) + ": \"이건 " + v.transfer.claim.displayName + "야\" — 신뢰 / 의심 / 우회";
+            String choices = v.transfer.canPass ? "신뢰 / 의심 / 우회" : "신뢰 / 의심 (캡차: 우회 불가)";
+            return nameOf(v.transfer.sender) + ": \"이건 " + v.transfer.claim.displayName + "야\" — " + choices;
         }
+        if (v.phase == Phase.CHOOSE_EXPLOIT) return "익스플로잇 고르는 중…";
         int actor = v.actor();
         return actor >= 0 ? nameOf(actor) + " 고민 중…" : "";
+    }
+
+    // ---- 익스플로잇 ----
+
+    /** 특수카드 칸: 익스플로잇을 켠 판에서만 보이고, 지금 쓸 수 있으면 파란 테두리. */
+    private void renderExploit(GameView v) {
+        if (!v.exploits.enabled()) {
+            exploitSlot.setVisibility(View.GONE);
+            return;
+        }
+        exploitSlot.setVisibility(View.VISIBLE);
+        ExploitCard mine = v.exploits.mine;
+        if (mine == null) {
+            exploitCard.showBack();
+            exploitCard.setAlpha(0.35f);
+            exploitCard.setPlayable(false);
+            exploitCaption.setText("익스플로잇");
+            return;
+        }
+        exploitCard.showExploit(mine.kind);
+        exploitCard.setAlpha(1f);
+        exploitCard.setPlayable(v.canUseExploit());
+        exploitCaption.setText(exploitMode != null ? "탭: 취소" : v.canUseExploit() ? "탭해서 사용" : "익스플로잇");
+    }
+
+    private void onExploitClick() {
+        if (view == null || !view.exploits.enabled()) return;
+        if (exploitMode != null) {
+            exitExploitMode();
+            render();
+            return;
+        }
+        ExploitCard mine = view.exploits.mine;
+        String round = rotationText(view.exploits);
+        if (mine == null) {
+            overlay.show(GameOverlay.Banner.NONE, null, "익스플로잇 없음",
+                    "격리소에 카드가 2장 쌓일 때마다 1장 받습니다 (최대 1장 보유)\n\n" + round, true,
+                    new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+            return;
+        }
+        if (view.canUseExploit()) {
+            overlay.show(GameOverlay.Banner.NONE, null, mine.kind.displayName, mine.kind.description, true,
+                    new GameOverlay.Choice("사용", PixelUi.Tone.PURPLE, () -> beginExploit(mine.kind)),
+                    new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        } else {
+            String when = view.canPlay() && view.exploits.used ? "이번 턴에는 이미 익스플로잇을 썼습니다"
+                    : "내 턴에, 카드를 내기 전에 쓸 수 있습니다";
+            overlay.show(GameOverlay.Banner.NONE, null, mine.kind.displayName,
+                    mine.kind.description + "\n\n" + when, true,
+                    new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        }
+    }
+
+    /** 사용 확정 후: 바로 쓰거나, 더 고를 것(격리소 카드 / 상대)을 고르게 한다. */
+    private void beginExploit(Exploit kind) {
+        if (view == null || !view.canUseExploit()) return;
+        selectedCardId = null;
+        claimPicker.hide();
+        switch (kind.input) {
+            case TARGET:
+                exploitMode = kind;
+                render();
+                break;
+            case QUARANTINE_THEN_TARGET: {
+                Set<Virus> have = EnumSet.noneOf(Virus.class);
+                for (Card c : view.me().quarantine) have.add(c.virus);
+                if (have.isEmpty()) {
+                    onError("격리소가 비어 있습니다");
+                    return;
+                }
+                claimPicker.show("떠넘길 카드", null, have, virus -> {
+                    if (view == null || !view.canUseExploit()) return;
+                    for (Card c : view.me().quarantine) {
+                        if (c.virus == virus) {
+                            hotfixCardId = c.id;
+                            break;
+                        }
+                    }
+                    exploitMode = kind;
+                    render();
+                });
+                render();
+                break;
+            }
+            default:
+                send(Action.useExploit(-1, -1));
+                break;
+        }
+    }
+
+    private void exitExploitMode() {
+        exploitMode = null;
+        hotfixCardId = -1;
+    }
+
+    /** 보유 한도(1장) 초과 — 둘 중 남길 1장. 닫을 수 없다. */
+    private void showChooseExploit(List<ExploitCard> pending) {
+        ExploitCard kept = pending.get(0);
+        ExploitCard drawn = pending.get(1);
+        chooseShown = true;
+        exitExploitMode();
+        claimPicker.hide();
+        overlay.show(GameOverlay.Banner.NONE, null, "익스플로잇은 1장만 가질 수 있습니다",
+                "가진 카드 · " + kept.kind.displayName + "\n" + kept.kind.description
+                        + "\n\n새 카드 · " + drawn.kind.displayName + "\n" + drawn.kind.description, false,
+                new GameOverlay.Choice(kept.kind.displayName + " 남기기", PixelUi.Tone.WHITE, () -> {
+                    chooseShown = false;
+                    send(Action.chooseExploit(kept.id));
+                }),
+                new GameOverlay.Choice(drawn.kind.displayName + " 남기기", PixelUi.Tone.PURPLE, () -> {
+                    chooseShown = false;
+                    send(Action.chooseExploit(drawn.id));
+                }));
+    }
+
+    /** 판 시작 안내: 이번 판에 쓰는 익스플로잇과 로테이션으로 빠진 종류. */
+    private void showRotation(GameView.ExploitState ex) {
+        overlay.show(GameOverlay.Banner.GREEN, "이번 판 익스플로잇", null,
+                rotationText(ex) + "\n\n격리소에 카드가 2장 쌓일 때마다 1장 (최대 1장 보유)\n자기 턴에 1장까지 쓸 수 있습니다",
+                true, new GameOverlay.Choice("확인", PixelUi.Tone.BLUE, null));
+    }
+
+    private static String rotationText(GameView.ExploitState ex) {
+        StringBuilder sb = new StringBuilder("이번 판: ");
+        for (int i = 0; i < ex.kinds.size(); i++) sb.append(i == 0 ? "" : ", ").append(ex.kinds.get(i).displayName);
+        if (!ex.banned.isEmpty()) {
+            sb.append("\n제외: ");
+            for (int i = 0; i < ex.banned.size(); i++) sb.append(i == 0 ? "" : ", ").append(ex.banned.get(i).displayName);
+        }
+        return sb.toString();
     }
 
     // ---- 대화상자 ----
 
     private void showPlayerDetail(int id) {
         GameView.PlayerView p = view.player(id);
-        StringBuilder sb = new StringBuilder("손패 ").append(p.handCount).append("장\n\n격리소\n");
+        StringBuilder sb = new StringBuilder("손패 ").append(p.handCount).append("장");
+        if (p.hasExploit) sb.append(" · 익스플로잇 1장");
+        if (p.firewall) sb.append(" · 방화벽 설치됨");
+        sb.append("\n\n격리소\n");
         if (p.quarantine.isEmpty()) sb.append("  (비어 있음)");
         for (Virus virus : Virus.values()) {
             int count = p.countOf(virus);

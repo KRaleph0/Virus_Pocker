@@ -2,11 +2,14 @@ package com.viruspoker.net;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
+import com.viruspoker.model.Exploit;
+import com.viruspoker.model.ExploitCard;
 import com.viruspoker.model.GameEvent;
 import com.viruspoker.model.GameView;
 import com.viruspoker.model.Phase;
@@ -131,5 +134,66 @@ public class ProtocolTest {
                 + "\"reveal_to_spectators\":false,\"members\":[{\"id\":\"x\",\"nickname\":\"n\",\"role\":\"spectator\"}]}"));
         assertTrue(r.playing);
         assertEquals(1, r.members.size());
+    }
+
+    @Test
+    public void oldServerWithoutExploitFieldsMeansOff() throws Exception {
+        GameView v = Protocol.gameView(new JSONObject(GAME_STATE).getJSONObject("view"));
+        assertFalse(v.exploits.enabled());
+        assertFalse(v.canUseExploit());
+    }
+
+    @Test
+    public void parsesExploitState() throws Exception {
+        JSONObject view = new JSONObject(GAME_STATE).getJSONObject("view");
+        view.put("phase", "PLAY").put("active", 0).put("transfer", JSONObject.NULL)
+                .put("exploit", new JSONObject("{\"id\":3,\"kind\":\"HOTFIX\"}"))
+                .put("exploit_used", false).put("captcha_armed", true)
+                .put("exploit_kinds", new org.json.JSONArray("[\"HOTFIX\",\"CAPTCHA\",\"NEW_UNKNOWN\"]"))
+                .put("banned_exploits", new org.json.JSONArray("[\"FIREWALL\"]"));
+        view.getJSONArray("players").getJSONObject(1).put("has_exploit", true).put("firewall", true);
+        GameView v = Protocol.gameView(view);
+        assertEquals(Exploit.HOTFIX, v.exploits.mine.kind);
+        assertTrue(v.canUseExploit());
+        assertTrue(v.exploits.captchaArmed);
+        assertEquals(List.of(Exploit.HOTFIX, Exploit.CAPTCHA), v.exploits.kinds);  // 모르는 종류는 건너뜀
+        assertEquals(List.of(Exploit.FIREWALL), v.exploits.banned);
+        assertTrue(v.player(1).hasExploit);
+        assertTrue(v.player(1).firewall);
+        assertNull(v.exploits.pending);
+
+        view.put("phase", "CHOOSE_EXPLOIT").put("pending_exploit",
+                new org.json.JSONArray("[{\"id\":3,\"kind\":\"HOTFIX\"},{\"id\":8,\"kind\":\"P2P_SHARE\"}]"));
+        v = Protocol.gameView(view);
+        assertTrue(v.mustChooseExploit());
+        assertEquals(0, v.actor());
+        assertEquals(8, v.exploits.pending.get(1).id);
+    }
+
+    @Test
+    public void serializesExploitActions() throws Exception {
+        assertEquals("{\"type\":\"use_exploit\"}", Protocol.action(Action.useExploit(-1, -1)).toString());
+        JSONObject hotfix = Protocol.action(Action.useExploit(2, 17));
+        assertEquals(2, hotfix.getInt("target"));
+        assertEquals(17, hotfix.getInt("card_id"));
+        JSONObject choose = Protocol.action(Action.chooseExploit(8));
+        assertEquals("choose_exploit", choose.getString("type"));
+        assertEquals(8, choose.getInt("keep_id"));
+    }
+
+    @Test
+    public void parsesExploitEvents() throws Exception {
+        GameEvent used = Protocol.event(new JSONObject(
+                "{\"type\":\"game_event\",\"kind\":\"EXPLOIT_USED\",\"data\":{\"player\":1,\"exploit\":{\"id\":4,\"kind\":\"FIREWALL\"}}}"));
+        ExploitCard ex = (ExploitCard) used.data.get("exploit");
+        assertNotNull(ex);
+        assertEquals(Exploit.FIREWALL, ex.kind);
+        GameEvent rot = Protocol.event(new JSONObject(
+                "{\"type\":\"game_event\",\"kind\":\"EXPLOIT_ROTATION\",\"data\":{\"kinds\":[\"CAPTCHA\"],\"banned\":[\"HOTFIX\",\"P2P_SHARE\"]}}"));
+        assertEquals(List.of(Exploit.CAPTCHA), rot.data.get("kinds"));
+        assertEquals(List.of(Exploit.HOTFIX, Exploit.P2P_SHARE), rot.data.get("banned"));
+        GameEvent hotfix = Protocol.event(new JSONObject(
+                "{\"type\":\"game_event\",\"kind\":\"HOTFIX_MOVED\",\"data\":{\"sender\":0,\"receiver\":2,\"card\":{\"id\":9,\"virus\":\"CIH\"}}}"));
+        assertEquals(Virus.CIH, hotfix.card("card").virus);
     }
 }

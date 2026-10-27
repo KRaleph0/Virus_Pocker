@@ -2,6 +2,8 @@ package com.viruspoker.net;
 
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
+import com.viruspoker.model.Exploit;
+import com.viruspoker.model.ExploitCard;
 import com.viruspoker.model.GameEvent;
 import com.viruspoker.model.GameView;
 import com.viruspoker.model.Phase;
@@ -51,6 +53,14 @@ public final class Protocol {
                 return simple("peek");
             case PASS:
                 return simple("pass").put("target", a.target).put("claim", a.claim.name());
+            case USE_EXPLOIT: {
+                JSONObject o = simple("use_exploit");
+                if (a.target >= 0) o.put("target", a.target);
+                if (a.cardId >= 0) o.put("card_id", a.cardId);
+                return o;
+            }
+            case CHOOSE_EXPLOIT:
+                return simple("choose_exploit").put("keep_id", a.cardId);
             default:
                 throw new IllegalArgumentException("알 수 없는 행동: " + a.type);
         }
@@ -63,7 +73,8 @@ public final class Protocol {
         JSONArray ps = v.getJSONArray("players");
         for (int i = 0; i < ps.length(); i++) {
             JSONObject p = ps.getJSONObject(i);
-            players.add(new GameView.PlayerView(p.getInt("id"), p.getInt("hand_count"), cards(p.optJSONArray("quarantine"))));
+            players.add(new GameView.PlayerView(p.getInt("id"), p.getInt("hand_count"), cards(p.optJSONArray("quarantine")),
+                    p.optBoolean("has_exploit"), p.optBoolean("firewall")));
         }
         GameView.TransferView transfer = null;
         JSONObject t = v.optJSONObject("transfer");
@@ -74,7 +85,23 @@ public final class Protocol {
         return new GameView(v.getInt("you"), Phase.valueOf(v.getString("phase")), v.getInt("turn"), v.getInt("active"),
                 cards(v.optJSONArray("hand")), Collections.unmodifiableList(players), transfer,
                 ints(v.optJSONArray("pass_targets")), v.isNull("loser") ? null : v.getInt("loser"),
-                v.isNull("loss_reason") ? null : v.getString("loss_reason"));
+                v.isNull("loss_reason") ? null : v.getString("loss_reason"), exploitState(v));
+    }
+
+    /** view의 익스플로잇 필드. 예전 서버처럼 필드가 없으면 끈 판으로 본다. */
+    static GameView.ExploitState exploitState(JSONObject v) throws JSONException {
+        List<Exploit> kinds = exploits(v.optJSONArray("exploit_kinds"));
+        ExploitCard mine = exploitCard(v.optJSONObject("exploit"));
+        JSONArray pend = v.optJSONArray("pending_exploit");
+        List<ExploitCard> pending = null;
+        if (pend != null) {
+            List<ExploitCard> out = new ArrayList<>();
+            for (int i = 0; i < pend.length(); i++) out.add(exploitCard(pend.getJSONObject(i)));
+            pending = Collections.unmodifiableList(out);
+        }
+        if (kinds.isEmpty() && mine == null && pending == null) return GameView.ExploitState.NONE;
+        return new GameView.ExploitState(mine, v.optBoolean("exploit_used"), v.optBoolean("captcha_armed"),
+                kinds, exploits(v.optJSONArray("banned_exploits")), pending);
     }
 
     public static List<SeatInfo> seats(JSONArray arr) throws JSONException {
@@ -110,6 +137,10 @@ public final class Protocol {
                     data.put(k, Virus.valueOf((String) val));
                 } else if (val instanceof JSONObject && ((JSONObject) val).has("virus")) {
                     data.put(k, card((JSONObject) val));
+                } else if ("exploit".equals(k) && val instanceof JSONObject) {
+                    data.put(k, exploitCard((JSONObject) val));
+                } else if (("kinds".equals(k) || "banned".equals(k)) && val instanceof JSONArray) {
+                    data.put(k, exploits((JSONArray) val));
                 } else if (val instanceof Number) {
                     data.put(k, ((Number) val).intValue());
                 } else if (val == JSONObject.NULL) {
@@ -137,7 +168,7 @@ public final class Protocol {
         JSONObject lr = r.optJSONObject("last_result");
         if (lr != null) result = new RoomInfo.Result(lr.optString("nickname", ""), lr.optString("reason", ""));
         return new RoomInfo(r.getString("code"), r.optString("name"), r.optBoolean("public"), r.optString("host"),
-                r.optInt("max_players", 6), "PLAYING".equals(r.optString("state")),
+                r.optInt("max_players", 6), "PLAYING".equals(r.optString("state")), r.optBoolean("exploits"),
                 Collections.unmodifiableList(members), result);
     }
 
@@ -164,6 +195,24 @@ public final class Protocol {
         List<Card> out = new ArrayList<>();
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) out.add(card(arr.getJSONObject(i)));
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    private static ExploitCard exploitCard(JSONObject e) throws JSONException {
+        if (e == null) return null;
+        Exploit kind = Exploit.parse(e.optString("kind"));
+        return kind == null ? null : new ExploitCard(e.getInt("id"), kind);
+    }
+
+    /** 익스플로잇 종류 이름 목록. 모르는 이름은 건너뛴다. */
+    private static List<Exploit> exploits(JSONArray arr) {
+        List<Exploit> out = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                Exploit k = Exploit.parse(arr.optString(i));
+                if (k != null) out.add(k);
+            }
         }
         return Collections.unmodifiableList(out);
     }

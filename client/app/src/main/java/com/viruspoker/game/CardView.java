@@ -12,8 +12,9 @@ import android.view.ViewOutlineProvider;
 
 import com.viruspoker.R;
 import com.viruspoker.model.Card;
+import com.viruspoker.model.Exploit;
 
-/** 카드 1장. 카드 아트가 나오기 전까지 바이러스 색 + 이름으로 그린다. */
+/** 카드 1장 (기본 카드 또는 익스플로잇). 카드 아트가 나오기 전까지 색 + 이름으로 그린다. */
 public class CardView extends View {
     private static final int BACK_COLOR = 0xFF263238;
     private static final int SELECT_COLOR = 0xFFFFEB3B;
@@ -23,7 +24,8 @@ public class CardView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private Card card;  // null이면 뒷면
+    private Card card;  // null이면 뒷면 (exploit도 null일 때)
+    private Exploit exploit;  // 익스플로잇 앞면
     private boolean selected;
     private boolean playable;
     private int count = 1;  // 같은 종류를 겹쳐 쌓은 장수 (손패 묶음 표시)
@@ -32,6 +34,7 @@ public class CardView extends View {
     private final PixelFrame frameNormal;
     private final PixelFrame framePlayable;
     private final PixelFrame frameSelected;
+    private final PixelFrame frameExploit;
     private final int pixelScale;
     private final RectF inner = new RectF();
 
@@ -58,16 +61,26 @@ public class CardView extends View {
         frameNormal = PixelFrame.of(getResources(), R.drawable.pixel_card_frame, 5, 6, 5, 5);
         framePlayable = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_playable, 5, 6, 5, 5);
         frameSelected = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_selected, 5, 6, 5, 5);
+        frameExploit = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_exploit, 5, 6, 5, 5);
         pixelScale = PixelFrame.scaleFor(getResources());
     }
 
     public void showFront(Card card) {
         this.card = card;
+        this.exploit = null;
         invalidate();
     }
 
     public void showBack() {
         this.card = null;
+        this.exploit = null;
+        invalidate();
+    }
+
+    /** 익스플로잇 앞면 (보라 테두리). null이면 뒷면. */
+    public void showExploit(Exploit kind) {
+        this.card = null;
+        this.exploit = kind;
         invalidate();
     }
 
@@ -123,6 +136,10 @@ public class CardView extends View {
             }
         }
         rect.set(inset, inset + layers * off, getWidth() - inset - layers * off, getHeight() - inset);
+        if (exploit != null) {
+            drawExploit(canvas, pixel, radius);
+            return;
+        }
 
         int face = card == null ? BACK_COLOR : card.virus.color;
         if (pixel) {
@@ -163,6 +180,36 @@ public class CardView extends View {
         float measured = text.measureText(name);
         if (measured > maxWidth) text.setTextSize(size * maxWidth / measured);
         canvas.drawText(name, rect.centerX(), rect.top + rect.height() * 0.78f, text);
+    }
+
+    /** 익스플로잇 앞면: 보라 테두리(지금 쓸 수 있으면 파랑), 모서리 코드, 가운데 EX, 아래 이름. */
+    private void drawExploit(Canvas canvas, boolean pixel, float radius) {
+        int face = darker(exploit.color, 0.7f);
+        if (pixel && frameExploit.isAvailable()) {
+            drawPixelFace(canvas, playable ? framePlayable : frameExploit, face);
+        } else {
+            fill.setColor(face);
+            canvas.drawRoundRect(rect, radius, radius, fill);
+            stroke.setStrokeWidth(playable ? dp(2) : dp(1.5f));
+            stroke.setColor(playable ? PLAYABLE_COLOR : 0xFFB388FF);
+            canvas.drawRoundRect(rect, radius, radius, stroke);
+        }
+        text.setColor(0xFFFFFFFF);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(rect.width() * 0.3f);
+        canvas.drawText(exploit.code, rect.left + rect.width() * 0.1f,
+                rect.top - text.ascent() + rect.height() * 0.05f, text);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setColor(0x99FFFFFF);
+        text.setTextSize(rect.height() * 0.2f);
+        canvas.drawText("EX", rect.centerX(), rect.top + rect.height() * 0.56f, text);
+        text.setColor(0xFFFFFFFF);
+        float size = rect.width() * 0.2f;
+        text.setTextSize(size);
+        float maxWidth = rect.width() - dp(6);
+        float measured = text.measureText(exploit.displayName);
+        if (measured > maxWidth) text.setTextSize(size * maxWidth / measured);
+        canvas.drawText(exploit.displayName, rect.centerX(), rect.top + rect.height() * 0.82f, text);
     }
 
     /** rect 자리에 픽셀 테두리를 그리고, 테두리 안쪽을 카드 색으로 채운다 (안쪽 검은 선 1픽셀은 남긴다). */

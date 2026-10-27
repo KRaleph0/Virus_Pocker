@@ -6,7 +6,9 @@ public final class Action {
         PLAY,     // 손패 1장을 주장과 함께 상대에게 줌
         DECLARE,  // 신뢰(saysTrue) / 의심(!saysTrue)
         PEEK,     // 우회 1단계: 받은 카드를 몰래 확인 (이후 신뢰/의심 불가, 반드시 넘겨야 함)
-        PASS      // 우회 2단계: 새 주장을 붙여 다른 사람에게 넘김
+        PASS,     // 우회 2단계: 새 주장을 붙여 다른 사람에게 넘김
+        USE_EXPLOIT,     // 내 익스플로잇 사용 (종류에 따라 target / cardId(내 격리소 카드))
+        CHOOSE_EXPLOIT   // 보유 한도 초과 시 남길 익스플로잇 (cardId = 익스플로잇 id)
     }
 
     public final Type type;
@@ -37,6 +39,15 @@ public final class Action {
 
     public static Action pass(int target, Virus claim) {
         return new Action(Type.PASS, -1, target, claim, false);
+    }
+
+    /** target·cardId가 필요 없는 종류는 -1. */
+    public static Action useExploit(int target, int quarantineCardId) {
+        return new Action(Type.USE_EXPLOIT, quarantineCardId, target, null, false);
+    }
+
+    public static Action chooseExploit(int keepId) {
+        return new Action(Type.CHOOSE_EXPLOIT, keepId, -1, null, false);
     }
 
     @Override
