@@ -44,6 +44,8 @@ class Rules:
     # 격리소에 카드가 N장 쌓일 때마다 익스플로잇 1장 드로우. 수급량 미확정 — 임시로 2장마다.
     exploit_draw_every: int = 2
     exploit_copies: int = 3
+    # 로테이션: 판 시작 시 익스플로잇 종류 중 이만큼(최소~최대)을 랜덤으로 빼고 진행
+    exploit_bans: tuple[int, int] = (1, 2)
     firewall_turns: int = 3
     same_virus_limit: int = 4
 
@@ -116,11 +118,19 @@ class Game:
 
         self.exploit_deck: list[ExploitCard] = []
         self.exploit_discard: list[ExploitCard] = []
+        self.exploit_kinds: list[Exploit] = []   # 이번 판에 쓰는 종류
+        self.banned_exploits: list[Exploit] = []  # 로테이션으로 빠진 종류 (2인 판의 방화벽은 제외 대상이라 여기 없음)
         if self.rules.exploits_enabled:
             # 방화벽은 피해 갈 대상이 있어야 의미가 있어 2인 판에서 제외
-            excluded = {Exploit.FIREWALL} if num_players == 2 else set()
-            self.exploit_deck = build_exploit_deck(self.rules.exploit_copies, excluded)
+            pool = [k for k in Exploit if not (k is Exploit.FIREWALL and num_players == 2)]
+            lo, hi = self.rules.exploit_bans
+            banned = set(self.rng.sample(pool, min(self.rng.randint(lo, hi), len(pool) - 1)))
+            self.exploit_kinds = [k for k in pool if k not in banned]
+            self.banned_exploits = [k for k in pool if k in banned]
+            self.exploit_deck = build_exploit_deck(self.rules.exploit_copies, set(Exploit) - set(self.exploit_kinds))
             self.rng.shuffle(self.exploit_deck)
+            self._emit("EXPLOIT_ROTATION", kinds=[k.value for k in self.exploit_kinds],
+                       banned=[k.value for k in self.banned_exploits])
 
         self._start_turn(self.rng.randrange(num_players))
         self.initial_events = self._events
@@ -230,6 +240,10 @@ class Game:
             "active": self.active,
             "hand": [card_json(c) for c in me.hand],
             "exploit": exploit_json(me.exploit) if me.exploit else None,
+            "exploit_used": self.exploit_used,
+            "captcha_armed": self.captcha_armed,
+            "exploit_kinds": [k.value for k in self.exploit_kinds],
+            "banned_exploits": [k.value for k in self.banned_exploits],
             "players": [
                 {
                     "id": p.id,
