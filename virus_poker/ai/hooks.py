@@ -1,0 +1,1833 @@
+"""로비(Lobby)와 AI 참가자·관전자 기능을 연결하는 Hook 모듈.
+
+설계 원칙 (명세 4.2, 5~10장, 요청서 001):
+- `NullHooks`는 AI 패키지가 없거나 hook을 지정하지 않은 기본 `Lobby()`에서 기존 동작과
+  100% 동일하게 동작한다.
+- `AiLobbyHooks`는 대기실 AI 좌석 추가·수정·삭제, 페르소나 설정, 역할(`player`/`spectator`) 전환,
+  전체 공개 관전(`reveal_to_spectators`), 하스스톤식 대사 프리셋(`talk` 및 행동 내 `preset_id`),
+  이중 키 암호화 지갑·인증 정보 관리, 3-Track 모델 탐색/단건 검증(`probe_ai_model`),
+  게임 중 추론 수준·페르소나 변경, 소유자 이탈 처리, 판 종료 통계·하이라이트 칭호 배지 집계를 담당한다.
+- 비밀 값(API 키, 서비스 계정 JSON, 지갑 키)은 어떠한 경우에도 Outbox 메시지, 예외 문자열,
+  로그, repr에 노출되지 않는다.
+"""
+from __future__ import annotations
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+import secrets
+from typing import TYPE_CHECKING, Any, Callable, Coroutine
+
+from ..game import Event, Game, IllegalAction
+
+if TYPE_CHECKING:
+    from ..lobby import Lobby, Message, Outbox, Room, Session
+
+
+class NullHooks:
+    """AI 기능을 사용하지 않을 때의 기본 무동작(No-op) Hook."""
+
+    def __init__(self) -> None:
+        self.lobby: Any = None
+
+    def bind(self, lobby: Any) -> None:
+        self.lobby = lobby
+
+    def handlers(self) -> dict[str, Callable[[Any, dict[str, Any]], list[tuple[str, dict[str, Any]]]]]:
+        return {}
+
+    def occupied_count(self, room: Any) -> int:
+        return len(room.members)
+
+    def can_join(self, room: Any, session: Any, msg: dict[str, Any]) -> bool:
+        return len(room.members) < room.max_players
+
+    def on_member_join(self, room: Any, session: Any, msg: dict[str, Any]) -> None:
+        pass
+
+    def apply_room_options(self, room: Any, msg: dict[str, Any]) -> None:
+        pass
+
+    def prepare_game_seats(self, room: Any) -> tuple[list[str], list[str]]:
+        return (
+            list(room.members),
+            [self.lobby.sessions[m].nickname for m in room.members],
+        )
+
+    def on_game_started(self, room: Any) -> None:
+        pass
+
+    def is_ai_seat(self, sid: str) -> bool:
+        return False
+
+    def ai_due(self, room: Any, seat: int) -> tuple[str, float]:
+        return "AI_TIMEOUT", room.acted_at + 45.0
+
+    def auto_play_notice(self, room: Any, seat: int, reason: str) -> Event | None:
+        return Event("AUTO_PLAYED", {"player": seat, "reason": reason})
+
+    def spectator_states(self, room: Any) -> list[tuple[str, dict[str, Any]]]:
+        return []
+
+    def spectator_broadcast(
+        self,
+        room: Any,
+        events: list[Event],
+    ) -> list[tuple[str, dict[str, Any]]]:
+        return []
+
+    def seat_dict(self, room: Any, seat: int) -> dict[str, Any]:
+        return {}
+
+    def decorate_human_seat(
+        self,
+        room: Any,
+        seat: int,
+        data: dict[str, Any],
+    ) -> dict[str, Any]:
+        return data
+
+    def decorate_room(self, room: Any, msg: dict[str, Any]) -> None:
+        pass
+
+    def on_member_leave(
+        self,
+        room: Any,
+        session: Any,
+        closing: bool = False,
+    ) -> None:
+        pass
+
+    def before_apply_action(
+        self,
+        room: Any,
+        seat: int,
+        msg: dict[str, Any],
+    ) -> Any:
+        return None
+
+    def after_apply_action(
+        self,
+        room: Any,
+        seat: int,
+        msg: dict[str, Any],
+        events: list[Event],
+        ctx: Any = None,
+    ) -> None:
+        pass
+
+    def on_game_finish(
+        self,
+        room: Any,
+        game: Game,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        return []
+
+    def on_session_expire(self, session: Any) -> None:
+        pass
+
+    def submit_ai_action(
+        self,
+        ai_sid: str,
+        seq: int,
+        msg: dict[str, Any],
+        notice: Any = None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        return []
+
+
+@dataclass
+class _RoomGameTracker:
+    """판 진행 중 AI 통계(블러핑/의심), 공개 여부, 최근 판단 근거를 추적한다."""
+    game_id: str
+    reveal: bool = False
+    ai_reasons: dict[int, str] = field(default_factory=dict)
+    stats: dict[int, Any] = field(default_factory=dict)  # seat_idx -> AiSeatStats
+    active_claim: tuple[int, bool] | None = None         # (sender_seat, is_bluff)
+
+
+def _sanitize_error_message(message: str, *secrets_to_redact: str | None) -> str:
+    """예외 메시지에 비밀 문자열이 섞여 들어가지 않도록 마스킹한다."""
+    out = str(message or "요청을 처리할 수 없습니다.")
+    for sec in secrets_to_redact:
+        if isinstance(sec, str) and sec.strip():
+            trimmed = sec.strip()
+            out = out.replace(trimmed, "[REDACTED]")
+            if len(trimmed) >= 8:
+                out = out.replace(trimmed[:8], "[REDACTED]")
+    return out
+
+
+class AiLobbyHooks(NullHooks):
+    """AI 참가자, 관전자 모드, 지갑·인증 정보 관리 기능을 제공하는 Lobby Hook 구현."""
+
+    def __init__(
+        self,
+        credential_store: Any = None,
+        master_key: bytes | str | None = None,
+        limiter: Any = None,
+        catalog: Any = None,
+        provider_for: Callable[[str], Any] | None = None,
+        registry: Any = None,
+        runner: Any = None,
+        ai_deadline_s: float = 45.0,
+        async_dispatch: Callable[[list[tuple[str, dict[str, Any]]]], Any] | None = None,
+    ) -> None:
+        super().__init__()
+        from .catalog import load_catalog
+        from .credentials import (
+            JsonFileCredentialStore,
+            decode_key_bytes,
+            load_master_key_from_env,
+        )
+        from .limits import UsageLimiter
+        from .providers.discovery import ProviderRegistry
+        from .runner import DEFAULT_DEADLINE_S
+
+        self.catalog = catalog if catalog is not None else load_catalog()
+        self.limiter = limiter if limiter is not None else UsageLimiter()
+        self.ai_deadline_s = float(ai_deadline_s if ai_deadline_s is not None else DEFAULT_DEADLINE_S)
+        self._async_dispatch = async_dispatch
+        self._bg_tasks: set[asyncio.Task[None]] = set()  # _run_coro가 서버 루프에 띄운 요청 태스크
+
+        if credential_store is not None:
+            self.credential_store = credential_store
+        else:
+            mk = (
+                decode_key_bytes(master_key, name="master_key")
+                if master_key is not None
+                else load_master_key_from_env()
+            )
+            if mk is not None:
+                self.credential_store = JsonFileCredentialStore(master_key=mk)
+            else:
+                self.credential_store = None
+
+        self._custom_provider_for = provider_for
+        self.registry = (
+            registry
+            if registry is not None
+            else ProviderRegistry(catalog=self.catalog)
+        )
+        self.runner = runner
+
+        # 세션별 열린 지갑 (Session.id -> OpenWallet)
+        # disconnect() 시에는 유지되고 _expire() 시에만 닫히고 제거됨 (명세 6.5)
+        self._session_wallets: dict[str, Any] = {}
+
+        # 방별 상태 관리
+        self._room_ai_seats: dict[str, list[Any]] = {}          # room_code -> list[AiSeat]
+        self._room_roles: dict[str, dict[str, str]] = {}        # room_code -> {sid: "player" | "spectator"}
+        self._room_reveal: dict[str, bool] = {}                 # room_code -> 대기실 전체 공개 설정값
+        self._room_trackers: dict[str, _RoomGameTracker] = {}   # room_code -> 진행 중 판 추적기
+
+        if self.runner is not None:
+            self.attach_runner(self.runner)
+
+    def bind(self, lobby: Lobby) -> None:
+        self.lobby = lobby
+
+    def set_async_dispatch(
+        self,
+        dispatch_fn: Callable[[list[tuple[str, dict[str, Any]]]], Any] | None,
+    ) -> None:
+        self._async_dispatch = dispatch_fn
+
+    def attach_runner(self, runner: Any) -> None:
+        """AiRunner를 Hook과 연결한다."""
+        self.runner = runner
+        if getattr(runner, "_on_status_change", None) is None:
+            runner._on_status_change = self._on_runner_status_change
+
+    def build_runner(self, **kwargs: Any) -> Any:
+        """이 Hook 및 Lobby와 연동된 AiRunner 인스턴스를 생성하고 연결한다."""
+        from .runner import AiRunner
+
+        clock_fn = kwargs.pop("clock", None) or (self.lobby.clock if self.lobby else None)
+        rng_obj = kwargs.pop("rng", None) or (self.lobby.rng if self.lobby else None)
+        bot_delay = kwargs.pop(
+            "bot_delay_s",
+            self.lobby.bot_delay if self.lobby else 1.5,
+        )
+
+        runner_kwargs: dict[str, Any] = {
+            "submit": self._runner_submit_callback,
+            "provider_for": self.provider_for,
+            "open_secret": self.open_secret,
+            "limiter": self.limiter,
+            "catalog": self.catalog,
+            "bot_delay_s": bot_delay,
+            "deadline_s": self.ai_deadline_s,
+            "on_status_change": self._on_runner_status_change,
+            **kwargs,
+        }
+        if clock_fn is not None:
+            runner_kwargs["clock"] = clock_fn
+        if rng_obj is not None:
+            runner_kwargs["rng"] = rng_obj
+
+        runner = AiRunner(**runner_kwargs)
+        self.runner = runner
+        return runner
+
+    def _runner_submit_callback(
+        self,
+        ai_sid: str,
+        seq: int,
+        action: dict[str, Any],
+        notice: Any = None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        if self.lobby is None:
+            return []
+        out = self.lobby.submit_ai_action(ai_sid, seq, action, notice)
+        if out and self._async_dispatch is not None:
+            self._async_dispatch(out)
+        return out
+
+    def _on_runner_status_change(self, ai_sid: str, hint: dict[str, Any]) -> None:
+        out = self.on_ai_status_change(ai_sid, hint)
+        if out and self._async_dispatch is not None:
+            self._async_dispatch(out)
+
+    def on_ai_status_change(
+        self,
+        ai_sid: str,
+        hint: dict[str, Any],
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """AiRunner가 마이크로 행동 상태(THINKING, WAITING_LIMIT 등)를 바꿀 때 브로드캐스트한다."""
+        if self.lobby is None:
+            return []
+        found = self._find_playing_room_and_seat(ai_sid)
+        if found is None:
+            return []
+        room, seat_idx, ai_seat = found
+        from .seat import AiSeatStatus
+
+        status_str = str(hint.get("status") or ai_seat.status.value)
+        try:
+            ai_seat.status = AiSeatStatus(status_str)
+        except ValueError:
+            pass
+
+        ev_msg = {
+            "type": "game_event",
+            "kind": "AI_STATUS",
+            "data": {
+                "player": seat_idx,
+                "ai_id": ai_seat.ai_id,
+                "status": ai_seat.status.value,
+                "hint_code": str(hint.get("hint_code") or ""),
+                "hint_text": str(hint.get("hint_text") or ""),
+            },
+        }
+        out: list[tuple[str, dict[str, Any]]] = []
+        for _, r_sid in self.lobby._receivers(room):
+            if not self.is_ai_seat(r_sid):
+                out.append((r_sid, ev_msg))
+        for spec_sid in self._connected_spectators(room):
+            out.append((spec_sid, ev_msg))
+        return out
+
+    def provider_for(self, provider_or_model_key: str) -> Any:
+        if self._custom_provider_for is not None:
+            return self._custom_provider_for(provider_or_model_key)
+        return self.registry.provider_for(provider_or_model_key)
+
+    def open_secret(self, wallet_id: str, credential_id: str | None = None) -> str:
+        """열려 있는 세션 지갑에서 호출 직전에만 비밀 값을 복호화해 반환한다."""
+        from .errors import AiError, AiErrorKind
+
+        if self.credential_store is None:
+            raise AiError(AiErrorKind.AUTH, "AI 인증 정보 저장소가 활성화되지 않았습니다.")
+
+        if credential_id is None:
+            # 단일 인자(credential_id)로 호출된 경우 모든 열린 지갑에서 탐색
+            cid = wallet_id
+            for wallet in self._session_wallets.values():
+                if not wallet.is_closed:
+                    try:
+                        if self.credential_store.get(wallet, cid) is not None:
+                            return self.credential_store.open_secret(wallet, cid)
+                    except Exception:
+                        continue
+            raise AiError(AiErrorKind.AUTH, "소유자의 열린 AI 지갑에서 인증 정보를 찾을 수 없습니다.")
+
+        for wallet in self._session_wallets.values():
+            if wallet.wallet_id == wallet_id and not wallet.is_closed:
+                try:
+                    return self.credential_store.open_secret(wallet, credential_id)
+                except Exception as exc:
+                    raise AiError(
+                        AiErrorKind.AUTH,
+                        "인증 정보를 복호화할 수 없습니다.",
+                    ) from exc
+
+        raise AiError(
+            AiErrorKind.AUTH,
+            "소유자의 AI 지갑이 열려 있지 않거나 세션이 만료되었습니다.",
+        )
+
+    def get_open_wallet(self, sid: str) -> Any | None:
+        wallet = self._session_wallets.get(sid)
+        if wallet is not None and not wallet.is_closed:
+            return wallet
+        return None
+
+    def handlers(self) -> dict[str, Callable[[Session, Message], Outbox]]:
+        return {
+            "ai_wallet_open": self._handle_wallet_open,
+            "list_ai_models": self._handle_list_models,
+            "detect_ai_provider": self._handle_detect_provider,
+            "add_credential": self._handle_add_credential,
+            "probe_ai_model": self._handle_probe_model,
+            "update_credential": self._handle_update_credential,
+            "remove_credential": self._handle_remove_credential,
+            "check_credential": self._handle_check_credential,
+            "add_ai_seat": self._handle_add_ai_seat,
+            "update_ai_seat": self._handle_update_ai_seat,
+            "remove_ai_seat": self._handle_remove_ai_seat,
+            "set_role": self._handle_set_role,
+            "talk": self._handle_talk,
+        }
+
+    # ---- 비동기 코루틴 브리지 (동기 단위 테스트 및 비동기 이벤트 루프 양립) ----
+
+    def _run_coro(
+        self,
+        sid: str,
+        req_type: str,
+        coro: Coroutine[Any, Any, list[tuple[str, dict[str, Any]]]],
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """루프 밖(동기 테스트)이면 끝까지 실행해 결과를 돌려주고, 서버 루프 안이면 태스크로 실행해
+        결과(또는 error 메시지)를 async_dispatch로 보낸 뒤 빈 Outbox를 돌려준다.
+
+        코루틴을 coro.send(None)로 직접 한 단계 진행하면 안 된다 — 첫 await가 기다리던 Future가
+        루프에 등록되지 않은 채 버려져, 이어서 await할 때 "coroutine is being awaited already"로 깨진다
+        (실제 네트워크 대기가 있는 add_credential / probe_ai_model / check_credential에서 발생).
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if loop is None:
+            return asyncio.run(coro)
+
+        if self._async_dispatch is not None:
+            async def _bg() -> None:
+                from ..lobby import ProtocolError
+                try:
+                    out = await coro
+                except (ProtocolError, IllegalAction) as exc:
+                    out = [(sid, {"type": "error", "request": req_type, "message": str(exc)})]
+                except Exception as exc:
+                    out = [(sid, {"type": "error", "request": req_type, "message": _sanitize_error_message(str(exc))})]
+                if out and self._async_dispatch is not None:
+                    self._async_dispatch(out)
+
+            # 실행 중 태스크가 가비지 컬렉션되지 않도록 끝날 때까지 참조를 쥐고 있는다
+            task = loop.create_task(_bg())
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
+            return []
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(asyncio.run, coro)
+            return fut.result(timeout=30.0)
+
+    # ---- 역할·정원·방 설정 보조 ----
+
+    def get_role(self, room_code: str, sid: str) -> str:
+        return self._room_roles.get(room_code, {}).get(sid, "player")
+
+    def get_ai_seats(self, room_code: str) -> list[Any]:
+        return list(self._room_ai_seats.get(room_code, []))
+
+    def occupied_count(self, room: Room) -> int:
+        human_players = sum(
+            1 for m in room.members if self.get_role(room.code, m) == "player"
+        )
+        ai_count = len(self._room_ai_seats.get(room.code, []))
+        return human_players + ai_count
+
+    def can_join(self, room: Room, session: Session, msg: Message) -> bool:
+        req_role = msg.get("role", "player")
+        if req_role == "spectator":
+            return True
+        return self.occupied_count(room) < room.max_players
+
+    def on_member_join(self, room: Room, session: Session, msg: Message) -> None:
+        from ..lobby import ProtocolError
+
+        role = msg.get("role", "player")
+        if role not in ("player", "spectator"):
+            raise ProtocolError("역할은 player 또는 spectator여야 합니다")
+        self._room_roles.setdefault(room.code, {})[session.id] = role
+
+    def apply_room_options(self, room: Room, msg: Message) -> None:
+        from ..lobby import ProtocolError
+
+        if "reveal_to_spectators" in msg:
+            val = msg.get("reveal_to_spectators")
+            if not isinstance(val, bool):
+                raise ProtocolError("reveal_to_spectators는 true/false여야 합니다")
+            self._room_reveal[room.code] = val
+
+    # ---- 지갑 및 인증 정보 핸들러 (2-7) ----
+
+    def _require_store(self) -> Any:
+        from ..lobby import ProtocolError
+
+        if self.credential_store is None:
+            raise ProtocolError("서버에 AI 인증 정보 암호화 키가 설정되지 않았습니다")
+        return self.credential_store
+
+    def _require_wallet(self, sid: str) -> Any:
+        from ..lobby import ProtocolError
+
+        self._require_store()
+        wallet = self._session_wallets.get(sid)
+        if wallet is None or wallet.is_closed:
+            raise ProtocolError("먼저 AI 지갑을 열어야 합니다")
+        return wallet
+
+    def _wallet_msg(
+        self,
+        sid: str,
+        wallet: Any,
+        extra: dict[str, Any] | None = None,
+    ) -> tuple[str, dict[str, Any]]:
+        creds = self.credential_store.list(wallet)
+        cred_list: list[dict[str, Any]] = []
+        for c in creds:
+            usage_today = self.limiter.get_daily_usage(c.id, c.limits)
+            cred_list.append(
+                {
+                    "id": c.id,
+                    "alias": c.alias,
+                    "provider": c.provider,
+                    "hint": c.public_meta.get("hint", "…****"),
+                    "public_meta": dict(c.public_meta),
+                    "models": list(c.models),
+                    "limits": dict(c.limits),
+                    "usage_today": usage_today,
+                    "status": c.last_status,
+                }
+            )
+        payload: dict[str, Any] = {
+            "type": "ai_wallet",
+            "wallet_id": wallet.wallet_id,
+            "credentials": cred_list,
+        }
+        if extra:
+            payload.update(extra)
+        return sid, payload
+
+    def _handle_wallet_open(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import CredentialError, decode_key_bytes
+
+        store = self._require_store()
+        raw_dk = msg.get("device_key")
+        if not raw_dk:
+            raise ProtocolError("device_key가 필요합니다")
+        wallet_id = msg.get("wallet_id")
+        if wallet_id is not None and not isinstance(wallet_id, str):
+            raise ProtocolError("wallet_id는 문자열이어야 합니다")
+
+        try:
+            dk_bytes = decode_key_bytes(raw_dk, name="device_key")
+            wallet = store.open_wallet(device_key=dk_bytes, wallet_id=wallet_id)
+        except CredentialError as exc:
+            raise ProtocolError(_sanitize_error_message(str(exc), str(raw_dk))) from None
+
+        prev = self._session_wallets.get(s.id)
+        if prev is not None and prev is not wallet:
+            prev.close()
+        self._session_wallets[s.id] = wallet
+        return [self._wallet_msg(s.id, wallet)]
+
+    def _handle_list_models(self, s: Session, msg: Message) -> Outbox:
+        models = [spec.to_dict() for spec in self.catalog.all()]
+        presets = [p.to_dict() for p in self.limiter._presets.values()]
+        return [(s.id, {"type": "ai_models", "models": models, "presets": presets})]
+
+    def _handle_detect_provider(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import detect_provider_from_secret
+        from .providers.discovery import recommend_quick_setup
+
+        raw_secret = msg.get("secret")
+        provider = detect_provider_from_secret(raw_secret if isinstance(raw_secret, str) else None)
+        if provider is None:
+            raise ProtocolError("키 형식에서 공급자를 자동으로 판별할 수 없습니다. 공급자를 직접 선택해 주세요.")
+        quick = recommend_quick_setup(provider, catalog=self.catalog)
+        return [(s.id, {"type": "ai_provider_detected", **quick})]
+
+    async def _discover_models_for_credential(
+        self,
+        provider: str,
+        secret: str,
+        meta: dict[str, Any] | None,
+    ) -> list[Any]:
+        from .catalog import synthesize_dynamic_model
+
+        if self._custom_provider_for is not None:
+            adapter = self._custom_provider_for(provider)
+            discovered = await adapter.list_models(secret, meta=meta)
+            static_specs = self.registry._static_models_for_provider(provider)
+            merged = list(static_specs)
+            seen_ids = {sp.model_id.lower() for sp in static_specs}
+            seen_keys = {sp.key.lower() for sp in static_specs}
+            for dm in discovered:
+                mid = dm.model_id.strip()
+                if not mid:
+                    continue
+                dyn_key = f"{provider}/{mid}".lower()
+                if mid.lower() in seen_ids or dyn_key in seen_keys:
+                    continue
+                seen_ids.add(mid.lower())
+                seen_keys.add(dyn_key)
+                dyn_spec = synthesize_dynamic_model(
+                    model_id=mid,
+                    provider=provider,
+                    display_name=dm.display_name,
+                )
+                dyn_spec.supports_reasoning = dm.supports_reasoning
+                self.catalog.add(dyn_spec)
+                merged.append(dyn_spec)
+            return merged
+        return await self.registry.discover_models(provider, secret, meta=meta)
+
+    async def _probe_model_for_credential(
+        self,
+        provider: str,
+        model_id: str,
+        secret: str,
+        meta: dict[str, Any] | None,
+    ) -> Any:
+        from .catalog import synthesize_dynamic_model
+        from .errors import AiError, AiErrorKind
+
+        clean_mid = (model_id or "").strip()
+        if not clean_mid:
+            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력해 주세요.")
+        if clean_mid.startswith(f"{provider}/"):
+            clean_mid = clean_mid[len(provider) + 1 :]
+        if clean_mid.startswith("models/"):
+            clean_mid = clean_mid[len("models/") :]
+
+        if self._custom_provider_for is not None:
+            adapter = self._custom_provider_for(f"{provider}/{clean_mid}")
+            probed = await adapter.probe_model(clean_mid, secret, meta=meta)
+            cand_key = f"{provider}/{probed.model_id}"
+            existing = self.catalog.get(cand_key)
+            if existing is not None and not existing.is_dynamic:
+                existing.supports_reasoning = probed.supports_reasoning
+                return existing
+            dyn_spec = synthesize_dynamic_model(
+                model_id=probed.model_id,
+                provider=provider,
+                display_name=probed.display_name,
+            )
+            dyn_spec.supports_reasoning = probed.supports_reasoning
+            self.catalog.add(dyn_spec)
+            return dyn_spec
+
+        return await self.registry.probe_and_register_model(
+            provider=provider,
+            model_id=clean_mid,
+            secret=secret,
+            meta=meta,
+        )
+
+    def _handle_add_credential(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import (
+            CredentialError,
+            detect_provider_from_secret,
+            validate_and_extract_meta,
+        )
+        from .errors import AiError
+        from .limits import LimitReached, resolve_limits
+        from .providers.discovery import recommend_quick_setup
+
+        wallet = self._require_wallet(s.id)
+        raw_secret = msg.get("secret")
+        if not isinstance(raw_secret, str) or not raw_secret.strip():
+            raise ProtocolError("인증 비밀 값을 입력해 주세요")
+
+        provider = msg.get("provider")
+        if not isinstance(provider, str) or not provider.strip() or provider.strip().lower() == "auto":
+            detected = detect_provider_from_secret(raw_secret)
+            if detected is None:
+                raise ProtocolError("공급자를 지정하거나 유효한 형식의 키를 입력해 주세요")
+            provider = detected
+        else:
+            provider = provider.strip().lower()
+
+        alias = msg.get("alias")
+        if not isinstance(alias, str) or not alias.strip():
+            raise ProtocolError("인증 정보 별칭을 입력해 주세요")
+
+        location = msg.get("location")
+        meta_in = {"location": location.strip()} if isinstance(location, str) and location.strip() else None
+
+        try:
+            public_meta = validate_and_extract_meta(provider, raw_secret, meta_in)
+            limit_cfg = resolve_limits(msg.get("limits"), provider=provider)
+        except (CredentialError, ValueError) as exc:
+            raise ProtocolError(_sanitize_error_message(str(exc), raw_secret)) from None
+
+        async def _do_add() -> Outbox:
+            try:
+                specs = await self._discover_models_for_credential(
+                    provider=provider,
+                    secret=raw_secret.strip(),
+                    meta=public_meta,
+                )
+                model_keys = [sp.key for sp in specs]
+                summary = self.credential_store.add(
+                    wallet=wallet,
+                    alias=alias,
+                    provider=provider,
+                    secret=raw_secret.strip(),
+                    public_meta=public_meta,
+                    models=model_keys,
+                    limits=limit_cfg.to_dict(),
+                )
+                self.limiter.set_limits(summary.id, limit_cfg, provider=provider)
+                now = self.lobby.clock() if self.lobby else 0.0
+                decision = await self.limiter.acquire(
+                    credential_id=summary.id,
+                    game_id=None,
+                    deadline=now + 30.0,
+                    limits=limit_cfg,
+                )
+                if isinstance(decision, LimitReached):
+                    raise ProtocolError(decision.message or "호출 한도에 도달했습니다")
+                quick = recommend_quick_setup(
+                    provider=provider,
+                    discovered_models=specs,
+                    catalog=self.catalog,
+                )
+                return [
+                    self._wallet_msg(
+                        s.id,
+                        wallet,
+                        extra={"added_credential_id": summary.id, "quick_setup": quick},
+                    )
+                ]
+            except ProtocolError:
+                raise
+            except (AiError, CredentialError, ValueError) as exc:
+                raise ProtocolError(_sanitize_error_message(str(exc), raw_secret)) from None
+
+        return self._run_coro(s.id, "add_credential", _do_add())
+
+    def _handle_probe_model(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import CredentialError
+        from .errors import AiError
+        from .limits import LimitReached
+
+        wallet = self._require_wallet(s.id)
+        cred_id = msg.get("credential_id") or msg.get("id")
+        model_id = msg.get("model_id")
+        if not isinstance(cred_id, str) or not cred_id.strip():
+            raise ProtocolError("credential_id가 필요합니다")
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise ProtocolError("검증할 model_id를 입력해 주세요")
+
+        cred = self.credential_store.get(wallet, cred_id.strip())
+        if cred is None:
+            raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
+
+        try:
+            secret = self.credential_store.open_secret(wallet, cred.id)
+        except CredentialError as exc:
+            raise ProtocolError(_sanitize_error_message(str(exc))) from None
+
+        meta = dict(cred.public_meta)
+        loc = msg.get("location")
+        if isinstance(loc, str) and loc.strip():
+            meta["location"] = loc.strip()
+
+        async def _do_probe() -> Outbox:
+            try:
+                now = self.lobby.clock() if self.lobby else 0.0
+                decision = await self.limiter.acquire(
+                    credential_id=cred.id,
+                    game_id=None,
+                    deadline=now + 30.0,
+                    limits=cred.limits,
+                )
+                if isinstance(decision, LimitReached):
+                    raise ProtocolError(decision.message or "호출 한도에 도달했습니다")
+
+                spec = await self._probe_model_for_credential(
+                    provider=cred.provider,
+                    model_id=model_id.strip(),
+                    secret=secret,
+                    meta=meta,
+                )
+                updated_models = list(cred.models)
+                if spec.key not in updated_models:
+                    updated_models.append(spec.key)
+                self.credential_store.update(
+                    wallet=wallet,
+                    credential_id=cred.id,
+                    models=updated_models,
+                    last_status="ok",
+                )
+                return [
+                    (
+                        s.id,
+                        {
+                            "type": "ai_model_probed",
+                            "credential_id": cred.id,
+                            "model": spec.to_dict(),
+                        },
+                    ),
+                    self._wallet_msg(s.id, wallet),
+                ]
+            except ProtocolError:
+                raise
+            except (AiError, CredentialError, ValueError) as exc:
+                raise ProtocolError(_sanitize_error_message(str(exc), secret)) from None
+
+        return self._run_coro(s.id, "probe_ai_model", _do_probe())
+
+    def _handle_update_credential(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import CredentialError
+        from .limits import resolve_limits
+
+        wallet = self._require_wallet(s.id)
+        cred_id = msg.get("id") or msg.get("credential_id")
+        if not isinstance(cred_id, str) or not cred_id.strip():
+            raise ProtocolError("인증 정보 id가 필요합니다")
+
+        cred = self.credential_store.get(wallet, cred_id.strip())
+        if cred is None:
+            raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
+
+        alias = msg.get("alias") if "alias" in msg else None
+        if alias is not None and not isinstance(alias, str):
+            raise ProtocolError("별칭은 문자열이어야 합니다")
+
+        new_limits: dict[str, Any] | None = None
+        if "limits" in msg and msg["limits"] is not None:
+            try:
+                cfg = resolve_limits(msg["limits"], provider=cred.provider)
+                new_limits = cfg.to_dict()
+                self.limiter.set_limits(cred.id, cfg, provider=cred.provider)
+            except ValueError as exc:
+                raise ProtocolError(str(exc)) from None
+
+        try:
+            self.credential_store.update(
+                wallet=wallet,
+                credential_id=cred.id,
+                alias=alias,
+                limits=new_limits,
+            )
+        except CredentialError as exc:
+            raise ProtocolError(_sanitize_error_message(str(exc))) from None
+
+        return [self._wallet_msg(s.id, wallet)]
+
+    def _handle_remove_credential(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError, RoomState
+        from .credentials import CredentialError
+
+        wallet = self._require_wallet(s.id)
+        cred_id = msg.get("id") or msg.get("credential_id")
+        if not isinstance(cred_id, str) or not cred_id.strip():
+            raise ProtocolError("인증 정보 id가 필요합니다")
+        target_id = cred_id.strip()
+
+        room = self.lobby._room_of(s, required=False) if self.lobby else None
+        if room is not None and room.state is RoomState.PLAYING:
+            for seat in self._room_ai_seats.get(room.code, []):
+                if seat.owner_sid == s.id and seat.credential_id == target_id:
+                    raise ProtocolError("게임 진행 중에 사용 중인 인증 정보는 삭제할 수 없습니다")
+
+        try:
+            self.credential_store.remove(wallet, target_id)
+        except CredentialError as exc:
+            raise ProtocolError(_sanitize_error_message(str(exc))) from None
+
+        out: Outbox = [self._wallet_msg(s.id, wallet)]
+        if room is not None and room.state is RoomState.WAITING:
+            before = len(self._room_ai_seats.get(room.code, []))
+            self._room_ai_seats[room.code] = [
+                seat
+                for seat in self._room_ai_seats.get(room.code, [])
+                if not (seat.owner_sid == s.id and seat.credential_id == target_id)
+            ]
+            if len(self._room_ai_seats.get(room.code, [])) != before:
+                out += self.lobby._room_update(room)
+        return out
+
+    def _handle_check_credential(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import CredentialError
+        from .errors import AiError
+        from .limits import LimitReached
+
+        wallet = self._require_wallet(s.id)
+        cred_id = msg.get("id") or msg.get("credential_id")
+        if not isinstance(cred_id, str) or not cred_id.strip():
+            raise ProtocolError("인증 정보 id가 필요합니다")
+
+        cred = self.credential_store.get(wallet, cred_id.strip())
+        if cred is None:
+            raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
+
+        try:
+            secret = self.credential_store.open_secret(wallet, cred.id)
+        except CredentialError as exc:
+            raise ProtocolError(_sanitize_error_message(str(exc))) from None
+
+        async def _do_check() -> Outbox:
+            try:
+                now = self.lobby.clock() if self.lobby else 0.0
+                decision = await self.limiter.acquire(
+                    credential_id=cred.id,
+                    game_id=None,
+                    deadline=now + 30.0,
+                    limits=cred.limits,
+                )
+                if isinstance(decision, LimitReached):
+                    raise ProtocolError(decision.message or "호출 한도에 도달했습니다")
+
+                specs = await self._discover_models_for_credential(
+                    provider=cred.provider,
+                    secret=secret,
+                    meta=cred.public_meta,
+                )
+                merged_models = list(dict.fromkeys([sp.key for sp in specs] + list(cred.models)))
+                self.credential_store.update(
+                    wallet=wallet,
+                    credential_id=cred.id,
+                    models=merged_models,
+                    last_status="ok",
+                )
+                return [self._wallet_msg(s.id, wallet)]
+            except ProtocolError:
+                raise
+            except (AiError, CredentialError, ValueError) as exc:
+                try:
+                    self.credential_store.update(
+                        wallet=wallet,
+                        credential_id=cred.id,
+                        last_status="error",
+                    )
+                except Exception:
+                    pass
+                raise ProtocolError(_sanitize_error_message(str(exc), secret)) from None
+
+        return self._run_coro(s.id, "check_credential", _do_check())
+
+    # ---- 대기실·인게임 AI 좌석, 역할, 대사 핸들러 (2-2, 2-6) ----
+
+    def _handle_add_ai_seat(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError, RoomState
+        from .seat import AiPersona, AiSeat, validate_new_seat
+
+        room = self.lobby._room_of(s)
+        if room.state is not RoomState.WAITING:
+            raise ProtocolError("게임 중에는 AI 좌석을 추가할 수 없습니다")
+        if self.occupied_count(room) >= room.max_players:
+            raise ProtocolError("방이 가득 찼습니다")
+
+        wallet = self._require_wallet(s.id)
+        cred_id = msg.get("credential_id")
+        if not isinstance(cred_id, str) or not cred_id.strip():
+            raise ProtocolError("credential_id가 필요합니다")
+
+        cred = self.credential_store.get(wallet, cred_id.strip())
+        if cred is None:
+            raise ProtocolError("본인 지갑의 인증 정보만 사용할 수 있습니다")
+
+        model_key = msg.get("model_key")
+        reasoning = msg.get("reasoning", "medium")
+        persona_raw = msg.get("persona", "balanced")
+
+        try:
+            spec, level = validate_new_seat(
+                model_key=model_key,
+                credential=cred,
+                reasoning=reasoning,
+                catalog=self.catalog,
+                persona=persona_raw,
+            )
+            persona = AiPersona.from_str(persona_raw)
+        except ValueError as exc:
+            raise ProtocolError(str(exc)) from None
+
+        existing_ids = {
+            seat.ai_id
+            for seats in self._room_ai_seats.values()
+            for seat in seats
+        }
+        ai_id = secrets.token_hex(4)
+        while ai_id in existing_ids:
+            ai_id = secrets.token_hex(4)
+
+        seat = AiSeat(
+            ai_id=ai_id,
+            owner_sid=s.id,
+            owner_wallet=wallet.wallet_id,
+            model_key=spec.key,
+            credential_id=cred.id,
+            reasoning=level,
+            persona=persona,
+            owner_nickname=s.nickname,
+            model_label=spec.label,
+            icon_key=spec.icon_key,
+            supports_reasoning=spec.supports_reasoning,
+        )
+        self.limiter.set_limits(cred.id, cred.limits, provider=cred.provider)
+        self._room_ai_seats.setdefault(room.code, []).append(seat)
+        return self.lobby._room_update(room)
+
+    def _handle_update_ai_seat(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError, RoomState
+        from .levels import ReasoningLevel
+        from .seat import AiPersona, display_subtitle, validate_new_seat
+
+        room = self.lobby._room_of(s)
+        ai_id = msg.get("ai_id")
+        if not isinstance(ai_id, str) or not ai_id.strip():
+            raise ProtocolError("ai_id가 필요합니다")
+
+        seats = self._room_ai_seats.get(room.code, [])
+        target = next((st for st in seats if st.ai_id == ai_id.strip()), None)
+        if target is None:
+            raise ProtocolError("AI 좌석을 찾을 수 없습니다")
+        if target.owner_sid != s.id:
+            raise ProtocolError("AI 소유자만 설정을 변경할 수 있습니다")
+
+        if room.state is RoomState.PLAYING:
+            if "model_key" in msg or "credential_id" in msg:
+                raise ProtocolError("게임 중에는 모델이나 인증 정보를 바꿀 수 없습니다")
+            if "reasoning" not in msg and "persona" not in msg:
+                raise ProtocolError("변경할 설정(reasoning 또는 persona)을 지정해 주세요")
+
+            if "reasoning" in msg and msg["reasoning"] is not None:
+                try:
+                    new_level = ReasoningLevel.from_str(msg["reasoning"])
+                except ValueError as exc:
+                    raise ProtocolError(str(exc)) from None
+                target.reasoning = new_level
+                if self.runner is not None:
+                    try:
+                        self.runner.update_reasoning(target.session_id, new_level)
+                    except KeyError:
+                        pass
+
+            if "persona" in msg and msg["persona"] is not None:
+                try:
+                    new_persona = AiPersona.from_str(msg["persona"])
+                except ValueError as exc:
+                    raise ProtocolError(str(exc)) from None
+                target.persona = new_persona
+                if self.runner is not None:
+                    try:
+                        self.runner.update_persona(target.session_id, new_persona)
+                    except KeyError:
+                        pass
+
+            seat_idx = (
+                room.seats.index(target.session_id)
+                if target.session_id in room.seats
+                else -1
+            )
+            ev_msg = {
+                "type": "game_event",
+                "kind": "AI_REASONING_CHANGED",
+                "data": {
+                    "player": seat_idx,
+                    "reasoning": "default" if not target.supports_reasoning else target.reasoning.value,
+                    "persona": target.persona.value,
+                    "persona_label": target.persona.label,
+                    "subtitle": display_subtitle(target),
+                },
+            }
+            out: Outbox = self.lobby._room_update(room)
+            for _, r_sid in self.lobby._receivers(room):
+                if not self.is_ai_seat(r_sid):
+                    out.append((r_sid, ev_msg))
+            for spec_sid in self._connected_spectators(room):
+                out.append((spec_sid, ev_msg))
+            out += self.lobby._states(room)
+            return out
+
+        # 대기실(WAITING) 수정
+        wallet = self._require_wallet(s.id)
+        new_cred_id = msg.get("credential_id") or target.credential_id
+        if not isinstance(new_cred_id, str) or not new_cred_id.strip():
+            raise ProtocolError("유효한 credential_id가 필요합니다")
+
+        cred = self.credential_store.get(wallet, new_cred_id.strip())
+        if cred is None:
+            raise ProtocolError("본인 지갑의 인증 정보만 사용할 수 있습니다")
+
+        new_model_key = msg.get("model_key") or target.model_key
+        new_reasoning = msg.get("reasoning") or target.reasoning
+        new_persona_raw = msg.get("persona") or target.persona
+
+        try:
+            spec, level = validate_new_seat(
+                model_key=new_model_key,
+                credential=cred,
+                reasoning=new_reasoning,
+                catalog=self.catalog,
+                persona=new_persona_raw,
+            )
+            new_persona = AiPersona.from_str(new_persona_raw)
+        except ValueError as exc:
+            raise ProtocolError(str(exc)) from None
+
+        target.credential_id = cred.id
+        target.model_key = spec.key
+        target.model_label = spec.label
+        target.icon_key = spec.icon_key
+        target.supports_reasoning = spec.supports_reasoning
+        target.reasoning = level
+        target.persona = new_persona
+        self.limiter.set_limits(cred.id, cred.limits, provider=cred.provider)
+        return self.lobby._room_update(room)
+
+    def _handle_remove_ai_seat(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError, RoomState
+
+        room = self.lobby._room_of(s)
+        if room.state is not RoomState.WAITING:
+            raise ProtocolError("게임 중에는 AI 좌석을 삭제할 수 없습니다")
+
+        ai_id = msg.get("ai_id")
+        if not isinstance(ai_id, str) or not ai_id.strip():
+            raise ProtocolError("ai_id가 필요합니다")
+
+        seats = self._room_ai_seats.get(room.code, [])
+        target = next((st for st in seats if st.ai_id == ai_id.strip()), None)
+        if target is None:
+            raise ProtocolError("AI 좌석을 찾을 수 없습니다")
+
+        # 소유자 또는 방장만 삭제 가능 (명세 R1-3)
+        if target.owner_sid != s.id and room.host != s.id:
+            raise ProtocolError("소유자 또는 방장만 AI 좌석을 삭제할 수 있습니다")
+
+        self._room_ai_seats[room.code] = [st for st in seats if st.ai_id != target.ai_id]
+        return self.lobby._room_update(room)
+
+    def _handle_set_role(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError, RoomState
+
+        room = self.lobby._room_of(s)
+        if room.state is not RoomState.WAITING:
+            raise ProtocolError("게임 중에는 역할을 바꿀 수 없습니다")
+
+        role = msg.get("role")
+        if role not in ("player", "spectator"):
+            raise ProtocolError("역할은 player 또는 spectator여야 합니다")
+
+        cur_role = self.get_role(room.code, s.id)
+        if cur_role != role:
+            if role == "player" and self.occupied_count(room) >= room.max_players:
+                raise ProtocolError("방이 가득 찼습니다")
+            self._room_roles.setdefault(room.code, {})[s.id] = role
+
+        return self.lobby._room_update(room)
+
+    def _handle_talk(self, s: Session, msg: Message) -> Outbox:
+        """인게임 대사 프리셋 발신 (acted_at 및 action_seq를 변경하지 않음)."""
+        from ..lobby import ProtocolError
+        from .parse import render_emote_text
+        from .prompt import EMOTE_PRESETS
+
+        room = self.lobby._room_of(s)
+        if room.game is None:
+            raise ProtocolError("게임이 진행 중이 아닙니다")
+        if s.id not in room.seats:
+            raise ProtocolError("관전자는 대사를 보낼 수 없습니다")
+
+        preset_id = msg.get("preset_id")
+        if not isinstance(preset_id, str) or preset_id not in EMOTE_PRESETS:
+            raise ProtocolError(f"유효하지 않은 대사 프리셋입니다: {preset_id}")
+
+        seat_idx = room.seats.index(s.id)
+        claim = msg.get("claim") if isinstance(msg.get("claim"), str) else None
+        target = msg.get("target") if isinstance(msg.get("target"), int) and not isinstance(msg.get("target"), bool) else None
+        text = render_emote_text(
+            preset_id=preset_id,
+            claim=claim,
+            target=target,
+            seat_names=room.seat_names,
+            persona=None,
+        )
+        if not text:
+            raise ProtocolError("대사를 생성할 수 없습니다")
+
+        ev_msg = {
+            "type": "game_event",
+            "kind": "TALK",
+            "data": {
+                "player": seat_idx,
+                "preset_id": preset_id,
+                "text": text,
+            },
+        }
+        out: Outbox = []
+        for _, r_sid in self.lobby._receivers(room):
+            if not self.is_ai_seat(r_sid):
+                out.append((r_sid, ev_msg))
+        for spec_sid in self._connected_spectators(room):
+            out.append((spec_sid, ev_msg))
+        return out
+
+    # ---- 게임 시작·진행·관전·종료 Hook (2-3, 2-4, 2-5, 2-6, 2-7) ----
+
+    def prepare_game_seats(self, room: Room) -> tuple[list[str], list[str]]:
+        from .nicknames import assign_nicknames
+
+        human_players = [
+            m for m in room.members if self.get_role(room.code, m) == "player"
+        ]
+        ai_seats = self._room_ai_seats.get(room.code, [])
+        taken_names = [
+            self.lobby.sessions[m].nickname
+            for m in room.members
+            if m in self.lobby.sessions
+        ]
+        assign_nicknames(ai_seats, taken_names=taken_names, rng=self.lobby.rng)
+
+        seats = human_players + [st.session_id for st in ai_seats]
+        seat_names = (
+            [self.lobby.sessions[m].nickname for m in human_players]
+            + [st.nickname for st in ai_seats]
+        )
+        return seats, seat_names
+
+    def on_game_started(self, room: Room) -> None:
+        from .runner import AiSeatStats
+        from .seat import AiSeatStatus
+        from .spectate import can_reveal_to_spectators
+
+        human_players = [
+            m for m in room.members if self.get_role(room.code, m) == "player"
+        ]
+        reveal_req = self._room_reveal.get(room.code, False)
+        reveal = can_reveal_to_spectators(len(human_players), reveal_req)
+        game_id = f"{room.code}:{room.action_seq}"
+
+        tracker = _RoomGameTracker(game_id=game_id, reveal=reveal)
+        ai_seats = self._room_ai_seats.get(room.code, [])
+        by_sid = {st.session_id: st for st in ai_seats}
+
+        for idx, sid in enumerate(room.seats):
+            ai_seat = by_sid.get(sid)
+            if ai_seat is None:
+                continue
+            ai_seat.status = AiSeatStatus.READY
+            tracker.stats[idx] = AiSeatStats()
+
+            limits_cfg = self.limiter.get_limits(ai_seat.credential_id)
+            spec = self.catalog.get(ai_seat.model_key)
+            if self.runner is not None:
+                self.runner.register_seat(
+                    seat=ai_seat,
+                    game_id=game_id,
+                    limits=limits_cfg,
+                    model_spec=spec,
+                )
+
+        self._room_trackers[room.code] = tracker
+
+    def is_ai_seat(self, sid: str) -> bool:
+        return isinstance(sid, str) and sid.startswith("ai:")
+
+    def ai_due(self, room: Room, seat: int) -> tuple[str, float]:
+        return "AI_TIMEOUT", room.acted_at + self.ai_deadline_s
+
+    def auto_play_notice(self, room: Room, seat: int, reason: str) -> Event | None:
+        sid = room.seats[seat]
+        if self.runner is not None:
+            self.runner.cancel_seat(sid)
+        return Event("AI_FALLBACK", {"player": seat, "reason": reason})
+
+    def _connected_spectators(self, room: Room) -> list[str]:
+        if self.lobby is None:
+            return []
+        return [
+            m
+            for m in room.members
+            if m not in room.seats
+            and m in self.lobby.sessions
+            and self.lobby.sessions[m].connected
+        ]
+
+    def _spectator_state_msg(self, room: Room) -> dict[str, Any]:
+        from .spectate import spectator_view
+
+        tracker = self._room_trackers.get(room.code)
+        reveal = tracker.reveal if tracker is not None else False
+        ai_reasons: dict[int, str] = {}
+        if reveal and tracker is not None:
+            ai_reasons.update(tracker.ai_reasons)
+            if self.runner is not None:
+                for idx, sid in enumerate(room.seats):
+                    if self.is_ai_seat(sid):
+                        r = self.runner.get_last_reason(sid)
+                        if r:
+                            ai_reasons[idx] = r
+
+        view = spectator_view(
+            room.game,
+            reveal=reveal,
+            ai_reasons=ai_reasons if reveal else None,
+        )
+        msg: dict[str, Any] = {
+            "type": "spectator_state",
+            "seq": room.action_seq,
+            "seats": [self.lobby._seat(room, i) for i in range(len(room.seats))],
+            "view": view,
+            "timer": self.lobby._timer(room),
+            "reveal": reveal,
+        }
+        if reveal:
+            msg["ai_reasons"] = dict(ai_reasons)
+        return msg
+
+    def spectator_states(self, room: Room) -> Outbox:
+        if room.game is None:
+            return []
+        spectators = self._connected_spectators(room)
+        if not spectators:
+            return []
+        st_msg = self._spectator_state_msg(room)
+        return [(sid, st_msg) for sid in spectators]
+
+    def spectator_broadcast(self, room: Room, events: list[Event]) -> Outbox:
+        from .spectate import event_visible_to_spectator
+
+        if room.game is None:
+            return []
+        spectators = self._connected_spectators(room)
+        if not spectators:
+            return []
+        tracker = self._room_trackers.get(room.code)
+        reveal = tracker.reveal if tracker is not None else False
+        st_msg = self._spectator_state_msg(room)
+
+        out: Outbox = []
+        for sid in spectators:
+            for e in events:
+                if event_visible_to_spectator(e, reveal):
+                    out.append((sid, {"type": "game_event", "kind": e.kind, "data": e.data}))
+            out.append((sid, st_msg))
+        return out
+
+    def seat_dict(self, room: Room, seat: int) -> dict[str, Any]:
+        sid = room.seats[seat]
+        ai_seat = self._find_ai_seat_in_room(room.code, sid)
+        is_bot = seat in room.bots
+        ai_info: dict[str, Any] | None = None
+        if ai_seat is not None:
+            ai_info = ai_seat.to_game_seat_dict()
+            if self.runner is not None:
+                hint = self.runner.get_status_hint(sid)
+                if hint:
+                    ai_info["thinking_hint"] = hint
+        return {
+            "id": sid,
+            "nickname": room.seat_names[seat],
+            "connected": not is_bot,
+            "bot": is_bot,
+            "ai": ai_info,
+        }
+
+    def decorate_human_seat(
+        self,
+        room: Room,
+        seat: int,
+        data: dict[str, Any],
+    ) -> dict[str, Any]:
+        data["ai"] = None
+        return data
+
+    def decorate_room(self, room: Room, msg: dict[str, Any]) -> None:
+        from .limits import estimate_wait
+
+        for m_dict in msg.get("members", []):
+            mid = m_dict.get("id")
+            if isinstance(mid, str):
+                m_dict["role"] = self.get_role(room.code, mid)
+
+        ai_seats = self._room_ai_seats.get(room.code, [])
+        for st in ai_seats:
+            if self.lobby and st.owner_sid in self.lobby.sessions:
+                st.owner_nickname = self.lobby.sessions[st.owner_sid].nickname
+
+        msg["ai_seats"] = [st.to_room_dict() for st in ai_seats]
+        msg["reveal_to_spectators"] = self._room_reveal.get(room.code, False)
+
+        # 같은 인증 정보를 공유하는 AI 좌석 수 기반 예상 대기 시간 안내 (명세 7.3)
+        cred_counts: dict[str, int] = {}
+        for st in ai_seats:
+            cred_counts[st.credential_id] = cred_counts.get(st.credential_id, 0) + 1
+
+        max_wait = 0.0
+        for cid, count in cred_counts.items():
+            cfg = self.limiter.get_limits(cid)
+            wait_s = estimate_wait(cfg.rpm, count)
+            if wait_s > max_wait:
+                max_wait = wait_s
+        msg["estimated_wait_s"] = max_wait
+
+    def on_member_leave(
+        self,
+        room: Room,
+        session: Session,
+        closing: bool = False,
+    ) -> None:
+        from ..lobby import RoomState
+        from .seat import AiSeatStatus
+
+        self._room_roles.get(room.code, {}).pop(session.id, None)
+
+        if closing:
+            tracker = self._room_trackers.pop(room.code, None)
+            if self.runner is not None:
+                if tracker is not None:
+                    self.runner.cancel_game(tracker.game_id)
+                for st in self._room_ai_seats.get(room.code, []):
+                    self.runner.cancel_seat(st.session_id)
+            if tracker is not None:
+                self.limiter.clear_game(tracker.game_id)
+            self._room_ai_seats.pop(room.code, None)
+            self._room_roles.pop(room.code, None)
+            self._room_reveal.pop(room.code, None)
+            return
+
+        if room.state is RoomState.WAITING or room.game is None:
+            # 대기실에서 소유자가 나가면 그 사람의 AI 좌석 삭제 (명세 5.3, 2-2)
+            self._room_ai_seats[room.code] = [
+                st
+                for st in self._room_ai_seats.get(room.code, [])
+                if st.owner_sid != session.id
+            ]
+            return
+
+        # 게임 중 소유자가 나가면 그 사람의 AI 좌석은 판 끝까지 규칙 봇이 맡는다 (명세 5.3, 2-6)
+        if self.runner is not None:
+            self.runner.mark_owner_left(session.id)
+        for st in self._room_ai_seats.get(room.code, []):
+            if st.owner_sid == session.id:
+                st.status = AiSeatStatus.FALLBACK
+                if self.runner is not None:
+                    self.runner.cancel_seat(st.session_id)
+                if st.session_id in room.seats:
+                    room.bots.add(room.seats.index(st.session_id))
+
+    # ---- 행동 전후 블러핑·의심 통계 및 대사 이벤트 처리 ----
+
+    def before_apply_action(
+        self,
+        room: Room,
+        seat: int,
+        msg: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        game = room.game
+        if game is None:
+            return None
+        kind = msg.get("type")
+        if kind == "play":
+            card_id = msg.get("card_id")
+            claim = msg.get("claim")
+            card = next((c for c in game.players[seat].hand if c.id == card_id), None)
+            if card is not None and isinstance(claim, str):
+                return {
+                    "kind": "play",
+                    "seat": seat,
+                    "is_bluff": card.virus.value != claim,
+                }
+        elif kind == "pass":
+            t = game.transfer
+            claim = msg.get("claim")
+            if t is not None and t.card is not None and isinstance(claim, str):
+                return {
+                    "kind": "pass",
+                    "seat": seat,
+                    "is_bluff": t.card.virus.value != claim,
+                }
+        elif kind == "declare":
+            t = game.transfer
+            says_true = msg.get("says_true")
+            if t is not None and t.card is not None and isinstance(says_true, bool):
+                is_bluff = t.card.virus != t.claim
+                return {
+                    "kind": "declare",
+                    "seat": seat,
+                    "sender": t.sender,
+                    "is_bluff": is_bluff,
+                    "says_true": says_true,
+                }
+        elif kind == "peek":
+            t = game.transfer
+            if t is not None and t.card is not None:
+                return {
+                    "kind": "peek",
+                    "seat": seat,
+                    "sender": t.sender,
+                    "is_bluff": t.card.virus != t.claim,
+                }
+        return None
+
+    def after_apply_action(
+        self,
+        room: Room,
+        seat: int,
+        msg: dict[str, Any],
+        events: list[Event],
+        ctx: Any = None,
+    ) -> None:
+        from .parse import render_emote_text
+        from .prompt import EMOTE_PRESETS
+
+        tracker = self._room_trackers.get(room.code)
+        if tracker is not None and isinstance(ctx, dict):
+            kind = ctx.get("kind")
+            firewall = any(e.kind == "FIREWALL_TRIGGERED" for e in events)
+            if kind in ("play", "pass"):
+                is_bluff = bool(ctx.get("is_bluff"))
+                st_stat = tracker.stats.get(seat)
+                if st_stat is not None and is_bluff:
+                    st_stat.bluff_attempts += 1
+                tracker.active_claim = None if firewall else (seat, is_bluff)
+            elif kind == "peek":
+                sender = int(ctx.get("sender", -1))
+                is_bluff = bool(ctx.get("is_bluff"))
+                if is_bluff and sender in tracker.stats:
+                    tracker.stats[sender].bluff_successes += 1
+                tracker.active_claim = None
+            elif kind == "declare":
+                sender = int(ctx.get("sender", -1))
+                is_bluff = bool(ctx.get("is_bluff"))
+                says_true = bool(ctx.get("says_true"))
+                tracker.active_claim = None
+                if says_true:
+                    # 상대가 내 블러핑을 진실로 믿어 넘어가면 블러핑 성공
+                    if is_bluff and sender in tracker.stats:
+                        tracker.stats[sender].bluff_successes += 1
+                else:
+                    # 의심(challenge) 시도 및 적중 집계
+                    if seat in tracker.stats:
+                        tracker.stats[seat].challenge_attempts += 1
+                        if is_bluff:
+                            tracker.stats[seat].challenge_hits += 1
+
+        # 행동 메시지에 포함된 preset_id 대사 이벤트 부착
+        preset_id = msg.get("preset_id")
+        if isinstance(preset_id, str) and preset_id in EMOTE_PRESETS:
+            sid = room.seats[seat] if 0 <= seat < len(room.seats) else ""
+            ai_seat = self._find_ai_seat_in_room(room.code, sid) if self.is_ai_seat(sid) else None
+            persona = ai_seat.persona if ai_seat is not None else None
+            claim = msg.get("claim") if isinstance(msg.get("claim"), str) else None
+            target = (
+                msg.get("target")
+                if isinstance(msg.get("target"), int) and not isinstance(msg.get("target"), bool)
+                else None
+            )
+            text = render_emote_text(
+                preset_id=preset_id,
+                claim=claim,
+                target=target,
+                seat_names=room.seat_names,
+                persona=persona,
+            )
+            if text and not any(e.kind == "TALK" for e in events):
+                events.append(
+                    Event(
+                        "TALK",
+                        {"player": seat, "preset_id": preset_id, "text": text},
+                    )
+                )
+
+    def submit_ai_action(
+        self,
+        ai_sid: str,
+        seq: int,
+        msg: dict[str, Any],
+        notice: Any = None,
+    ) -> Outbox:
+        """AiRunner가 선택한 행동을 검증 후 로비에 적용한다."""
+        from ..lobby import ProtocolError, _actor
+        from .seat import AiSeatStatus
+
+        if self.lobby is None:
+            return []
+        found = self._find_playing_room_and_seat(ai_sid)
+        if found is None:
+            return []
+        room, seat_idx, ai_seat = found
+
+        # 순번, 현재 차례 좌석, 이탈/규칙 봇 전환 여부 검사 (명세 5.3, 요청서 001 #15)
+        if room.action_seq != seq:
+            return []
+        if _actor(room.game) != seat_idx:
+            return []
+        if seat_idx in room.bots:
+            return []
+
+        fallback_reason: str | None = None
+        permanent_bot = False
+        reasoning_changed: str | None = None
+        ai_reason: str | None = None
+        preset_id: str | None = None
+        emote_text: str | None = None
+        owner_notice: dict[str, Any] | None = None
+        latency_ms: int = 0
+
+        if isinstance(notice, Event):
+            if notice.kind == "AI_FALLBACK":
+                fallback_reason = str(notice.data.get("reason") or "TEMPORARY")
+        elif notice is not None:
+            fallback_reason = getattr(notice, "fallback_reason", None) or (
+                notice.get("fallback_reason") or notice.get("reason")
+                if isinstance(notice, dict)
+                else None
+            )
+            permanent_bot = bool(
+                getattr(notice, "permanent_bot", False)
+                or (notice.get("permanent_bot") if isinstance(notice, dict) else False)
+            )
+            reasoning_changed = getattr(notice, "reasoning_changed", None) or (
+                notice.get("reasoning_changed") if isinstance(notice, dict) else None
+            )
+            ai_reason = getattr(notice, "ai_reason", None) or (
+                notice.get("ai_reason") if isinstance(notice, dict) else None
+            )
+            preset_id = getattr(notice, "preset_id", None) or (
+                notice.get("preset_id") if isinstance(notice, dict) else None
+            )
+            emote_text = getattr(notice, "emote_text", None) or (
+                notice.get("emote_text") if isinstance(notice, dict) else None
+            )
+            owner_notice = getattr(notice, "owner_notice", None) or (
+                notice.get("owner_notice") if isinstance(notice, dict) else None
+            )
+            latency_ms = int(
+                getattr(notice, "latency_ms", 0)
+                or (notice.get("latency_ms", 0) if isinstance(notice, dict) else 0)
+                or 0
+            )
+
+        action_msg = dict(msg)
+        if preset_id and "preset_id" not in action_msg:
+            action_msg["preset_id"] = preset_id
+
+        fallback_event = (
+            Event("AI_FALLBACK", {"player": seat_idx, "reason": fallback_reason})
+            if fallback_reason
+            else None
+        )
+
+        tracker = self._room_trackers.get(room.code)
+        if tracker is not None and ai_reason:
+            tracker.ai_reasons[seat_idx] = str(ai_reason)
+
+        if permanent_bot:
+            ai_seat.status = AiSeatStatus.FALLBACK
+
+        if reasoning_changed:
+            ai_seat.supports_reasoning = False
+
+        if tracker is not None and seat_idx in tracker.stats and not fallback_reason:
+            tracker.stats[seat_idx].calls += 1
+            tracker.stats[seat_idx].total_latency_ms += max(0, latency_ms)
+
+        try:
+            out = self.lobby._act(room, seat_idx, action_msg, fallback_event)
+        except (ProtocolError, IllegalAction):
+            if tracker is not None and seat_idx in tracker.stats and not fallback_reason:
+                tracker.stats[seat_idx].calls = max(0, tracker.stats[seat_idx].calls - 1)
+                tracker.stats[seat_idx].total_latency_ms = max(
+                    0, tracker.stats[seat_idx].total_latency_ms - max(0, latency_ms)
+                )
+            return []
+
+        if reasoning_changed:
+            rc_msg = {
+                "type": "game_event",
+                "kind": "AI_REASONING_CHANGED",
+                "data": {
+                    "player": seat_idx,
+                    "reasoning": reasoning_changed,
+                },
+            }
+            for _, r_sid in self.lobby._receivers(room):
+                if not self.is_ai_seat(r_sid):
+                    out.append((r_sid, rc_msg))
+            for spec_sid in self._connected_spectators(room):
+                out.append((spec_sid, rc_msg))
+
+        if owner_notice and isinstance(owner_notice, dict):
+            owner_sid = ai_seat.owner_sid
+            if owner_sid in self.lobby.sessions and self.lobby.sessions[owner_sid].connected:
+                notice_payload = dict(owner_notice)
+                notice_payload.setdefault("type", "ai_notice")
+                notice_payload.setdefault("ai_id", ai_seat.ai_id)
+                out.append((owner_sid, notice_payload))
+
+        return out
+
+    def on_game_finish(self, room: Room, game: Game) -> Outbox:
+        from .runner import AiSeatStats, compute_post_game_awards
+        from .seat import AiSeatStatus
+
+        loser_sid = room.seats[game.loser]
+        if room.last_result is not None:
+            room.last_result["ai"] = self.is_ai_seat(loser_sid)
+
+        tracker = self._room_trackers.pop(room.code, None)
+        game_id = tracker.game_id if tracker is not None else f"{room.code}:{room.action_seq}"
+        if self.runner is not None:
+            self.runner.cancel_game(game_id)
+
+        ai_seats = self._room_ai_seats.get(room.code, [])
+        by_sid = {st.session_id: st for st in ai_seats}
+
+        ai_stats_list: list[dict[str, Any]] = []
+        owner_usage_items: dict[str, list[dict[str, Any]]] = {}
+
+        # 같은 인증 정보를 여러 AI 좌석이 공유할 때 토큰 배분을 위한 호출 수 합산
+        cred_total_calls: dict[str, int] = {}
+        seat_merged_stats: dict[int, AiSeatStats] = {}
+
+        for idx, sid in enumerate(room.seats):
+            ai_seat = by_sid.get(sid)
+            if ai_seat is None:
+                continue
+            tracked = tracker.stats.get(idx) if tracker is not None else None
+            runner_st = self.runner.get_stats(sid) if self.runner is not None else None
+            use_runner_calls = runner_st is not None and runner_st.calls > 0
+
+            merged = AiSeatStats(
+                calls=runner_st.calls if use_runner_calls else (tracked.calls if tracked else 0),
+                total_latency_ms=(
+                    runner_st.total_latency_ms
+                    if use_runner_calls
+                    else (tracked.total_latency_ms if tracked else 0)
+                ),
+                bluff_attempts=tracked.bluff_attempts if tracked is not None else 0,
+                bluff_successes=tracked.bluff_successes if tracked is not None else 0,
+                challenge_attempts=tracked.challenge_attempts if tracked is not None else 0,
+                challenge_hits=tracked.challenge_hits if tracked is not None else 0,
+            )
+            seat_merged_stats[idx] = merged
+            cred_total_calls[ai_seat.credential_id] = (
+                cred_total_calls.get(ai_seat.credential_id, 0) + max(1, merged.calls)
+            )
+
+        for idx, sid in enumerate(room.seats):
+            ai_seat = by_sid.get(sid)
+            if ai_seat is None:
+                continue
+            merged = seat_merged_stats[idx]
+            stat_dict = merged.to_dict(idx, ai_seat)
+            ai_stats_list.append(stat_dict)
+
+            g_usage = self.limiter.get_game_usage(ai_seat.credential_id, game_id)
+            calls = merged.calls if merged.calls > 0 else g_usage.calls
+            denom = max(1, cred_total_calls.get(ai_seat.credential_id, 1))
+            weight = max(1, merged.calls) / denom if (g_usage.calls > 0 or merged.calls > 0) else 1.0
+            in_tok = int(round(g_usage.input_tokens * weight)) if len(by_sid) > 1 else g_usage.input_tokens
+            out_tok = int(round(g_usage.output_tokens * weight)) if len(by_sid) > 1 else g_usage.output_tokens
+
+            owner_usage_items.setdefault(ai_seat.owner_sid, []).append(
+                {
+                    "ai_id": ai_seat.ai_id,
+                    "seat": idx,
+                    "nickname": ai_seat.nickname,
+                    "model_label": ai_seat.model_label or ai_seat.model_key,
+                    "calls": calls,
+                    "input_tokens": in_tok,
+                    "output_tokens": out_tok,
+                    "total_tokens": in_tok + out_tok,
+                    "avg_latency_ms": merged.avg_latency_ms,
+                    "bluff_attempts": merged.bluff_attempts,
+                    "bluff_successes": merged.bluff_successes,
+                    "challenge_attempts": merged.challenge_attempts,
+                    "challenge_hits": merged.challenge_hits,
+                }
+            )
+
+        awards = compute_post_game_awards(ai_stats_list)
+        if room.last_result is not None:
+            room.last_result["ai_stats"] = ai_stats_list
+            room.last_result["ai_awards"] = awards
+
+        out: Outbox = []
+        for owner_sid, items in owner_usage_items.items():
+            for item in items:
+                matched_stat = next(
+                    (s for s in ai_stats_list if s.get("ai_id") == item["ai_id"]),
+                    None,
+                )
+                item["awards"] = list(matched_stat.get("awards", [])) if matched_stat else []
+            if owner_sid in self.lobby.sessions and self.lobby.sessions[owner_sid].connected:
+                out.append(
+                    (
+                        owner_sid,
+                        {
+                            "type": "ai_usage",
+                            "items": items,
+                            "awards": awards,
+                        },
+                    )
+                )
+
+        self.limiter.clear_game(game_id)
+
+        # 게임 중 소유자가 나간 AI 좌석은 대기실 복귀 시 정리하고, 남은 좌석은 READY로 초기화
+        remaining_seats: list[Any] = []
+        for st in ai_seats:
+            if st.owner_sid in room.members:
+                st.status = AiSeatStatus.READY
+                st.nickname = ""
+                remaining_seats.append(st)
+        self._room_ai_seats[room.code] = remaining_seats
+        return out
+
+    def on_session_expire(self, session: Session) -> None:
+        wallet = self._session_wallets.pop(session.id, None)
+        if wallet is not None:
+            wallet.close()
+
+    # ---- 내부 탐색 헬퍼 ----
+
+    def _find_ai_seat_in_room(self, room_code: str, ai_sid: str) -> Any | None:
+        key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
+        for st in self._room_ai_seats.get(room_code, []):
+            if st.session_id == key:
+                return st
+        return None
+
+    def _find_playing_room_and_seat(
+        self,
+        ai_sid: str,
+    ) -> tuple[Room, int, Any] | None:
+        if self.lobby is None:
+            return None
+        key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
+        for room in self.lobby.rooms.values():
+            if room.game is not None and key in room.seats:
+                seat_idx = room.seats.index(key)
+                ai_seat = self._find_ai_seat_in_room(room.code, key)
+                if ai_seat is not None:
+                    return room, seat_idx, ai_seat
+        return None

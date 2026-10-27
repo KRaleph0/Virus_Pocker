@@ -170,11 +170,19 @@ class ProviderRegistry:
 
         probed = await adapter.probe_model(clean_mid, secret, meta=meta)
 
-        existing_key = f"{prov}/{probed.model_id}"
-        existing = self.catalog.get(existing_key)
-        if existing is not None and not existing.is_dynamic:
-            existing.supports_reasoning = probed.supports_reasoning
-            return existing
+        candidate_keys = [f"{prov}/{probed.model_id}"]
+        if probed.model_id.lower().startswith("xai/"):
+            candidate_keys.append(f"{prov}/{probed.model_id[4:]}")
+        elif probed.model_id.lower().startswith("deepseek-ai/"):
+            short_ds = probed.model_id[len("deepseek-ai/"):]
+            if short_ds.lower().endswith("-maas"):
+                short_ds = short_ds[:-5]
+            candidate_keys.append(f"{prov}/{short_ds}")
+        for cand_key in candidate_keys:
+            existing = self.catalog.get(cand_key)
+            if existing is not None and not existing.is_dynamic:
+                existing.supports_reasoning = probed.supports_reasoning
+                return existing
 
         dyn_spec = synthesize_dynamic_model(
             model_id=probed.model_id,
@@ -184,3 +192,88 @@ class ProviderRegistry:
         dyn_spec.supports_reasoning = probed.supports_reasoning
         self.catalog.add(dyn_spec)
         return dyn_spec
+
+    def recommend_quick_setup(
+        self,
+        provider: str,
+        discovered_models: list[ModelSpec] | None = None,
+    ) -> dict[str, Any]:
+        """공급자별 추천 대표 모델 및 안전 한도 프리셋을 반환한다."""
+        return recommend_quick_setup(
+            provider=provider,
+            discovered_models=discovered_models,
+            catalog=self.catalog,
+        )
+
+
+_PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
+    "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-4-argon"),
+    "openai": ("openai/gpt-6.1-sol", "openai/gpt-6-astra", "openai/gpt-6-luna"),
+    "anthropic": (
+        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-fable-5-1",
+        "anthropic/claude-haiku-5-5",
+    ),
+    "vertex": (
+        "vertex/gemini-4-argon",
+        "vertex/gemini-3.8-flash",
+        "vertex/claude-opus-5-5",
+        "vertex/claude-fable-5-1",
+        "vertex/grok-4.7",
+        "vertex/deepseek-v4.1-flash-1017",
+        "vertex/claude-sonnet-5-5",
+    ),
+}
+
+
+_DEFAULT_QUICK_LIMITS: dict[str, dict[str, Any]] = {
+    "gemini": {"preset": "gemini_free", "rpm": 10, "rpd": 250, "per_game": 40, "reset_utc_hour": 8},
+    "openai": {"preset": "openai_default", "rpm": 30, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
+    "anthropic": {"preset": "anthropic_default", "rpm": 20, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
+    "vertex": {"preset": "custom", "rpm": 15, "rpd": 300, "per_game": 50, "reset_utc_hour": 0},
+}
+
+
+def recommend_quick_setup(
+    provider: str,
+    discovered_models: list[ModelSpec] | None = None,
+    catalog: ModelCatalog | None = None,
+) -> dict[str, Any]:
+    """모바일 원탭 빠른 시작을 위해 공급자에 맞는 추천 대표 모델, 추론 수준, 페르소나, 한도 프리셋을 반환한다."""
+    prov = (provider or "").strip().lower()
+    if prov not in ("gemini", "openai", "anthropic", "vertex"):
+        raise AiError(AiErrorKind.MODEL, f"지원하지 않는 공급자입니다: {provider}")
+
+    cat = catalog if catalog is not None else load_catalog()
+    candidates = list(discovered_models) if discovered_models else [
+        s for s in cat.all()
+        if not s.is_dynamic and (
+            (prov == "vertex" and (s.endpoint == "vertex" or s.key.startswith("vertex/")))
+            or (prov != "vertex" and s.provider == prov and s.endpoint == prov)
+        )
+    ]
+
+    chosen: ModelSpec | None = None
+    by_key = {m.key: m for m in candidates}
+    for pref_key in _PREFERRED_MODEL_KEYS.get(prov, ()):
+        if pref_key in by_key:
+            chosen = by_key[pref_key]
+            break
+        cat_match = cat.get(pref_key)
+        if cat_match is not None and not discovered_models:
+            chosen = cat_match
+            break
+
+    if chosen is None and candidates:
+        chosen = candidates[0]
+
+    limits = dict(_DEFAULT_QUICK_LIMITS[prov])
+    return {
+        "provider": prov,
+        "recommended_model_key": chosen.key if chosen else "",
+        "recommended_model_label": chosen.label if chosen else "",
+        "recommended_reasoning": "medium" if (chosen is None or chosen.supports_reasoning) else "default",
+        "recommended_persona": "balanced",
+        "recommended_limits": limits,
+    }

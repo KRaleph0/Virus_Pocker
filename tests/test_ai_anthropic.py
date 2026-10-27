@@ -50,7 +50,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
 
     def test_thinking_payload_omits_temperature_and_enforces_max_tokens_over_budget(self) -> None:
         """thinking 활성화 시 temperature 제외 및 max_tokens > budget_tokens 보장을 검증한다."""
-        spec_adaptive = self.catalog.get("anthropic/claude-3-7-sonnet")
+        spec_adaptive = self.catalog.get("anthropic/claude-sonnet-5-5")
         self.assertIsNotNone(spec_adaptive)
         assert spec_adaptive is not None
 
@@ -62,7 +62,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
             timeout_s=30.0,
         )
         payload = build_anthropic_payload(req, is_vertex=False)
-        self.assertEqual(payload["model"], "claude-3-7-sonnet-20250219")
+        self.assertEqual(payload["model"], "claude-sonnet-5-5")
         self.assertEqual(payload["thinking"], {"type": "adaptive"})
         self.assertEqual(payload["output_config"], {"effort": "high"})
         self.assertNotIn("temperature", payload)
@@ -72,7 +72,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
             key="anthropic/claude-budget-test",
             provider="anthropic",
             endpoint="anthropic",
-            model_id="claude-3-7-sonnet-20250219",
+            model_id="claude-sonnet-5-5",
             label="Claude Budget Test",
             icon_key="claude",
             reasoning={
@@ -130,7 +130,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
         provider = AnthropicProvider(http_client=client)
 
         # 1) Anthropic 직접 API 호출
-        spec_direct = self.catalog.get("anthropic/claude-3-7-sonnet")
+        spec_direct = self.catalog.get("anthropic/claude-sonnet-5-5")
         assert spec_direct is not None
         req_direct = ProviderRequest(
             model=spec_direct,

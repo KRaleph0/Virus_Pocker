@@ -40,11 +40,6 @@ async def lifespan(_: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="Virus Poker", lifespan=lifespan)
-lobby = Lobby()
-connections: dict[str, "Connection"] = {}
-
-
 class Connection:
     """세션 1개의 송신 큐. 보내는 순서를 지키기 위해 전송은 전용 태스크 하나가 맡는다."""
 
@@ -64,10 +59,40 @@ class Connection:
 
 
 def dispatch(out: Outbox) -> None:
+    runner = getattr(getattr(lobby, "hooks", None), "runner", None)
     for sid, msg in out:
+        if isinstance(sid, str) and sid.startswith("ai:"):
+            if runner is not None:
+                runner.feed(sid, msg)
+            continue
         conn = connections.get(sid)
         if conn is not None:
             conn.queue.put_nowait(msg)
+
+
+def _create_default_lobby() -> Lobby:
+    """AI 패키지와 환경 변수(VP_CREDENTIAL_KEY)가 준비된 경우에만 AI Hook과 실행기를 연결한다."""
+    try:
+        from virus_poker.ai import AI_AVAILABLE
+
+        if AI_AVAILABLE:
+            from virus_poker.ai.credentials import load_master_key_from_env
+            from virus_poker.ai.hooks import AiLobbyHooks
+
+            master_key = load_master_key_from_env()
+            if master_key is not None:
+                hooks = AiLobbyHooks(master_key=master_key, async_dispatch=dispatch)
+                inst = Lobby(hooks=hooks)
+                hooks.build_runner()
+                return inst
+    except Exception:
+        log.exception("AI 로비 초기화 실패 — 기본 로비로 동작합니다")
+    return Lobby()
+
+
+app = FastAPI(title="Virus Poker", lifespan=lifespan)
+lobby = _create_default_lobby()
+connections: dict[str, Connection] = {}
 
 
 @app.get("/health")

@@ -64,6 +64,12 @@ def spectator_view(
             "seen_by": sorted(t.seen_by),
             "card": card_json(t.card) if reveal else None,
         }
+        if reveal and t.card is not None:
+            is_bluff = t.card.virus != t.claim
+            transfer_out["is_bluff"] = is_bluff
+            transfer_out["verdict_badge"] = "BLUFF" if is_bluff else "TRUTH"
+            transfer_out["verdict_label"] = "블러핑!" if is_bluff else "진실"
+
 
     out: dict[str, Any] = {
         "phase": game.phase.value,

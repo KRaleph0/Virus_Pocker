@@ -1,5 +1,38 @@
 [
   {
+    "key": "gemini/gemini-4-argon",
+    "provider": "gemini",
+    "endpoint": "gemini",
+    "model_id": "gemini-4-argon",
+    "label": "Gemini 4 Argon",
+    "icon_key": "gemini",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "thinking_config": {
+          "thinking_level": "low"
+        }
+      },
+      "medium": {
+        "thinking_config": {
+          "thinking_level": "medium"
+        }
+      },
+      "high": {
+        "thinking_config": {
+          "thinking_level": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://ai.google.dev/gemini-api/docs"
+  },
+  {
     "key": "gemini/gemini-3.8-flash",
     "provider": "gemini",
     "endpoint": "gemini",
@@ -25,12 +58,45 @@
       }
     },
     "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
+      "low": 25,
+      "medium": 35,
+      "high": 40
     },
     "verified_at": "2026-10-18",
     "doc_url": "https://ai.google.dev/gemini-api/docs"
+  },
+  {
+    "key": "vertex/gemini-4-argon",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "gemini-4-argon",
+    "label": "Gemini 4 Argon",
+    "icon_key": "gemini",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "thinking_config": {
+          "thinking_level": "low"
+        }
+      },
+      "medium": {
+        "thinking_config": {
+          "thinking_level": "medium"
+        }
+      },
+      "high": {
+        "thinking_config": {
+          "thinking_level": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/models"
   },
   {
     "key": "vertex/gemini-3.8-flash",
@@ -58,85 +124,73 @@
       }
     },
     "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
+      "low": 25,
+      "medium": 35,
+      "high": 40
     },
-    "verified_at": "2026-10-15",
+    "verified_at": "2026-10-18",
     "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/models"
   },
   {
-    "key": "gemini/gemini-2.5-flash",
-    "provider": "gemini",
-    "endpoint": "gemini",
-    "model_id": "gemini-2.5-flash",
-    "label": "Gemini 2.5 Flash",
-    "icon_key": "gemini",
-    "tier": "standard",
-    "reasoning": {
-      "low": {
-        "thinking_config": {
-          "thinking_budget": 1024
-        }
-      },
-      "medium": {
-        "thinking_config": {
-          "thinking_budget": 4096
-        }
-      },
-      "high": {
-        "thinking_config": {
-          "thinking_budget": 16384
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
-    },
-    "verified_at": "2026-10-15",
-    "doc_url": "https://ai.google.dev/gemini-api/docs"
-  },
-  {
-    "key": "vertex/gemini-2.5-flash",
+    "key": "vertex/grok-4.7",
     "provider": "vertex",
     "endpoint": "vertex",
-    "model_id": "gemini-2.5-flash",
-    "label": "Gemini 2.5 Flash",
-    "icon_key": "gemini",
-    "tier": "standard",
+    "model_id": "xai/grok-4.7",
+    "label": "Grok 4.7",
+    "icon_key": "grok",
+    "tier": "flagship",
     "reasoning": {
       "low": {
-        "thinking_config": {
-          "thinking_budget": 1024
-        }
+        "reasoning_effort": "low"
       },
       "medium": {
-        "thinking_config": {
-          "thinking_budget": 4096
-        }
+        "reasoning_effort": "medium"
       },
       "high": {
-        "thinking_config": {
-          "thinking_budget": 16384
-        }
+        "reasoning_effort": "high"
       }
     },
     "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
+      "low": 25,
+      "medium": 35,
+      "high": 40
     },
-    "verified_at": "2026-10-15",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/models"
+    "verified_at": "2026-10-18",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models"
   },
   {
-    "key": "anthropic/claude-3-7-sonnet",
+    "key": "vertex/deepseek-v4.1-flash-1017",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
+    "label": "DeepSeek 4.1 Flash (1017)",
+    "icon_key": "deepseek",
+    "tier": "standard",
+    "reasoning": {
+      "low": {
+        "reasoning_effort": "low"
+      },
+      "medium": {
+        "reasoning_effort": "medium"
+      },
+      "high": {
+        "reasoning_effort": "high"
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models"
+  },
+  {
+    "key": "vertex/claude-fable-5-1",
     "provider": "anthropic",
-    "endpoint": "anthropic",
-    "model_id": "claude-3-7-sonnet-20250219",
-    "label": "Claude 3.7 Sonnet",
+    "endpoint": "vertex",
+    "model_id": "claude-fable-5-1",
+    "label": "Claude Fable 5.1",
     "icon_key": "claude",
     "tier": "flagship",
     "reasoning": {
@@ -166,12 +220,12 @@
       }
     },
     "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
+      "low": 25,
+      "medium": 35,
+      "high": 40
     },
-    "verified_at": "2026-10-15",
-    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
+    "verified_at": "2026-10-18",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
   },
   {
     "key": "vertex/claude-opus-5-5",
@@ -208,19 +262,271 @@
       }
     },
     "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
+      "low": 25,
+      "medium": 35,
+      "high": 40
     },
-    "verified_at": "2026-10-15",
+    "verified_at": "2026-10-18",
     "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
   },
   {
-    "key": "openai/gpt-4o",
+    "key": "vertex/claude-sonnet-5-5",
+    "provider": "anthropic",
+    "endpoint": "vertex",
+    "model_id": "claude-sonnet-5-5",
+    "label": "Claude Sonnet 5.5",
+    "icon_key": "claude",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
+  },
+  {
+    "key": "vertex/claude-haiku-5-5",
+    "provider": "anthropic",
+    "endpoint": "vertex",
+    "model_id": "claude-haiku-5-5",
+    "label": "Claude Haiku 5.5",
+    "icon_key": "claude",
+    "tier": "standard",
+    "reasoning": {
+      "low": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 30,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
+  },
+  {
+    "key": "anthropic/claude-fable-5-1",
+    "provider": "anthropic",
+    "endpoint": "anthropic",
+    "model_id": "claude-fable-5-1",
+    "label": "Claude Fable 5.1",
+    "icon_key": "claude",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
+  },
+  {
+    "key": "anthropic/claude-opus-5-5",
+    "provider": "anthropic",
+    "endpoint": "anthropic",
+    "model_id": "claude-opus-5-5",
+    "label": "Claude Opus 5.5",
+    "icon_key": "claude",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
+  },
+  {
+    "key": "anthropic/claude-sonnet-5-5",
+    "provider": "anthropic",
+    "endpoint": "anthropic",
+    "model_id": "claude-sonnet-5-5",
+    "label": "Claude Sonnet 5.5",
+    "icon_key": "claude",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
+  },
+  {
+    "key": "anthropic/claude-haiku-5-5",
+    "provider": "anthropic",
+    "endpoint": "anthropic",
+    "model_id": "claude-haiku-5-5",
+    "label": "Claude Haiku 5.5",
+    "icon_key": "claude",
+    "tier": "standard",
+    "reasoning": {
+      "low": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "thinking": {
+          "type": "adaptive"
+        },
+        "output_config": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 30,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
+  },
+  {
+    "key": "openai/gpt-6-astra",
     "provider": "openai",
     "endpoint": "openai",
-    "model_id": "gpt-4o",
-    "label": "GPT-4o",
+    "model_id": "gpt-6-astra",
+    "label": "GPT-6 Astra",
     "icon_key": "gpt",
     "tier": "flagship",
     "reasoning": {
@@ -241,11 +547,77 @@
       }
     },
     "timeout_s": {
-      "low": 30,
-      "medium": 30,
-      "high": 60
+      "low": 25,
+      "medium": 35,
+      "high": 40
     },
-    "verified_at": "2026-10-15",
+    "verified_at": "2026-10-18",
+    "doc_url": "https://platform.openai.com/docs/models"
+  },
+  {
+    "key": "openai/gpt-6.1-sol",
+    "provider": "openai",
+    "endpoint": "openai",
+    "model_id": "gpt-6.1-sol",
+    "label": "GPT-6.1 Sol",
+    "icon_key": "gpt",
+    "tier": "flagship",
+    "reasoning": {
+      "low": {
+        "reasoning": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
+    "doc_url": "https://platform.openai.com/docs/models"
+  },
+  {
+    "key": "openai/gpt-6-luna",
+    "provider": "openai",
+    "endpoint": "openai",
+    "model_id": "gpt-6-luna",
+    "label": "GPT-6 Luna",
+    "icon_key": "gpt",
+    "tier": "standard",
+    "reasoning": {
+      "low": {
+        "reasoning": {
+          "effort": "low"
+        }
+      },
+      "medium": {
+        "reasoning": {
+          "effort": "medium"
+        }
+      },
+      "high": {
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    "timeout_s": {
+      "low": 25,
+      "medium": 30,
+      "high": 40
+    },
+    "verified_at": "2026-10-18",
     "doc_url": "https://platform.openai.com/docs/models"
   }
 ]
