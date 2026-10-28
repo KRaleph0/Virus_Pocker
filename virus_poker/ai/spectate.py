@@ -79,6 +79,9 @@ def spectator_view(
         "transfer": transfer_out,
         "loser": game.loser,
         "loss_reason": game.loss_reason,
+        "exploit_kinds": [kind.value for kind in game.exploit_kinds],
+        "banned_exploits": [kind.value for kind in game.banned_exploits],
+        "captcha_armed": game.captcha_armed,
     }
     if reveal:
         out["ai_reasons"] = {int(k): str(v) for k, v in (ai_reasons or {}).items()}

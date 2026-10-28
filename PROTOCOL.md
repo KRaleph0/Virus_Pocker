@@ -269,6 +269,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `room.last_result.ai_stats[].highlight_reason`, `highlight_label` | 방 전원 | 선택적 대표 판단 근거와 장면 설명. 블러핑 성공·가짜 선언 적중을 우선하며 없으면 마지막 AI 판단. 판 종료 후에만 공개, 한 줄 최대 240자, 근거 없는 대리 행동은 이전 근거 재사용 안 함 |
 | `game_state.seats[i].ai` | 좌석별 / 관전자 | AI 좌석이면 `{ai_id, nickname, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner_nickname, status, subtitle, thinking_hint?}`, 사람이면 `null` |
 | `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal`. `reveal == true`(사람 0명 + 전체 공개 설정)일 때만 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`), `ai_reasons: {seat: str}` 포함 |
+| `spectator_state.view.exploit_kinds`, `banned_exploits`, `captcha_armed` | 관전자 | 공개 로테이션 종류·제외 종류·현재 캡차 적용 여부. `reveal`과 무관하게 제공하며, 보유 익스플로잇의 종류·카드 ID 공개 여부는 기존 `reveal` 정책 유지. 이전 서버에서 이 필드가 없으면 빈 목록·`false`로 해석 |
 | `ai_notice` | 소유자 본인 | `ai_id`, `kind`, `message` — 오류·한도 도달 상세 안내 |
 | `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
 
