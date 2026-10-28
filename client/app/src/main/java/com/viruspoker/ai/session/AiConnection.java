@@ -1,0 +1,40 @@
+package com.viruspoker.ai.session;
+
+import android.content.Context;
+import com.viruspoker.ai.model.AiJson;
+import com.viruspoker.ai.wallet.AiWalletManager;
+import com.viruspoker.net.ServerConnection;
+import org.json.JSONObject;
+
+/** 앱의 기존 WebSocket을 공유한다. Activity나 비밀 입력값은 보관하지 않는다. */
+public final class AiConnection implements ServerConnection.Listener {
+    private static AiConnection instance;
+    public final AiWalletManager wallet;
+    public final AiSession session;
+
+    private AiConnection(Context context, ServerConnection connection) {
+        wallet = AiWalletManager.getInstance(context.getApplicationContext());
+        session = new AiSession(wallet, connection::sendJson);
+        connection.addListener(this);
+    }
+
+    public static void attach(Context context, ServerConnection connection) {
+        if (instance == null) instance = new AiConnection(context, connection);
+    }
+
+    public static AiConnection get(Context context) {
+        ServerConnection.get(context);
+        return instance;
+    }
+
+    @Override public void onConnectionState(ServerConnection.State state) {
+        if (state != ServerConnection.State.CONNECTED) session.disconnected();
+    }
+
+    @Override public void onMessage(String type, JSONObject message) {
+        if ("welcome".equals(type)) session.welcome();
+        else if ("ai_wallet".equals(type) || "ai_models".equals(type) || "error".equals(type)) {
+            session.receive(AiJson.parseObject(message.toString()));
+        }
+    }
+}

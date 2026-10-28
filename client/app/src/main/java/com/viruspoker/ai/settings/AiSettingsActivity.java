@@ -30,6 +30,9 @@ import com.viruspoker.ai.model.CredentialSummary;
 import com.viruspoker.ai.model.ModelInfo;
 import com.viruspoker.ai.wallet.AiWalletManager;
 import com.viruspoker.game.PixelUi;
+import com.viruspoker.ai.session.AiConnection;
+import com.viruspoker.net.ServerConnection;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,7 +54,7 @@ import java.util.List;
  *       <b>[별칭·한도 수정]</b>, <b>[삭제]</b> 기능을 제공한다.</li>
  * </ul>
  */
-public final class AiSettingsActivity extends AppCompatActivity implements AiSettingsController.View {
+public final class AiSettingsActivity extends AppCompatActivity implements AiSettingsController.View, ServerConnection.Listener {
 
     private static final int REQ_OPEN_VERTEX_JSON = 4301;
     private static final int MAX_JSON_FILE_BYTES = 64 * 1024;
@@ -66,12 +69,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     private static final int COLOR_DANGER = 0xFFFF5252;
     private static final int COLOR_ACCENT_BLUE = 0xFF1565C0;
 
-    private static volatile AiWalletManager.MessageSender sharedMessageSender;
-
-    /** WebSocket 클라이언트가 연결되었을 때 전역 메시지 송신 콜백을 주입한다. */
-    public static void setSharedMessageSender(AiWalletManager.MessageSender sender) {
-        sharedMessageSender = sender;
-    }
+    private ServerConnection connection;
+    private AiConnection aiConnection;
 
     private AiWalletManager walletManager;
     private AiSettingsController controller;
@@ -115,12 +114,36 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
                 WindowManager.LayoutParams.FLAG_SECURE
         );
 
-        walletManager = AiWalletManager.getInstance(this);
-        controller = new AiSettingsController(walletManager, sharedMessageSender, this);
+        connection = ServerConnection.get(this);
+        aiConnection = AiConnection.get(this);
+        walletManager = aiConnection.wallet;
+        controller = new AiSettingsController(walletManager, aiConnection.session, this);
+        controller.useExternalSession();
 
         setContentView(buildRootLayout());
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
         controller.attachView(this);
-        controller.requestInitialSync();
+        connection.addListener(this);
+        aiConnection.session.synchronize();
+        showStatusMessage(aiConnection.session.statusText());
+    }
+
+    @Override protected void onStop() {
+        connection.removeListener(this);
+        controller.detachView();
+        clearSecretInputImmediately();
+        super.onStop();
+    }
+
+    @Override public void onConnectionState(ServerConnection.State state) {
+        showStatusMessage(aiConnection.session.statusText());
+    }
+
+    @Override public void onMessage(String type, JSONObject message) {
+        if (type.startsWith("ai_") || "error".equals(type)) controller.handleServerMessage(message.toString());
     }
 
     @Override
@@ -207,6 +230,12 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         Button backBtn = makePixelButton("← 닫기", PixelUi.Tone.WHITE);
         backBtn.setOnClickListener(v -> finish());
         bar.addView(backBtn);
+        Button retry = makePixelButton("지갑 다시 연결", PixelUi.Tone.WHITE);
+        retry.setOnClickListener(v -> {
+            aiConnection.session.synchronize();
+            showStatusMessage(aiConnection.session.statusText());
+        });
+        bar.addView(retry);
 
         TextView title = makeText("AI 연결 · 지갑 설정", 18, COLOR_TEXT, true);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(

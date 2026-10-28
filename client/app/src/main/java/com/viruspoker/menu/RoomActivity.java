@@ -22,6 +22,12 @@ import com.viruspoker.game.PixelUi;
 import com.viruspoker.model.RoomInfo;
 import com.viruspoker.net.Protocol;
 import com.viruspoker.net.ServerConnection;
+import com.viruspoker.ai.lobby.AiRoomState;
+import com.viruspoker.ai.lobby.AiSeatSheet;
+import com.viruspoker.ai.model.AiJson;
+import com.viruspoker.ai.model.AiSeatInfo;
+import com.viruspoker.ai.model.AiProtocolMessages;
+import com.viruspoker.ai.settings.AiSettingsActivity;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -30,7 +36,7 @@ import org.json.JSONObject;
  * 대기실: 방 코드(누르면 복사), 공개/비공개·익스플로잇 켬/끔 전환(방장), 참가자 자리, 게임 시작(방장), 나가기.
  * 방이 게임 중(PLAYING)이 되면 인게임 화면(온라인 모드)을 연다. 판이 끝나면 서버가 방을 대기실로 돌려놓는다.
  *
- * AI 좌석·관전자 UI(요청서 진행 예정)는 빈 자리 칸과 좌석 카드에 붙일 수 있게 자리를 나눠 두었다.
+ * AI 좌석은 서버의 소유자·방장 권한에 따라 편집하며 관전자는 정원에서 제외한다.
  */
 public class RoomActivity extends AppCompatActivity implements ServerConnection.Listener {
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -44,6 +50,11 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private Button btnPublic;
     private Button btnExploits;
     private Button btnStart;
+    private Button btnRole;
+    private Button btnReveal;
+    private TextView spectators;
+    private AiRoomState aiRoom;
+    private AiSeatSheet aiSheet;
     private LinearLayout seatGrid;
 
     private RoomInfo room;
@@ -54,7 +65,14 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private final Runnable countdown = new Runnable() {
         @Override
         public void run() {
-            if (room != null) renderSeats();
+            if (room != null) {
+                for (RoomInfo.Member member : room.members) {
+                    if (!member.connected && member.reconnectSeconds >= 0) {
+                        renderSeats();
+                        break;
+                    }
+                }
+            }
             handler.postDelayed(this, 1000);
         }
     };
@@ -75,6 +93,9 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         btnPublic = findViewById(R.id.btnPublic);
         btnExploits = findViewById(R.id.btnExploits);
         btnStart = findViewById(R.id.btnStart);
+        btnRole = findViewById(R.id.btnRole);
+        btnReveal = findViewById(R.id.btnReveal);
+        spectators = findViewById(R.id.spectators);
         seatGrid = findViewById(R.id.seatGrid);
         PixelUi.boldText(roomName);
         PixelUi.boldText(roomCode);
@@ -83,6 +104,9 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         MenuUi.button(btnPublic, PixelUi.Tone.WHITE);
         MenuUi.button(btnExploits, PixelUi.Tone.PURPLE);
         MenuUi.button(btnStart, PixelUi.Tone.BLUE);
+        MenuUi.button(btnRole, PixelUi.Tone.WHITE);
+        MenuUi.button(btnReveal, PixelUi.Tone.PURPLE);
+        MenuUi.button(findViewById(R.id.btnAiSettings), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnLeave), PixelUi.Tone.RED);
 
         roomCode.setOnClickListener(v -> copyCode());
@@ -90,6 +114,14 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         btnExploits.setOnClickListener(v -> toggleExploits());
         btnStart.setOnClickListener(v -> send(simple("start_game")));
         findViewById(R.id.btnLeave).setOnClickListener(v -> leave());
+        findViewById(R.id.btnAiSettings).setOnClickListener(v -> startActivity(new Intent(this, AiSettingsActivity.class)));
+        btnRole.setOnClickListener(v -> {
+            if (aiRoom != null && !conn.sendJson(AiProtocolMessages.setRole(!aiRoom.isSpectator(conn.myId())))) say("서버에 연결되어 있지 않습니다");
+        });
+        btnReveal.setOnClickListener(v -> {
+            try { send(simple("update_room").put("reveal_to_spectators", !aiRoom.reveal)); }
+            catch (JSONException ignored) { }
+        });
     }
 
     @Override
@@ -109,6 +141,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
 
     @Override
     protected void onStop() {
+        if (aiSheet != null) aiSheet.dismiss();
         conn.removeListener(this);
         handler.removeCallbacks(countdown);
         super.onStop();
@@ -119,6 +152,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     @Override
     public void onConnectionState(ServerConnection.State state) {
         MenuUi.showConnection(connStatus, conn);
+        if (room != null) render();
     }
 
     @Override
@@ -133,6 +167,13 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
             case "error":
                 say(msg.optString("message"));
                 break;
+            case "spectator_state":
+                // 관전자에게 플레이어 조작 화면을 열지 않는다. 전용 관전 UI는 별도 블록에서 연결한다.
+                if (room != null && room.playing) {
+                    JSONObject view = msg.optJSONObject("view");
+                    say("관전 중 · " + (view == null ? "게임 진행 중" : "턴 " + view.optInt("turn", 1)));
+                }
+                break;
             default:
                 break;
         }
@@ -141,13 +182,14 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private void onRoom(JSONObject msg) {
         try {
             room = Protocol.room(msg);
+            aiRoom = new AiRoomState(AiJson.parseObject(msg.toString()));
         } catch (JSONException e) {
             say("방 정보를 읽지 못했습니다");
             return;
         }
         roomReceivedAt = SystemClock.elapsedRealtime();
         render();
-        if (room.playing && !gameLaunched) {
+        if (room.playing && !aiRoom.isSpectator(conn.myId()) && !gameLaunched) {
             gameLaunched = true;
             startActivity(new Intent(this, GameActivity.class).putExtra(GameActivity.EXTRA_ONLINE, true));
         }
@@ -157,32 +199,44 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
 
     private void render() {
         boolean host = room.host.equals(conn.myId());
+        boolean online = conn.state() == ServerConnection.State.CONNECTED;
+        boolean waiting = !room.playing && online;
         roomName.setText(room.name);
         roomCode.setText("코드 " + room.code);
         btnPublic.setText(room.isPublic ? "공개방" : "비공개방");
-        btnPublic.setEnabled(host);
+        btnPublic.setEnabled(host && waiting);
         btnExploits.setText(room.exploits ? "익스플로잇 켬" : "익스플로잇 끔");
-        btnExploits.setEnabled(host);
-        publicNote.setText(room.isPublic ? "로비 목록에 표시됩니다" : "코드로만 들어올 수 있습니다");
+        btnExploits.setEnabled(host && waiting);
+        btnReveal.setText(aiRoom.reveal ? "전체 공개 켬" : "전체 공개 끔");
+        btnReveal.setEnabled(host && waiting);
+        btnRole.setText(aiRoom.isSpectator(conn.myId()) ? "플레이어로 전환" : "관전자로 전환");
+        btnRole.setEnabled(waiting && (!aiRoom.isSpectator(conn.myId()) || aiRoom.canAdd()));
+        publicNote.setText("좌석 " + aiRoom.playerCount() + "/" + room.maxPlayers
+                + " · 관전자 " + aiRoom.spectatorCount() + "명 · "
+                + (aiRoom.reveal ? "사람 플레이어가 없는 판에서만 손패 전체 공개" : "관전자에게 공개 정보만 표시")
+                + (aiRoom.estimatedWait > 0 ? "\n같은 키 공유 시 한 수 예상 대기 약 " + (int) Math.ceil(aiRoom.estimatedWait) + "초" : ""));
 
         btnStart.setVisibility(host ? android.view.View.VISIBLE : android.view.View.GONE);
-        btnStart.setEnabled(room.members.size() >= 2);
+        btnStart.setEnabled(online && aiRoom.canStart(conn.myId()));
         if (room.lastResult != null && !room.lastResult.nickname.isEmpty()) {
             lastResult.setText("지난 판: " + room.lastResult.nickname + " 패배 — " + EventText.lossReason(room.lastResult.reason));
         } else {
             lastResult.setText("");
         }
-        if (!host) say("방장이 게임을 시작하기를 기다리는 중…");
-        else if (room.members.size() < 2) say("2명 이상이 모이면 시작할 수 있습니다. 코드를 눌러 복사해 친구에게 보내세요");
+        if (room.playing) say("게임 진행 중 · 관전자는 좌석을 차지하지 않습니다");
+        else if (!online) say("연결을 복구하면 대기실을 다시 사용할 수 있습니다");
+        else if (!host) say("방장이 게임을 시작하기를 기다리는 중…");
+        else if (aiRoom.playerCount() < 2) say("사람 또는 AI가 2명 이상이면 시작할 수 있습니다");
         else say("");
         renderSeats();
     }
 
-    /** 참가자 자리 + 빈 자리. (빈 자리 칸은 나중에 "AI 추가" 버튼 자리로 쓴다) */
+    /** 플레이어·AI만 좌석으로 표시하고 관전자는 별도 목록으로 표시한다. */
     private void renderSeats() {
         seatGrid.removeAllViews();
         int elapsed = (int) ((SystemClock.elapsedRealtime() - roomReceivedAt) / 1000);
         for (RoomInfo.Member m : room.members) {
+            if (aiRoom.isSpectator(m.id)) continue;
             String tag = m.id.equals(room.host) ? "방장" : "";
             if (m.id.equals(conn.myId())) tag = tag.isEmpty() ? "나" : tag + " · 나";
             String status;
@@ -196,9 +250,30 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
             seatGrid.addView(seatCard(m.nickname, tag, status, m.connected
                     ? PixelUi.SeatTone.ACTIVE : PixelUi.SeatTone.HOLDING, 1f));
         }
-        for (int i = room.members.size(); i < room.maxPlayers; i++) {
-            seatGrid.addView(seatCard("빈 자리", "", "", PixelUi.SeatTone.NORMAL, 0.5f));
+        for (AiSeatInfo seat : aiRoom.seats) {
+            boolean editable = aiRoom.canEdit(conn.myId(), seat);
+            boolean removable = aiRoom.canRemove(conn.myId(), seat);
+            LinearLayout card = seatCard(seat.modelLabel, seat.personaLabel,
+                    seat.ownerNickname + "\n" + (editable ? "눌러서 설정" : removable ? "눌러서 관리" : "AI 참가자"),
+                    PixelUi.SeatTone.TARGET, 1f);
+            card.setContentDescription(seat.modelLabel + " " + seat.personaLabel + " " + seat.ownerNickname + " 추가");
+            if ((editable || removable) && conn.state() == ServerConnection.State.CONNECTED) card.setOnClickListener(v -> openAiSheet(seat));
+            seatGrid.addView(card);
         }
+        for (int i = aiRoom.playerCount(); i < room.maxPlayers; i++) {
+            LinearLayout empty = seatCard("+ AI 추가", "빈 자리", "모델 · 성격 선택", PixelUi.SeatTone.NORMAL, 0.7f);
+            if (aiRoom.canAdd() && conn.state() == ServerConnection.State.CONNECTED) empty.setOnClickListener(v -> openAiSheet(null));
+            seatGrid.addView(empty);
+        }
+        StringBuilder names = new StringBuilder("관전자");
+        for (RoomInfo.Member m : room.members) if (aiRoom.isSpectator(m.id)) names.append(" · ").append(m.nickname);
+        spectators.setText(aiRoom.spectatorCount() == 0 ? "관전자가 없습니다" : names.toString());
+    }
+
+    private void openAiSheet(AiSeatInfo seat) {
+        if (aiSheet != null && aiSheet.isShowing()) return;
+        aiSheet = new AiSeatSheet(this, seat);
+        aiSheet.show();
     }
 
     private LinearLayout seatCard(String name, String tag, String status, PixelUi.SeatTone tone, float alpha) {
@@ -212,13 +287,13 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         TextView n = text(name, 15, 0xFFFFFFFF);
         PixelUi.boldText(n);
         n.setGravity(Gravity.CENTER);
-        n.setMaxLines(1);
+        n.setMaxLines(2);
         card.addView(n);
         if (!tag.isEmpty()) card.addView(text(tag, 12, 0xFFFFD54F));
         if (!status.isEmpty()) {
             card.addView(text(status, 12, status.startsWith("끊김") ? 0xFFFF5252 : 0xFF69F0AE));
         }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(104), dp(96));  // 6자리 × (104 + 8) = 672dp — 16:9 화면 폭 안
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), dp(130));
         lp.setMargins(dp(4), 0, dp(4), 0);
         card.setLayoutParams(lp);
         return card;

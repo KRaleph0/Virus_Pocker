@@ -1,142 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 대기실: 방 정보·코드·공개 전환 (위), 참가자 자리 (가운데), 나가기·시작 (아래). 16:9 안전영역 -->
+<!-- 작은 가로 화면에서도 좌석·설정 영역은 스크롤하고 주요 동작은 하단에 유지한다. -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/table_outer">
-
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/safeArea"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:background="@color/table"
-        android:padding="16dp"
-        app:layout_constraintBottom_toBottomOf="parent"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/table_outer">
+    <LinearLayout android:id="@+id/safeArea"
+        android:layout_width="0dp" android:layout_height="0dp" android:orientation="vertical"
+        android:padding="12dp" android:background="@color/table"
         app:layout_constraintDimensionRatio="16:9"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <TextView
-            android:id="@+id/roomName"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/text"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
-
-        <TextView
-            android:id="@+id/connStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/text_dim"
-            android:textSize="12sp"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
-
-        <!-- 방 코드 (누르면 복사) + 공개/비공개 + 익스플로잇 켬/끔 -->
-        <LinearLayout
-            android:id="@+id/codeRow"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/roomName">
-
-            <TextView
-                android:id="@+id/roomCode"
-                style="@style/MenuPanel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="18dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="18dp"
-                android:paddingBottom="8dp"
-                android:textColor="@color/hint"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnPublic"
-                style="@style/MenuButton"
-                android:layout_marginStart="10dp" />
-
-            <Button
-                android:id="@+id/btnExploits"
-                style="@style/MenuButton"
-                android:layout_marginStart="8dp" />
-
-            <TextView
-                android:id="@+id/publicNote"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:textColor="@color/text_dim"
-                android:textSize="12sp" />
+        app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <TextView android:id="@+id/roomName" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:textSize="20sp" android:textColor="@color/text" />
+            <TextView android:id="@+id/connStatus" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textSize="12sp" android:textColor="@color/text_dim" />
         </LinearLayout>
-
-        <!-- 참가자 자리 (빈 자리 포함). AI 좌석 추가 버튼은 빈 자리 칸에 붙일 예정 -->
-        <LinearLayout
-            android:id="@+id/seatGrid"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:orientation="horizontal"
-            app:layout_constraintBottom_toTopOf="@id/lastResult"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/codeRow" />
-
-        <TextView
-            android:id="@+id/lastResult"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:textColor="@color/text_dim"
-            android:textSize="13sp"
-            app:layout_constraintBottom_toTopOf="@id/buttonRow"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent" />
-
-        <LinearLayout
-            android:id="@+id/buttonRow"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            app:layout_constraintBottom_toTopOf="@id/message"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent">
-
-            <Button
-                android:id="@+id/btnLeave"
-                style="@style/MenuButton"
-                android:text="나가기" />
-
-            <Button
-                android:id="@+id/btnStart"
-                style="@style/MenuButton"
-                android:layout_marginStart="12dp"
-                android:minWidth="140dp"
-                android:text="게임 시작" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/message"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center"
-            android:minHeight="20dp"
-            android:textColor="@color/hint"
-            android:textSize="13sp"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent" />
-    </androidx.constraintlayout.widget.ConstraintLayout>
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical">
+                        <TextView android:id="@+id/roomCode" style="@style/MenuPanel" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:padding="12dp" android:textSize="16sp" android:textColor="@color/hint" />
+                        <Button android:id="@+id/btnPublic" style="@style/MenuButton" />
+                        <Button android:id="@+id/btnExploits" style="@style/MenuButton" />
+                        <Button android:id="@+id/btnReveal" style="@style/MenuButton" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+                <TextView android:id="@+id/publicNote" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:padding="4dp" android:textColor="@color/text_dim" android:textSize="12sp" />
+                <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true"
+                    android:paddingTop="6dp" android:paddingBottom="6dp">
+                    <LinearLayout android:id="@+id/seatGrid" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:orientation="horizontal" android:gravity="center" />
+                </HorizontalScrollView>
+                <TextView android:id="@+id/spectators" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textColor="@color/text_dim" android:textSize="12sp" android:padding="4dp" />
+                <TextView android:id="@+id/lastResult" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textColor="@color/hint" android:textSize="13sp" android:padding="4dp" />
+            </LinearLayout>
+        </ScrollView>
+        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center">
+                <Button android:id="@+id/btnLeave" style="@style/MenuButton" android:text="나가기" />
+                <Button android:id="@+id/btnAiSettings" style="@style/MenuButton" android:text="AI 연결" />
+                <Button android:id="@+id/btnRole" style="@style/MenuButton" android:text="관전자로 전환" />
+                <Button android:id="@+id/btnStart" style="@style/MenuButton" android:text="게임 시작" />
+            </LinearLayout>
+        </HorizontalScrollView>
+        <TextView android:id="@+id/message" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="20dp" android:gravity="center" android:textColor="@color/hint" android:textSize="12sp"
+            android:accessibilityLiveRegion="polite" />
+    </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

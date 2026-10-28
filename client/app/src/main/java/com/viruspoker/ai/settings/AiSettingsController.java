@@ -55,6 +55,10 @@ public final class AiSettingsController implements AiWalletManager.Listener {
     private final AiWalletManager walletManager;
     private AiWalletManager.MessageSender sender;
     private View view;
+    private boolean externalSession;
+
+    /** 앱 전역 세션이 지갑 동기화를 담당하는 실제 화면에서 사용한다. */
+    public void useExternalSession() { externalSession = true; }
 
     public AiSettingsController(
             AiWalletManager walletManager,
@@ -97,6 +101,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
     /** 화면 진입 시 지갑 해금 및 최신 모델 카탈로그를 서버에 요청한다. */
     public void requestInitialSync() {
         if (sender == null) return;
+        if (externalSession) return;
         walletManager.onWelcomeReceived(sender);
         sender.sendJson(AiProtocolMessages.listAiModels());
     }
@@ -123,8 +128,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             notifyError("서버와 연결되어 있지 않습니다.");
             return false;
         }
-        sender.sendJson(AiProtocolMessages.detectAiProvider(rawSecret.trim()));
-        return true;
+        return sendRequest(AiProtocolMessages.detectAiProvider(rawSecret.trim()));
     }
 
     /**
@@ -184,7 +188,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
                 cleanLocation,
                 finalLimits
         );
-        sender.sendJson(msg);
+        if (!sendRequest(msg)) return false;
         notifyStatus("인증 정보 확인 및 사용 가능 모델 탐색 중…");
         return true;
     }
@@ -215,8 +219,8 @@ public final class AiSettingsController implements AiWalletManager.Listener {
         String cleanAlias = (newAlias != null && !newAlias.trim().isEmpty())
                 ? SecretPatternDetector.normalizeAlias(newAlias, null)
                 : null;
-        sender.sendJson(AiProtocolMessages.updateCredential(credentialId.trim(), cleanAlias, newLimits));
-        notifyStatus("인증 정보 설정을 변경했습니다.");
+        if (!sendRequest(AiProtocolMessages.updateCredential(credentialId.trim(), cleanAlias, newLimits))) return false;
+        notifyStatus("인증 정보 설정 변경을 요청했습니다…");
         return true;
     }
 
@@ -230,8 +234,8 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             notifyError("서버와 연결되어 있지 않습니다.");
             return false;
         }
-        sender.sendJson(AiProtocolMessages.removeCredential(credentialId.trim()));
-        notifyStatus("인증 정보를 삭제했습니다.");
+        if (!sendRequest(AiProtocolMessages.removeCredential(credentialId.trim()))) return false;
+        notifyStatus("인증 정보 삭제를 요청했습니다…");
         return true;
     }
 
@@ -245,7 +249,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             notifyError("서버와 연결되어 있지 않습니다.");
             return false;
         }
-        sender.sendJson(AiProtocolMessages.checkCredential(credentialId.trim()));
+        if (!sendRequest(AiProtocolMessages.checkCredential(credentialId.trim()))) return false;
         notifyStatus("연결 상태 및 모델 목록을 다시 확인하는 중…");
         return true;
     }
@@ -267,7 +271,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             return false;
         }
         String cleanLocation = (location != null && !location.trim().isEmpty()) ? location.trim() : null;
-        sender.sendJson(AiProtocolMessages.probeAiModel(credentialId.trim(), modelId.trim(), cleanLocation));
+        if (!sendRequest(AiProtocolMessages.probeAiModel(credentialId.trim(), modelId.trim(), cleanLocation))) return false;
         notifyStatus("모델 '" + modelId.trim() + "' 단건 검증 호출 중…");
         return true;
     }
@@ -282,21 +286,23 @@ public final class AiSettingsController implements AiWalletManager.Listener {
         String type = AiJson.str(msg, "type", "");
         switch (type) {
             case "welcome":
-                if (sender != null) {
+                if (sender != null && !externalSession) {
                     walletManager.onWelcomeReceived(sender);
                     sender.sendJson(AiProtocolMessages.listAiModels());
                 }
                 break;
 
             case "ai_wallet":
-                CredentialSummary.WalletResponse wallet = walletManager.onWalletMessageReceived(msg);
+                CredentialSummary.WalletResponse wallet = externalSession
+                        ? CredentialSummary.WalletResponse.fromMap(msg) : walletManager.onWalletMessageReceived(msg);
+                notifyStatus("AI 지갑 정보를 갱신했습니다.");
                 if (wallet.addedCredentialId != null && wallet.quickSetup != null && view != null) {
                     view.onQuickSetupReady(wallet.addedCredentialId, wallet.quickSetup);
                 }
                 break;
 
             case "ai_models":
-                walletManager.onModelsMessageReceived(msg);
+                if (!externalSession) walletManager.onModelsMessageReceived(msg);
                 break;
 
             case "ai_provider_detected":
@@ -360,6 +366,17 @@ public final class AiSettingsController implements AiWalletManager.Listener {
     private void notifyStatus(String message) {
         if (view != null && message != null && !message.isEmpty()) {
             view.showStatusMessage(message);
+        }
+    }
+
+    private boolean sendRequest(String json) {
+        try {
+            sender.sendJson(json);
+            return true;
+        } catch (RuntimeException ignored) {
+            // 전송 예외에 비밀 값이 포함되어도 화면이나 로그로 전달하지 않는다.
+            notifyError("요청을 보내지 못했습니다. AI 지갑 연결을 확인한 뒤 다시 시도해 주세요.");
+            return false;
         }
     }
 

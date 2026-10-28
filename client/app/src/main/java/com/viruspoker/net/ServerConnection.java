@@ -71,6 +71,7 @@ public final class ServerConnection {
         prefs = app.getSharedPreferences("server", Context.MODE_PRIVATE);
         // 서버는 20초마다 ping을 보내지만, 이쪽에서도 보내 죽은 연결을 빨리 알아챈다
         http = new OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build();
+        com.viruspoker.ai.session.AiConnection.attach(app, this);
     }
 
     // ---- 상태 조회 ----

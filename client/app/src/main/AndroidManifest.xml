@@ -24,6 +24,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- AI 인증 정보·지갑 설정 -->
+        <activity
+            android:name=".ai.settings.AiSettingsActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" />
         <!-- 대기실 -->
         <activity
             android:name=".menu.RoomActivity"

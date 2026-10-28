@@ -200,6 +200,10 @@ public final class AiWalletManager {
      */
     synchronized String loadOrCreateDeviceKeyBase64() {
         KeyWrapper.WrappedKey stored = storage.loadWrappedKey();
+        if (stored == null && storage.getWalletId() != null) {
+            // 키 일부가 유실·손상된 경우 이전 지갑 ID에 새 키를 연결하지 않는다.
+            recoverFromKeyLossInternal();
+        }
         if (stored != null) {
             byte[] unwrapped = null;
             try {
