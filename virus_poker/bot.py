@@ -20,7 +20,7 @@ def decide(view: dict, rng: random.Random) -> Message:
         return {"type": "choose_exploit", "keep_id": rng.choice(view["pending_exploit"])["id"]}
     if phase == "PLAY":
         return _exploit(view, rng) or _play(view, rng)
-    if view["transfer"]["card"] is not None:  # 우회하려고 이미 확인함 → 넘겨야 한다
+    if view["transfer"]["card"] is not None:  # 넘기려고 이미 확인함 → 넘겨야 한다
         return _pass(view, rng)
     return _respond(view, rng)
 

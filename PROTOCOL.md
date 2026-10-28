@@ -43,9 +43,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | type | 필드 | 설명 |
 |---|---|---|
 | `play` | `card_id`, `target`, `claim`, `preset_id?` | 내 턴에 손패 1장을 주장과 함께 줌 |
-| `declare` | `says_true` (bool), `preset_id?` | 받은 카드에 신뢰(`true`) / 의심(`false`) |
-| `peek` | — | 우회 1단계: 받은 카드 몰래 확인. 이후 신뢰/의심 불가 |
-| `pass` | `target`, `claim`, `preset_id?` | 우회 2단계: 새 주장으로 넘김 (`peek` 후에만) |
+| `declare` | `says_true` (bool), `preset_id?` | 받은 카드에 "진짜"(`true`) / "가짜"(`false`) 선언 |
+| `peek` | — | 넘기기 1단계: 받은 카드 몰래 확인. 이후 진짜/가짜 선언 불가 |
+| `pass` | `target`, `claim`, `preset_id?` | 넘기기 2단계: 새 주장으로 넘김 (`peek` 후에만) |
 | `use_exploit` | `target?`, `card_id?` | 익스플로잇 사용 (종류에 따라 필요한 필드가 다름) |
 | `choose_exploit` | `keep_id` | 보유 한도 초과 시 남길 익스플로잇 선택 |
 | `talk` | `preset_id`, `claim?`, `target?` | 인게임 대사 프리셋 발신 (`acted_at`·`seq`는 바뀌지 않음) |
@@ -134,7 +134,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `hand` | 내 손패 `[{id, virus}]` |
 | `exploit` | 내 익스플로잇 `{id, kind}` 또는 `null` |
 | `exploit_used` | 이번 턴에 익스플로잇을 이미 썼는지 (1턴 1장) |
-| `captcha_armed` | 턴 플레이어가 캡차를 써서, 이번에 내는 카드는 받는 사람이 우회할 수 없음 |
+| `captcha_armed` | 턴 플레이어가 캡차를 써서, 이번에 내는 카드는 받는 사람이 넘길 수 없음 |
 | `exploit_kinds`, `banned_exploits` | 이번 판에 쓰는 익스플로잇 종류 / 로테이션으로 빠진 종류 (익스플로잇을 끈 방이면 둘 다 `[]`) |
 | `players` | `[{id, hand_count, quarantine: [{id, virus}], has_exploit, firewall}]` — 격리소는 공개 정보 |
 | `transfer` | 전달 중인 카드 `{sender, receiver, claim, can_pass, seen_by, card}` 또는 `null`. **`card`는 내가 그 카드를 봤을 때만** 채워짐 |
@@ -214,7 +214,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | kind | 이름 | 필요한 필드 | 효과 |
 |---|---|---|---|
 | `FORCE_QUIT` | 강제종료 | `target` | 카드를 내지 않고 턴 종료, `target`에게 턴을 넘김 |
-| `CAPTCHA` | 캡차 | — | 이번에 내는 카드는 받는 사람이 우회 불가 (사용 후 그대로 카드를 낸다) |
+| `CAPTCHA` | 캡차 | — | 이번에 내는 카드는 받는 사람이 넘기기 불가 (사용 후 그대로 카드를 낸다) |
 | `HOTFIX` | 핫픽스 | `target`, `card_id`(내 격리소 카드) | 내 격리소 카드 1장을 `target` 격리소로 (상대가 그걸로 패배할 수 있음) |
 | `SYSTEM_RESTORE` | 시스템복원 | — | 내 격리소 카드 1장을 랜덤으로 손패로 회수 (격리소가 비면 사용 불가) |
 | `P2P_SHARE` | P2P공유 | — | 모든 손패를 모아 섞은 뒤 각자 원래 매수만큼 재분배 |
