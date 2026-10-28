@@ -264,7 +264,12 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
 | `room.last_result.ai_stats` | 방 전원 | 판 종료 시 AI 좌석별 통계: `[{seat, ai_id, nickname, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
 | `room.last_result.ai_awards` | 방 전원 | 판 종료 하이라이트 칭호 배지 목록 (`BEST_BLUFFER`, `SHARP_DETECTIVE`, `SPEED_DEMON`, `POKER_FACE`) |
+| `room.last_result.result_id` | 방 전원 | 종료된 판의 식별 문자열. 같은 판의 `ai_usage.result_id`와 일치하며 새 판마다 달라짐 |
+| `room.last_result.ai_stats[].model_key`, `icon_key` | 방 전원 | 종료 당시의 모델·브랜드 식별값. 현재 대기실 설정과 별개로 보관 |
+| `room.last_result.ai_stats[].highlight_reason`, `highlight_label` | 방 전원 | 선택적 대표 판단 근거와 장면 설명. 블러핑 성공·가짜 선언 적중을 우선하며 없으면 마지막 AI 판단. 판 종료 후에만 공개, 한 줄 최대 240자, 근거 없는 대리 행동은 이전 근거 재사용 안 함 |
 | `game_state.seats[i].ai` | 좌석별 / 관전자 | AI 좌석이면 `{ai_id, nickname, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner_nickname, status, subtitle, thinking_hint?}`, 사람이면 `null` |
 | `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal`. `reveal == true`(사람 0명 + 전체 공개 설정)일 때만 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`), `ai_reasons: {seat: str}` 포함 |
 | `ai_notice` | 소유자 본인 | `ai_id`, `kind`, `message` — 오류·한도 도달 상세 안내 |
 | `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
+
+`ai_usage`의 `result_id`, `room_code`가 현재 방의 종료 결과와 일치할 때만 토큰 사용량을 결합한다. 공개 `ai_stats`에는 토큰을 추가하지 않는다. 같은 키를 공유하는 AI 좌석의 토큰은 호출 수 비율로 배분한 추정치다. 종료 메시지를 받지 못한 소유자에게 과거 `ai_usage`를 재전송하는 기능은 없으므로, 재접속 후 미수신 토큰은 0으로 간주하지 않고 미제공으로 표시한다. 기존 클라이언트는 추가 필드를 무시할 수 있다.

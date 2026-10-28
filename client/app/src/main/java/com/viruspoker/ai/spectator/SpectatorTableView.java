@@ -79,6 +79,7 @@ public final class SpectatorTableView extends FrameLayout {
             AiSeatInfo ai = id < state.aiSeats.size() ? state.aiSeats.get(id) : null;
             TextView name = text(13, active ? 0xFFFFD54F : 0xFFFFFFFF);
             name.setSingleLine(); name.setEllipsize(TextUtils.TruncateAt.END);
+            if (ai != null) com.viruspoker.ai.brand.AiBrandIcon.leading(name, ai.iconKey, 16);
             name.setText(getResources().getString(R.string.spectator_seat_name, ai == null ? "●" : "AI", name(id), state.players.get(id).handCount)); tile.addView(name, line(20));
             TextView sub = text(10, 0xFFB0BEC5); sub.setSingleLine(); sub.setEllipsize(TextUtils.TruncateAt.END);
             sub.setText(ai == null ? "플레이어" : ai.modelLabel + " · " + ai.personaLabel); tile.addView(sub, line(16));

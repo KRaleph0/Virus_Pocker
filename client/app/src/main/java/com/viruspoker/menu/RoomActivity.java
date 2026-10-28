@@ -90,6 +90,10 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         publicNote = findViewById(R.id.publicNote);
         connStatus = findViewById(R.id.connStatus);
         lastResult = findViewById(R.id.lastResult);
+        lastResult.setOnClickListener(v -> {
+            if (room != null && !room.playing && room.lastResult != null)
+                com.viruspoker.ai.result.AiResultActivity.open(this);
+        });
         message = findViewById(R.id.message);
         btnPublic = findViewById(R.id.btnPublic);
         btnExploits = findViewById(R.id.btnExploits);
@@ -222,6 +226,8 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         btnStart.setEnabled(online && aiRoom.canStart(conn.myId()));
         if (room.lastResult != null && !room.lastResult.nickname.isEmpty()) {
             lastResult.setText("지난 판: " + room.lastResult.nickname + " 패배 — " + EventText.lossReason(room.lastResult.reason));
+            lastResult.append(" · " + getString(R.string.ai_result_open));
+            lastResult.setEnabled(waiting);
         } else {
             lastResult.setText("");
         }
@@ -259,6 +265,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
                     seat.ownerNickname + "\n" + (editable ? "눌러서 설정" : removable ? "눌러서 관리" : "AI 참가자"),
                     PixelUi.SeatTone.TARGET, 1f);
             card.setContentDescription(seat.modelLabel + " " + seat.personaLabel + " " + seat.ownerNickname + " 추가");
+            com.viruspoker.ai.brand.AiBrandIcon.leading((TextView) card.getChildAt(0), seat.iconKey, 22);
             if ((editable || removable) && conn.state() == ServerConnection.State.CONNECTED) card.setOnClickListener(v -> openAiSheet(seat));
             seatGrid.addView(card);
         }

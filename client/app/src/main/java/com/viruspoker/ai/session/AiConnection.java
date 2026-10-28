@@ -11,6 +11,7 @@ public final class AiConnection implements ServerConnection.Listener {
     private static AiConnection instance;
     public final AiWalletManager wallet;
     public final AiSession session;
+    public final com.viruspoker.ai.result.AiResultStore results = new com.viruspoker.ai.result.AiResultStore();
 
     private AiConnection(Context context, ServerConnection connection) {
         wallet = AiWalletManager.getInstance(context.getApplicationContext());
@@ -28,10 +29,16 @@ public final class AiConnection implements ServerConnection.Listener {
     }
 
     @Override public void onConnectionState(ServerConnection.State state) {
-        if (state != ServerConnection.State.CONNECTED) session.disconnected();
+        if (state != ServerConnection.State.CONNECTED) {
+            session.disconnected();
+            results.disconnected();
+        }
     }
 
     @Override public void onMessage(String type, JSONObject message) {
+        if ("room".equals(type) || "ai_usage".equals(type) || "welcome".equals(type) || "left_room".equals(type)) {
+            results.receive(type, AiJson.parseObject(message.toString()));
+        }
         if ("welcome".equals(type)) session.welcome();
         else if ("ai_wallet".equals(type) || "ai_models".equals(type) || "error".equals(type)) {
             session.receive(AiJson.parseObject(message.toString()));

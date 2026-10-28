@@ -256,8 +256,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     public void onBackToRoom() {
-        // 결과 안내창이 떠 있으면 사용자가 "대기실로"를 누를 때 닫는다
-        if (!gameOverShown) finish();
+        // 서버는 마지막 연출보다 먼저 대기실로 전환될 수 있다. 종료 장면까지 재생한다.
+        boolean finishing = gameOverShown || (view != null && view.phase == Phase.GAME_OVER)
+                || (playing != null && playing.view.phase == Phase.GAME_OVER)
+                || frames.stream().anyMatch(frame -> frame.view.phase == Phase.GAME_OVER);
+        if (!finishing) finish();
     }
 
     private void onBack() {
@@ -568,7 +571,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             height = Math.max(height, seat.getMeasuredHeight());
         }
         float a = Math.max(0, safeArea.getWidth() / 2f - Math.max(dp(80), width / 2f) - dp(8));
-        float b = Math.max(0, center.getTop() - height / 2f - dp(30));
+        // 좌석 밖으로 나오는 40dp 말풍선과 상단 상태 줄의 공간을 확보한다.
+        float profileTop = dp(74);
+        float b = Math.max(0, center.getTop() - height / 2f - profileTop);
         ConstraintSet set = new ConstraintSet();
         set.clone(safeArea);
         for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
@@ -579,7 +584,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             set.constrainCircle(e.getValue().getId(), R.id.center, (int) circle[0], circle[1]);
             // 좌우 좌석은 상단 세 좌석 아래에 둬 6인 테이블에서도 카드가 겹치지 않게 한다.
             if (angle == 90 || angle == 270) {
-                set.setTranslationY(e.getValue().getId(), dp(32) + height * 1.5f - center.getTop());
+                set.setTranslationY(e.getValue().getId(), profileTop + height * 1.5f + dp(44) - center.getTop());
             }
         }
         set.applyTo(safeArea);
@@ -660,7 +665,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void renderProfiles() {
         if (view == null || myProfile == null) return;
         boolean connected = !online || ServerConnection.get(this).state() == ServerConnection.State.CONNECTED;
-        boolean live = connected && foreground && view.phase != Phase.GAME_OVER;
+        boolean live = connected && foreground && view.phase != Phase.GAME_OVER && !busy();
         long now = SystemClock.elapsedRealtime();
         for (Map.Entry<Integer, OpponentView> entry : seats.entrySet()) {
             int id = entry.getKey();
@@ -1055,8 +1060,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         GameOverlay.Banner banner = iLost ? GameOverlay.Banner.RED : GameOverlay.Banner.GREEN;
         if (online) {
             // 서버는 판이 끝나면 방을 대기실로 돌려놓는다 — 다음 판은 대기실에서 방장이 시작
+            List<GameOverlay.Choice> choices = new ArrayList<>();
+            if (seatInfos != null && seatInfos.stream().anyMatch(seat -> seat.ai != null)) {
+                choices.add(new GameOverlay.Choice(getString(R.string.ai_result_open), PixelUi.Tone.BLUE,
+                        () -> com.viruspoker.ai.result.AiResultActivity.open(this)));
+            }
+            choices.add(new GameOverlay.Choice("대기실로", PixelUi.Tone.WHITE, this::finish));
             overlay.show(banner, who, null, EventText.lossReason(view.lossReason), false,
-                    new GameOverlay.Choice("대기실로", PixelUi.Tone.BLUE, this::finish));
+                    choices.toArray(new GameOverlay.Choice[0]));
         } else {
             overlay.show(banner, who, null, EventText.lossReason(view.lossReason), false,
                     new GameOverlay.Choice("다시 하기", PixelUi.Tone.BLUE, this::askPlayerCount),
@@ -1068,7 +1079,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void renderStatus() {
         if (view == null) return;
         String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
-        if (online && timer != null && timer.seat >= 0 && view.phase != Phase.GAME_OVER) {
+        if (online && timer != null && timer.seat == view.actor() && view.phase != Phase.GAME_OVER && !busy()) {
             line += " · " + nameOf(timer.seat) + " " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
         }
         if (online && ServerConnection.get(this).state() != ServerConnection.State.CONNECTED) {

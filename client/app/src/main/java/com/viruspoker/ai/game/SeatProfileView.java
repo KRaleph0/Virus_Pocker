@@ -70,6 +70,11 @@ public final class SeatProfileView extends LinearLayout {
     public void bind(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {
         AiSeatInfo ai = seat == null ? null : seat.ai;
         avatar.setText(ai == null ? "●" : "AI");
+        if (ai == null) avatar.setCompoundDrawablesRelative(null, null, null, null);
+        else {
+            avatar.setText("");
+            com.viruspoker.ai.brand.AiBrandIcon.leading(avatar, ai.iconKey, 20);
+        }
         avatar.setContentDescription(ai == null ? "플레이어 아바타" : "AI 참가자");
         name.setText(displayName);
         String sub = ai == null ? (seat != null && seat.bot ? "규칙 봇 대리"

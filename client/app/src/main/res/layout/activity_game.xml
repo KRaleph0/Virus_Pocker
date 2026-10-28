@@ -195,7 +195,7 @@
                 android:textStyle="bold" />
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:gravity="center_vertical"
@@ -203,9 +203,12 @@
 
                 <TextView
                     android:id="@+id/myInfo"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:layout_marginEnd="6dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
                     android:textColor="@color/text"
                     android:textSize="12sp" />
 
@@ -230,15 +233,18 @@
                     android:layout_height="6dp"
                     android:layout_marginStart="4dp" />
 
-                <TextView
-                    android:id="@+id/myWarning"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:textColor="@color/danger"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
             </LinearLayout>
+
+            <!-- 위험 경고가 격리소 옆에서 줄바꿈되며 테이블을 밀어 올리지 않게 한다. -->
+            <TextView
+                android:id="@+id/myWarning"
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textColor="@color/danger"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <!-- 부채꼴 손패. 고른 카드는 위 힌트 줄까지 떠오른다 -->
             <com.viruspoker.game.HandView

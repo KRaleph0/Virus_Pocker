@@ -43,7 +43,7 @@ public final class SpectatorActivity extends AppCompatActivity implements Server
     private SpectatorTableView table;
     private TextView status, focusTitle, reason;
     private LinearLayout hand;
-    private Button live, exit;
+    private Button live, exit, results;
     private AlertDialog dialog;
     private int renderedRevision = -1;
     private boolean speechExpired;
@@ -74,6 +74,10 @@ public final class SpectatorActivity extends AppCompatActivity implements Server
         toolbar.addView(status,new LinearLayout.LayoutParams(0,-1,1));
         live = button("최신으로"); live.setOnClickListener(v -> { playback.jumpToLive(SystemClock.elapsedRealtime()); render(); });
         toolbar.addView(live,new LinearLayout.LayoutParams(dp(100),-1));
+        results = button(getString(R.string.ai_result_open));
+        results.setVisibility(View.GONE);
+        results.setOnClickListener(v -> com.viruspoker.ai.result.AiResultActivity.open(this));
+        toolbar.addView(results, new LinearLayout.LayoutParams(dp(112), -1));
         exit = button("관전 나가기"); exit.setOnClickListener(v -> leaveOrReturn());
         toolbar.addView(exit,new LinearLayout.LayoutParams(dp(112),-1)); safe.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(44)));
         table = new SpectatorTableView(this, seat -> { playback.follow(seat); render(); });
@@ -155,10 +159,12 @@ public final class SpectatorActivity extends AppCompatActivity implements Server
         long now = SystemClock.elapsedRealtime(); SpectatorPlayback.Frame frame = playback.current();
         boolean connected = conn.state() == ServerConnection.State.CONNECTED;
         if (frame == null) {
+            results.setVisibility(View.GONE);
             status.setText(connected ? "관전 상태를 기다리는 중…" : "재연결 중… · 관전 정보는 숨겨집니다");
             live.setEnabled(false); return;
         }
         SpectatorStateView s = frame.state;
+        results.setVisibility(s.phase == Phase.GAME_OVER ? View.VISIBLE : View.GONE);
         String mode = s.reveal ? "전체 공개 관전" : "일반 관전 · 손패 비공개";
         String progress = playback.pendingCount() == 0 ? (playback.resynced() ? "최신 상태로 동기화됨" : "실시간")
                 : getString(R.string.spectator_pending, playback.pendingCount());
