@@ -110,17 +110,17 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 오른쪽 아래: 진행 로그 -->
+        <!-- 오른쪽 아래: 최근 진행 로그 1줄. 누르면 전체 기록 -->
         <TextView
             android:id="@+id/logText"
-            android:layout_width="220dp"
+            android:layout_width="180dp"
             android:layout_height="wrap_content"
             android:layout_margin="8dp"
             android:background="@color/panel"
-            android:gravity="bottom"
-            android:lineSpacingExtra="2dp"
-            android:maxLines="7"
+            android:ellipsize="end"
+            android:foreground="?attr/selectableItemBackground"
             android:padding="6dp"
+            android:singleLine="true"
             android:textColor="@color/text_dim"
             android:textSize="10sp"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -215,6 +215,21 @@
                     android:layout_height="22dp"
                     android:orientation="horizontal" />
 
+                <!-- 격리소 위험도 (같은 종류 4장 / 8종 중 가까운 쪽) -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="위험"
+                    android:textColor="@color/text_dim"
+                    android:textSize="10sp" />
+
+                <com.viruspoker.game.DangerMeter
+                    android:id="@+id/myDanger"
+                    android:layout_width="56dp"
+                    android:layout_height="6dp"
+                    android:layout_marginStart="4dp" />
+
                 <TextView
                     android:id="@+id/myWarning"
                     android:layout_width="wrap_content"
@@ -242,6 +257,19 @@
             app:layout_constraintStart_toStartOf="@id/center"
             app:layout_constraintTop_toTopOf="@id/center" />
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- 연출 레이어: 날아가는 카드·결과 문구를 좌석 위에 그린다. 터치는 받지 않는다 -->
+    <FrameLayout
+        android:id="@+id/fxLayer"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clipChildren="false"
+        android:elevation="30dp"
+        android:importantForAccessibility="no"
+        app:layout_constraintBottom_toBottomOf="@id/safeArea"
+        app:layout_constraintEnd_toEndOf="@id/safeArea"
+        app:layout_constraintStart_toStartOf="@id/safeArea"
+        app:layout_constraintTop_toTopOf="@id/safeArea" />
 
     <!-- 시스템 팝업 대신 쓰는 픽셀 안내창 (인원 선택, 결과, 상대 정보) -->
     <com.viruspoker.game.GameOverlay

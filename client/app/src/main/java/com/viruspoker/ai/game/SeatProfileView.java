@@ -13,7 +13,10 @@ import com.viruspoker.ai.model.AiSeatInfo;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.model.SeatInfo;
 
-/** 사람·AI가 함께 쓰는 프로필. 말풍선 자리를 유지하여 이벤트 때 좌석이 흔들리지 않는다. */
+/**
+ * 사람·AI가 함께 쓰는 프로필. 말풍선은 프로필 위쪽 바깥에 겹쳐 띄워(차지하는 높이 0) 대사가 떠도
+ * 좌석 크기가 변하지 않고, 좌석 박스도 작게 유지한다. 부제는 AI·대리·재접속 대기일 때만 한 줄로 보인다.
+ */
 public final class SeatProfileView extends LinearLayout {
     private final TextView avatar;
     private final TextView name;
@@ -27,8 +30,11 @@ public final class SeatProfileView extends LinearLayout {
         super(context, attrs);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setMinimumWidth(dp(132));
-        // 최대 두 줄의 대사/상태 말풍선은 항상 같은 높이를 차지한다.
+        setMinimumWidth(dp(112));
+        // 말풍선이 프로필 위로 삐져나와 그려지도록 자르지 않는다.
+        setClipChildren(false);
+        setClipToPadding(false);
+        // 최대 두 줄의 대사/상태 말풍선. 위 여백을 음수로 줘 프로필 위쪽 바깥에 겹치고 높이는 차지하지 않는다.
         bubble = text(11, 0xFFECEFF1, false);
         bubble.setGravity(Gravity.CENTER);
         bubble.setMaxLines(2);
@@ -37,7 +43,11 @@ public final class SeatProfileView extends LinearLayout {
         bubble.setPadding(dp(6), dp(6), dp(6), dp(6));
         PixelUi.apply(bubble, PixelUi.panel(getResources(), PixelUi.PanelTone.BLUE));
         bubble.setVisibility(INVISIBLE);
-        addView(bubble, new LayoutParams(-1, dp(40)));
+        bubble.setElevation(dp(16));
+        LayoutParams bubbleLp = new LayoutParams(-1, dp(40));
+        bubbleLp.topMargin = -dp(42);
+        bubbleLp.bottomMargin = dp(2);
+        addView(bubble, bubbleLp);
         LinearLayout identity = new LinearLayout(context);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         avatar = text(11, 0xFFFFD54F, true);
@@ -50,10 +60,11 @@ public final class SeatProfileView extends LinearLayout {
         addView(identity, new LayoutParams(-1, dp(22)));
         subtitle = text(11, 0xFFB0BEC5, false);
         subtitle.setGravity(Gravity.CENTER);
-        subtitle.setMaxLines(2);
+        subtitle.setSingleLine(true);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         subtitle.setIncludeFontPadding(false);
-        addView(subtitle, new LayoutParams(-1, dp(24)));
+        subtitle.setVisibility(GONE);
+        addView(subtitle, new LayoutParams(-1, dp(14)));
     }
 
     public void bind(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {
@@ -61,10 +72,13 @@ public final class SeatProfileView extends LinearLayout {
         avatar.setText(ai == null ? "●" : "AI");
         avatar.setContentDescription(ai == null ? "플레이어 아바타" : "AI 참가자");
         name.setText(displayName);
-        String sub = ai == null ? (seat != null && seat.bot ? "플레이어 · 규칙 봇 대리"
-                : seat != null && !seat.connected ? "플레이어 · 재접속 대기" : "플레이어")
+        String sub = ai == null ? (seat != null && seat.bot ? "규칙 봇 대리"
+                : seat != null && !seat.connected ? "재접속 대기" : "")
                 : ai.modelLabel + " · " + ai.personaLabel;
         subtitle.setText(sub);
+        // 일반 사람 좌석은 부제 없이 이름만 — 좌석 박스를 작게
+        subtitle.setVisibility(sub.isEmpty() ? GONE : VISIBLE);
+        if (sub.isEmpty()) sub = "플레이어";
         String line = speech.isEmpty() ? hint : speech;
         bubble.setText(line);
         bubble.setVisibility(line.isEmpty() ? INVISIBLE : VISIBLE);

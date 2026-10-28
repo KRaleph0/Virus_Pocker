@@ -12,3 +12,4 @@ AI 참가자 기능을 진행하면서 게임·로비·클라이언트 쪽에 �
 | 002 | 저장소 공개 전 커밋 작성자 정보 확인 | semplicevita | KRaleph0 | 요청 |
 | 003 | `_run_coro` 비동기 요청 버그 수정 (수정 완료 알림) | KRaleph0 | semplicevita | 완료 (확인) |
 | 004 | Android AI 좌석·지갑·관전 연결 | semplicevita | semplicevita, KRaleph0 | 진행 중 (4-4 구현·검증) |
+| 005 | 인게임 좌석 크기 축소·용어 변경에 따른 AI 화면 수정 (수정 완료 알림) | KRaleph0 | semplicevita | 완료 (확인 요청) |

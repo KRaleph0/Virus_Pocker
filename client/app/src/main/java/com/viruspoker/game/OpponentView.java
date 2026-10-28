@@ -6,6 +6,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -15,7 +17,7 @@ import com.viruspoker.model.GameView;
 import com.viruspoker.model.SeatInfo;
 import com.viruspoker.ai.game.SeatProfileView;
 
-/** 상대 플레이어 압축 표시: 이름, 손패 수 뱃지, 익스플로잇·방화벽 표시, 격리소 칩. 탭하면 상세 보기 또는 대상 선택. */
+/** 상대 플레이어 압축 표시: 이름, 손패 수 + 익스플로잇·방화벽 표시(한 줄), 격리소 칩, 위험도. 탭하면 상세 보기 또는 대상 선택. */
 public class OpponentView extends LinearLayout {
     private static final int BG_COLOR = 0xE61E2A33;
     private static final int IDLE_STROKE = 0xFF455A64;
@@ -25,8 +27,8 @@ public class OpponentView extends LinearLayout {
 
     private final SeatProfileView profile;
     private final TextView info;
-    private final TextView tags;
     private final LinearLayout chips;
+    private final DangerMeter danger;
     private final GradientDrawable bg = new GradientDrawable();
     /** 픽셀 UI 좌석 테두리 (팩이 없으면 null → 단색 테두리) — 상태별로 미리 만들어 둔다. */
     private final Drawable[] pixelBg = new Drawable[4];
@@ -38,7 +40,10 @@ public class OpponentView extends LinearLayout {
         setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = dp(6);
         setPadding(pad, dp(4), pad, dp(4));
-        setMinimumWidth(dp(110));
+        setMinimumWidth(dp(112));
+        // 프로필 말풍선이 좌석 위쪽 바깥으로 삐져나와 그려진다
+        setClipChildren(false);
+        setClipToPadding(false);
         bg.setColor(BG_COLOR);
         bg.setCornerRadius(dp(10));
         for (PixelUi.SeatTone tone : PixelUi.SeatTone.values()) {
@@ -54,22 +59,14 @@ public class OpponentView extends LinearLayout {
         }
 
         profile = new SeatProfileView(context);
-        addView(profile, new LayoutParams(dp(132), LayoutParams.WRAP_CONTENT));
+        addView(profile, new LayoutParams(dp(112), LayoutParams.WRAP_CONTENT));
 
         info = new TextView(context);
         info.setTextColor(0xFFB0BEC5);
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         info.setIncludeFontPadding(false);
         info.setSingleLine(true);
-        addView(info, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(18)));
-
-        // 익스플로잇 보유(종류는 비공개) / 방화벽 설치 — 둘 다 공개 정보
-        tags = new TextView(context);
-        tags.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tags.setIncludeFontPadding(false);
-        tags.setTypeface(PixelUi.bold(context));
-        tags.setVisibility(INVISIBLE);
-        addView(tags, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(14)));
+        addView(info, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(16)));
 
         chips = new LinearLayout(context);
         chips.setOrientation(HORIZONTAL);
@@ -77,6 +74,12 @@ public class OpponentView extends LinearLayout {
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(2);
         addView(chips, lp);
+
+        // 격리소 위험도 — 카드가 들어오면 차오른다
+        danger = new DangerMeter(context);
+        LayoutParams dlp = new LayoutParams(dp(96), dp(5));
+        dlp.topMargin = dp(3);
+        addView(danger, dlp);
     }
 
     /**
@@ -86,8 +89,12 @@ public class OpponentView extends LinearLayout {
      */
     public void bind(String displayName, GameView.PlayerView p, boolean active, boolean holding, boolean selectable) {
         String status = holding ? " · 고민 중" : active ? " · 차례" : "";
-        info.setText("손패 " + p.handCount + status);
-        bindTags(p);
+        // 손패 수 뒤에 익스플로잇 보유(종류는 비공개)·방화벽 설치를 붙인다 — 둘 다 공개 정보
+        SpannableStringBuilder sb = new SpannableStringBuilder("손패 " + p.handCount + status);
+        if (p.hasExploit) tag(sb, "EX", 0xFFB388FF);
+        if (p.firewall) tag(sb, "방화벽", 0xFF69F0AE);
+        info.setText(sb);
+        danger.setLevel(DangerMeter.levelOf(p));
         QuarantineChips.bind(chips, p, 16);
 
         if (pixel) {
@@ -111,23 +118,12 @@ public class OpponentView extends LinearLayout {
 
     public void stopProfileAnimation() { profile.stopAnimation(); }
 
-    private void bindTags(GameView.PlayerView p) {
-        if (!p.hasExploit && !p.firewall) {
-            tags.setVisibility(INVISIBLE);
-            return;
-        }
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        if (p.hasExploit) tag(sb, "EX 1장", 0xFFB388FF);
-        if (p.firewall) tag(sb, "방화벽", 0xFF69F0AE);
-        tags.setText(sb);
-        tags.setVisibility(VISIBLE);
-    }
-
     private static void tag(SpannableStringBuilder sb, String text, int color) {
-        if (sb.length() > 0) sb.append("  ");
+        sb.append(" · ");
         int start = sb.length();
         sb.append(text);
         sb.setSpan(new ForegroundColorSpan(color), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private int dp(float v) {

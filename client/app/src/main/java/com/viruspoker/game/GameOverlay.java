@@ -10,6 +10,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ public class GameOverlay extends FrameLayout {
     private final TextView banner;
     private final TextView title;
     private final TextView body;
+    private final ScrollView bodyScroll;
     private final LinearLayout buttons;
     private boolean dismissOnOutside;
 
@@ -83,7 +85,17 @@ public class GameOverlay extends FrameLayout {
         body = text(context, 14, 0xFFECEFF1, false);
         body.setGravity(Gravity.CENTER);
         body.setLineSpacing(dp(3), 1f);
-        panel.addView(body, wrap(0, dp(12)));
+        // 본문이 길면(전체 로그 등) 화면 높이의 절반까지만 차지하고 스크롤한다
+        bodyScroll = new ScrollView(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int cap = (int) (GameOverlay.this.getHeight() * 0.5f);
+                if (cap > 0) heightSpec = MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        bodyScroll.addView(body);
+        panel.addView(bodyScroll, wrap(0, dp(12)));
 
         buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -101,6 +113,9 @@ public class GameOverlay extends FrameLayout {
         this.dismissOnOutside = dismissOnOutside;
         setPart(title, titleText);
         setPart(body, bodyText);
+        bodyScroll.setVisibility(body.getVisibility());
+        body.setGravity(Gravity.CENTER);
+        bodyScroll.scrollTo(0, 0);
         if (bannerTone == Banner.NONE || bannerText == null) {
             banner.setVisibility(GONE);
         } else {
@@ -143,6 +158,14 @@ public class GameOverlay extends FrameLayout {
         panel.setScaleY(0.9f);
         animate().alpha(1f).setDuration(150).start();
         panel.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** 긴 기록(전체 로그)을 왼쪽 정렬로 보여 주고 맨 아래(최신)로 스크롤한다. */
+    public void showLog(String titleText, List<String> lines) {
+        show(Banner.NONE, null, titleText, lines.isEmpty() ? "(아직 기록이 없습니다)" : String.join("\n", lines), true,
+                new Choice("닫기", PixelUi.Tone.WHITE, null));
+        body.setGravity(Gravity.START);
+        bodyScroll.post(() -> bodyScroll.fullScroll(View.FOCUS_DOWN));
     }
 
     public void hide() {
