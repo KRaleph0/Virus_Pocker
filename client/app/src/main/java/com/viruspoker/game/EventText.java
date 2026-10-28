@@ -20,10 +20,10 @@ public final class EventText {
             case "CARD_PEEKED":
                 return "몰래 확인 : " + e.card("card").virus.displayName;
             case "CARD_PASSED":
-                return name.apply(e.i("sender")) + " 우회 → " + name.apply(e.i("receiver"))
+                return name.apply(e.i("sender")) + " 넘김 → " + name.apply(e.i("receiver"))
                         + " : \"" + e.virus("claim").displayName + "\"";
             case "CARD_REVEALED":
-                return name.apply(e.i("player")) + (e.b("says_true") ? " 신뢰" : " 의심")
+                return name.apply(e.i("player")) + (e.b("says_true") ? " \"진짜\" 선언" : " \"가짜\" 선언")
                         + " → 실제 " + e.card("card").virus.displayName
                         + (e.b("correct") ? " (적중)" : " (빗나감)");
             case "CARD_QUARANTINED":

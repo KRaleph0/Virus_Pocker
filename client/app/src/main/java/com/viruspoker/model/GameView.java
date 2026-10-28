@@ -17,7 +17,7 @@ public final class GameView {
     public final List<PlayerView> players;
     /** 전달 중인 카드. 없으면 null. */
     public final TransferView transfer;
-    /** 내가 받은 카드를 우회할 수 있는 대상. */
+    /** 내가 받은 카드를 넘길 수 있는 대상. */
     public final List<Integer> passTargets;
     public final Integer loser;
     public final String lossReason;
@@ -61,7 +61,7 @@ public final class GameView {
         return phase == Phase.RESPOND && transfer != null && transfer.receiver == you;
     }
 
-    /** 받은 카드를 우회하려고 몰래 확인한 상태 — 이제 넘길 상대와 주장을 정해야 한다. */
+    /** 받은 카드를 넘기려고 몰래 확인한 상태 — 이제 넘길 상대와 주장을 정해야 한다. */
     public boolean hasPeeked() {
         return canRespond() && transfer.card != null;
     }
@@ -151,7 +151,7 @@ public final class GameView {
         public final ExploitCard mine;
         /** 이번 턴에 이미 씀. */
         public final boolean used;
-        /** 턴 플레이어가 캡차를 써서 이번에 내는 카드는 우회 불가. */
+        /** 턴 플레이어가 캡차를 써서 이번에 내는 카드는 넘기기 불가. */
         public final boolean captchaArmed;
         /** 이번 판에 쓰는 종류 (비면 익스플로잇을 끈 판). */
         public final List<Exploit> kinds;

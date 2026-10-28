@@ -7,7 +7,7 @@ public enum AiPersona {
     BALANCED("balanced", "정석파", "데이터 기반 정석 판단"),
     BLUFFER("bluffer", "승부사", "과감한 블러핑과 심리전"),
     DETECTIVE("detective", "탐정", "상대 모순 추적·의심 특화"),
-    TRICKSTER("trickster", "교란꾼", "우회·연막으로 판 흔들기");
+    TRICKSTER("trickster", "교란꾼", "넘기기·연막으로 판 흔들기");
 
     public final String wire;
     public final String label;

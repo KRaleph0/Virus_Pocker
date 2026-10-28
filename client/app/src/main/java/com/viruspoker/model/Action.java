@@ -4,9 +4,9 @@ package com.viruspoker.model;
 public final class Action {
     public enum Type {
         PLAY,     // 손패 1장을 주장과 함께 상대에게 줌
-        DECLARE,  // 신뢰(saysTrue) / 의심(!saysTrue)
-        PEEK,     // 우회 1단계: 받은 카드를 몰래 확인 (이후 신뢰/의심 불가, 반드시 넘겨야 함)
-        PASS,     // 우회 2단계: 새 주장을 붙여 다른 사람에게 넘김
+        DECLARE,  // "진짜"(saysTrue) / "가짜"(!saysTrue) 선언
+        PEEK,     // 넘기기 1단계: 받은 카드를 몰래 확인 (이후 진짜/가짜 선언 불가, 반드시 넘겨야 함)
+        PASS,     // 넘기기 2단계: 새 주장을 붙여 다른 사람에게 넘김
         USE_EXPLOIT,     // 내 익스플로잇 사용 (종류에 따라 target / cardId(내 격리소 카드))
         CHOOSE_EXPLOIT   // 보유 한도 초과 시 남길 익스플로잇 (cardId = 익스플로잇 id)
     }

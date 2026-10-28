@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">바이러스 포커</string>
-    <string name="trust">신뢰</string>
-    <string name="doubt">의심</string>
-    <string name="pass">우회</string>
+    <string name="trust">진짜</string>
+    <string name="doubt">가짜</string>
+    <string name="pass">넘기기</string>
 </resources>

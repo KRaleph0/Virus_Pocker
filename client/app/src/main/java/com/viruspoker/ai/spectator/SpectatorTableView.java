@@ -136,7 +136,7 @@ public final class SpectatorTableView extends FrameLayout {
                     if (revealed != null) card.showFront(revealed);
                     int actor = AiJson.intVal(event.data, "player", -1);
                     boolean correct = AiJson.bool(event.data, "correct", false);
-                    route.setText(getResources().getString(R.string.spectator_response, name(actor), AiJson.bool(event.data, "says_true", false) ? "신뢰" : "의심"));
+                    route.setText(getResources().getString(R.string.spectator_response, name(actor), AiJson.bool(event.data, "says_true", false) ? "\"진짜\" 선언" : "\"가짜\" 선언"));
                     claim.setText(correct ? "판단 성공!" : "판단 실패!");
                     claim.setTextColor(correct ? 0xFF69F0AE : 0xFFFF7272);
                 } else if ("CARD_QUARANTINED".equals(event.kind)) {

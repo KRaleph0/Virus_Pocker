@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 
 /**
  * 주장 고르기 패널 — 팝업 대신 테이블 가운데에 바이러스 8종을 카드 모양으로 한 줄 펼친다.
- * 실제로 내는(우회 때는 확인한) 카드 종류에는 "진짜" 표시를 붙여 진실/거짓을 한눈에 고르게 한다.
+ * 실제로 내는(넘길 때는 확인한) 카드 종류에는 "진짜" 표시를 붙여 진실/거짓을 한눈에 고르게 한다.
  */
 public class ClaimPickerView extends LinearLayout {
     private static final float CARD_W_DP = 52;

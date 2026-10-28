@@ -100,7 +100,7 @@ public class LocalGameTest {
 
         g.pass(b, c, card.virus);
         assertEquals(b, g.view(0).transfer.sender);
-        // 모두 카드를 봤으므로 더 이상 우회 불가 — 신뢰/의심만 가능
+        // 모두 카드를 봤으므로 더 이상 넘기기 불가 — 진짜/가짜 선언만 가능
         assertTrue(g.view(c).passTargets.isEmpty());
         assertThrows(IllegalActionException.class, () -> g.peek(c));
         g.declare(c, true);
@@ -176,7 +176,7 @@ public class LocalGameTest {
 
     // ---- 익스플로잇 ----
 
-    /** a가 거짓 주장으로 b에게 주고 b가 의심 적중 → a 격리소에 1장, a의 턴. */
+    /** a가 거짓 주장으로 b에게 주고 b가 "가짜" 적중 → a 격리소에 1장, a의 턴. */
     private static Card feedSender(LocalGame g, int a, int b) {
         Card card = g.view(a).hand.get(0);
         g.play(a, card.id, b, other(card.virus));
@@ -241,7 +241,7 @@ public class LocalGameTest {
         g.giveExploit(a, Exploit.FIREWALL);
         g.useExploit(a, -1, -1);
         assertTrue(g.view(b).player(a).firewall);
-        // a가 거짓 주장 → b가 신뢰(빗나감) → b가 먹고 b의 턴
+        // a가 거짓 주장 → b가 "진짜"(빗나감) → b가 먹고 b의 턴
         Card first = g.view(a).hand.get(0);
         g.play(a, first.id, b, other(first.virus));
         g.declare(b, true);

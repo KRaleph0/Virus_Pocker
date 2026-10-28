@@ -67,7 +67,7 @@ public final class LocalGame {
         int sender;    // 마지막으로 주장한 사람 — 판정이 맞으면 이 사람이 먹는다
         int receiver;
         Virus claim;
-        final Set<Integer> seenBy = new TreeSet<>();  // 카드를 본 사람 — 우회 대상에서 제외
+        final Set<Integer> seenBy = new TreeSet<>();  // 카드를 본 사람 — 넘길 대상에서 제외
         boolean canPass = true;
         boolean peeked;  // 받은 사람이 몰래 확인함 — 이제 넘겨야만 한다
     }
@@ -183,12 +183,12 @@ public final class LocalGame {
         return events;
     }
 
-    /** 신뢰(saysTrue) / 의심(!saysTrue). 카드를 열어 판정한다. */
+    /** "진짜"(saysTrue) / "가짜"(!saysTrue) 선언. 카드를 열어 판정한다. */
     public List<GameEvent> declare(int pid, boolean saysTrue) {
         begin();
         Transfer t = requireReceiver(pid);
         if (t.peeked) {
-            throw new IllegalActionException("확인한 카드는 우회해야 합니다");
+            throw new IllegalActionException("확인한 카드는 넘겨야 합니다");
         }
         boolean correct = saysTrue == (t.card.virus == t.claim);
         int eater = correct ? t.sender : t.receiver;
@@ -199,7 +199,7 @@ public final class LocalGame {
         return events;
     }
 
-    /** 우회 1단계: 받은 카드를 몰래 확인한다. 이후에는 반드시 넘겨야 한다. */
+    /** 넘기기 1단계: 받은 카드를 몰래 확인한다. 이후에는 반드시 넘겨야 한다. */
     public List<GameEvent> peek(int pid) {
         begin();
         Transfer t = requireReceiver(pid);
@@ -207,10 +207,10 @@ public final class LocalGame {
             throw new IllegalActionException("이미 확인한 카드입니다");
         }
         if (!t.canPass) {
-            throw new IllegalActionException("캡차: 이 카드는 우회할 수 없습니다");
+            throw new IllegalActionException("캡차: 이 카드는 넘길 수 없습니다");
         }
         if (passTargets().isEmpty()) {
-            throw new IllegalActionException("우회할 수 있는 상대가 없습니다");
+            throw new IllegalActionException("넘길 수 있는 상대가 없습니다");
         }
         t.peeked = true;
         t.seenBy.add(pid);
@@ -218,7 +218,7 @@ public final class LocalGame {
         return events;
     }
 
-    /** 우회 2단계: 새 주장을 붙여 아직 보지 않은 사람에게 넘긴다. */
+    /** 넘기기 2단계: 새 주장을 붙여 아직 보지 않은 사람에게 넘긴다. */
     public List<GameEvent> pass(int pid, int target, Virus claim) {
         begin();
         Transfer t = requireReceiver(pid);
@@ -226,7 +226,7 @@ public final class LocalGame {
             throw new IllegalActionException("먼저 카드를 확인해야 합니다");
         }
         if (!passTargets().contains(target)) {
-            throw new IllegalActionException("우회할 수 없는 대상입니다");
+            throw new IllegalActionException("넘길 수 없는 대상입니다");
         }
         requireClaim(claim);
         t.sender = pid;
@@ -454,7 +454,7 @@ public final class LocalGame {
                 checkOther(me.id, target);
                 return () -> startTurn(target);
             case CAPTCHA:
-                // 이번에 내는 카드는 받는 사람이 우회 불가
+                // 이번에 내는 카드는 받는 사람이 넘기기 불가
                 return () -> captchaArmed = true;
             case FIREWALL:
                 return () -> {
