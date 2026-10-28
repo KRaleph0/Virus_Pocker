@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spectator_status">%1$s · 턴 %2$d\n%3$s</string>
+    <string name="spectator_pending">장면 재생 · %1$d개 대기</string>
+    <string name="spectator_follow">%1$s 따라보기 · 손패 %2$d · 격리 %3$d</string>
+    <string name="spectator_loss">%1$s 패배\n%2$s</string>
+    <string name="spectator_reason_panel">%1$s%2$s\n좌석을 눌러 시점을 바꿀 수 있습니다.</string>
+    <string name="spectator_speech">대사: “%1$s”\n</string>
+    <string name="spectator_reason">속마음: %1$s</string>
+    <string name="spectator_seat_name">%1$s %2$s · %3$d</string>
+    <string name="spectator_counts">손패 %1$d · 격리 %2$d</string>
+    <string name="spectator_mini_card">%1$s\n%2$d</string>
+    <string name="spectator_quarantine"> 격리 %1$d</string>
+    <string name="spectator_route">%1$s → %2$s</string>
+    <string name="spectator_claim">주장: %1$s</string>
+    <string name="spectator_response">%1$s의 %2$s</string>
+    <string name="spectator_quarantined">%1$s 격리소 +1</string>
+    <string name="spectator_game_over">게임 종료 · %1$s 패배</string>
+</resources>

@@ -38,6 +38,10 @@
             android:screenOrientation="sensorLandscape" />
         <!-- 인게임 (온라인 / 혼자 연습) -->
         <activity
+            android:name=".ai.spectator.SpectatorActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".game.GameActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />

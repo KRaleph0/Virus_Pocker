@@ -61,6 +61,7 @@ public final class ServerConnection {
     private String myId;
     private JSONObject lastRoom;
     private JSONObject lastGameState;
+    private JSONObject lastSpectatorState;
 
     public static synchronized ServerConnection get(Context context) {
         if (instance == null) instance = new ServerConnection(context.getApplicationContext());
@@ -102,6 +103,9 @@ public final class ServerConnection {
     public JSONObject lastGameState() {
         return lastGameState;
     }
+
+    /** 화면 진입 직전에 수신한 관전 상태. 재접속·방 이동 시 폐기한다. */
+    public JSONObject lastSpectatorState() { return lastSpectatorState; }
 
     public void addListener(Listener l) {
         if (!listeners.contains(l)) listeners.add(l);
@@ -155,6 +159,7 @@ public final class ServerConnection {
         }
         lastRoom = null;
         lastGameState = null;
+        lastSpectatorState = null;
         return sent;
     }
 
@@ -221,6 +226,7 @@ public final class ServerConnection {
         String type = m.optString("type");
         switch (type) {
             case "welcome":
+                lastSpectatorState = null;
                 myId = m.optString("id");
                 prefs.edit().putString("token", m.optString("token"))
                         .putString("nickname", m.optString("nickname")).apply();
@@ -228,12 +234,20 @@ public final class ServerConnection {
                 setState(State.CONNECTED);
                 break;
             case "room":
+                if (lastRoom == null || !lastRoom.optString("code").equals(m.optString("code"))
+                        || (!"PLAYING".equals(lastRoom.optString("state")) && "PLAYING".equals(m.optString("state")))) {
+                    lastSpectatorState = null;
+                }
                 lastRoom = m;
                 if (!"PLAYING".equals(m.optString("state"))) lastGameState = null;
                 break;
             case "left_room":
                 lastRoom = null;
                 lastGameState = null;
+                lastSpectatorState = null;
+                break;
+            case "spectator_state":
+                lastSpectatorState = m;
                 break;
             case "game_state":
                 lastGameState = m;

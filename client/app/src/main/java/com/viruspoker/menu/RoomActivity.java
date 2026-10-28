@@ -28,6 +28,7 @@ import com.viruspoker.ai.model.AiJson;
 import com.viruspoker.ai.model.AiSeatInfo;
 import com.viruspoker.ai.model.AiProtocolMessages;
 import com.viruspoker.ai.settings.AiSettingsActivity;
+import com.viruspoker.ai.spectator.SpectatorActivity;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -168,11 +169,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
                 say(msg.optString("message"));
                 break;
             case "spectator_state":
-                // 관전자에게 플레이어 조작 화면을 열지 않는다. 전용 관전 UI는 별도 블록에서 연결한다.
-                if (room != null && room.playing) {
-                    JSONObject view = msg.optJSONObject("view");
-                    say("관전 중 · " + (view == null ? "게임 진행 중" : "턴 " + view.optInt("turn", 1)));
-                }
+                if (room != null && room.playing) openGame();
                 break;
             default:
                 break;
@@ -189,9 +186,14 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         }
         roomReceivedAt = SystemClock.elapsedRealtime();
         render();
-        if (room.playing && !aiRoom.isSpectator(conn.myId()) && !gameLaunched) {
+        if (room.playing) openGame();
+    }
+
+    private void openGame() {
+        if (!gameLaunched) {
             gameLaunched = true;
-            startActivity(new Intent(this, GameActivity.class).putExtra(GameActivity.EXTRA_ONLINE, true));
+            if (aiRoom.isSpectator(conn.myId())) startActivity(new Intent(this, SpectatorActivity.class));
+            else startActivity(new Intent(this, GameActivity.class).putExtra(GameActivity.EXTRA_ONLINE, true));
         }
     }
 

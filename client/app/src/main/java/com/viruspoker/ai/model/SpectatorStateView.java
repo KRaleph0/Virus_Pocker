@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 /**
  * 관전자에게 전달되는 {@code spectator_state} 메시지 해석 모델.
@@ -53,9 +54,13 @@ public final class SpectatorStateView {
         this.active = active;
         this.aiSeats = Collections.unmodifiableList(new ArrayList<>(aiSeats));
         this.seatNicknames = Collections.unmodifiableList(new ArrayList<>(seatNicknames));
-        this.players = Collections.unmodifiableList(new ArrayList<>(players));
-        this.transfer = transfer;
-        this.aiReasons = Collections.unmodifiableMap(new LinkedHashMap<>(aiReasons));
+        List<PlayerSpectatorView> visiblePlayers = new ArrayList<>();
+        for (PlayerSpectatorView p : players) visiblePlayers.add(new PlayerSpectatorView(p.id, p.handCount,
+                p.quarantine, reveal ? p.hand : Collections.emptyList(), p.hasExploit, p.firewall));
+        this.players = Collections.unmodifiableList(visiblePlayers);
+        this.transfer = transfer == null || reveal ? transfer : new TransferSpectatorView(transfer.sender,
+                transfer.receiver, transfer.claim, transfer.canPass, transfer.seenBy, null, null, null, null);
+        this.aiReasons = Collections.unmodifiableMap(reveal ? new LinkedHashMap<>(aiReasons) : new LinkedHashMap<>());
         this.loser = loser;
         this.lossReason = lossReason;
     }
@@ -130,7 +135,7 @@ public final class SpectatorStateView {
     private static Phase parsePhase(String raw) {
         if (raw == null) return Phase.PLAY;
         try {
-            return Phase.valueOf(raw.trim().toUpperCase());
+            return Phase.valueOf(raw.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ignored) {
             return Phase.PLAY;
         }
@@ -142,7 +147,7 @@ public final class SpectatorStateView {
         String virusRaw = AiJson.str(map, "virus", "");
         if (virusRaw.isEmpty()) return null;
         try {
-            Virus v = Virus.valueOf(virusRaw.trim().toUpperCase());
+            Virus v = Virus.valueOf(virusRaw.trim().toUpperCase(Locale.ROOT));
             return new Card(id, v);
         } catch (IllegalArgumentException ignored) {
             return null;
@@ -169,12 +174,21 @@ public final class SpectatorStateView {
         public final List<Card> quarantine;
         /** 전체 공개 관전({@code reveal == true})일 때만 앞면 카드 목록이 채워지고, 일반 관전에서는 빈 리스트. */
         public final List<Card> hand;
+        public final boolean hasExploit;
+        public final boolean firewall;
 
         public PlayerSpectatorView(int id, int handCount, List<Card> quarantine, List<Card> hand) {
+            this(id, handCount, quarantine, hand, false, false);
+        }
+
+        public PlayerSpectatorView(int id, int handCount, List<Card> quarantine, List<Card> hand,
+                boolean hasExploit, boolean firewall) {
             this.id = id;
             this.handCount = handCount;
-            this.quarantine = quarantine != null ? quarantine : Collections.emptyList();
-            this.hand = hand != null ? hand : Collections.emptyList();
+            this.quarantine = quarantine != null ? Collections.unmodifiableList(new ArrayList<>(quarantine)) : Collections.emptyList();
+            this.hand = hand != null ? Collections.unmodifiableList(new ArrayList<>(hand)) : Collections.emptyList();
+            this.hasExploit = hasExploit;
+            this.firewall = firewall;
         }
 
         public static PlayerSpectatorView fromMap(Map<String, Object> map) {
@@ -182,7 +196,8 @@ public final class SpectatorStateView {
             int handCount = AiJson.intVal(map, "hand_count", 0);
             List<Card> quarantine = parseCardList(map, "quarantine");
             List<Card> hand = parseCardList(map, "hand");
-            return new PlayerSpectatorView(id, handCount, quarantine, hand);
+            return new PlayerSpectatorView(id, handCount, quarantine, hand,
+                    AiJson.bool(map, "has_exploit", false), AiJson.bool(map, "firewall", false));
         }
     }
 
@@ -240,7 +255,7 @@ public final class SpectatorStateView {
             String claimStr = AiJson.str(map, "claim", "");
             if (!claimStr.isEmpty()) {
                 try {
-                    claim = Virus.valueOf(claimStr.trim().toUpperCase());
+                    claim = Virus.valueOf(claimStr.trim().toUpperCase(Locale.ROOT));
                 } catch (IllegalArgumentException ignored) {
                 }
             }
