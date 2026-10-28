@@ -9,6 +9,8 @@ import com.viruspoker.model.GameView;
 import com.viruspoker.model.Phase;
 import com.viruspoker.model.RoomInfo;
 import com.viruspoker.model.SeatInfo;
+import com.viruspoker.ai.model.AiJson;
+import com.viruspoker.ai.model.AiSeatInfo;
 import com.viruspoker.model.TurnTimer;
 import com.viruspoker.model.Virus;
 
@@ -109,7 +111,9 @@ public final class Protocol {
         if (arr == null) return out;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject s = arr.getJSONObject(i);
-            out.add(new SeatInfo(s.optString("id"), s.optString("nickname"), s.optBoolean("connected"), s.optBoolean("bot")));
+            JSONObject ai = s.optJSONObject("ai");
+            out.add(new SeatInfo(s.optString("id"), s.optString("nickname"), s.optBoolean("connected"), s.optBoolean("bot"),
+                    ai == null ? null : AiSeatInfo.fromMap(AiJson.parseObject(ai.toString()), i)));
         }
         return out;
     }

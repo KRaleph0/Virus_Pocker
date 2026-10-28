@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_table_talk">대사</string>
+    <string name="ai_persona_edit">페르소나 변경</string>
+    <string name="ai_persona_next_call">선택한 페르소나는 다음 AI 판단부터 적용됩니다.</string>
+</resources>

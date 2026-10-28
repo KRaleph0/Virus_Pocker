@@ -22,6 +22,12 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.viruspoker.R;
+import com.viruspoker.ai.game.InGamePresentation;
+import com.viruspoker.ai.game.SeatProfileView;
+import com.viruspoker.ai.game.TableTalkDialog;
+import com.viruspoker.ai.model.AiJson;
+import com.viruspoker.ai.model.AiPersona;
+import com.viruspoker.ai.model.AiSeatInfo;
 import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
@@ -58,7 +64,7 @@ import java.util.Set;
  *       카드를 받음 → 신뢰 / 의심 / 우회(카드 확인 → 넘길 상대 탭 → 새 주장 선택).
  *       익스플로잇 → 내 턴에 특수카드 칸 탭 → 사용 (종류에 따라 격리소 카드 / 상대 좌석을 더 고름).
  */
-public class GameActivity extends AppCompatActivity implements GameListener {
+public class GameActivity extends AppCompatActivity implements GameListener, ServerConnection.Listener {
     /** true면 서버 게임(대기실에서 시작), 없으면 봇과 하는 로컬 연습. */
     public static final String EXTRA_ONLINE = "online";
     private static final int MAX_LOG_LINES = 4;  // 긴 줄은 두 줄로 넘어가므로 창(최대 7줄)에 넉넉히 들어가게
@@ -94,6 +100,12 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private View exploitSlot;
     private TextView exploitCaption;
     private CardView exploitCard;
+    private SeatProfileView myProfile;
+    private Button btnTalk;
+    private TableTalkDialog talkDialog;
+    private final InGamePresentation presentation = new InGamePresentation();
+    private boolean foreground;
+    private long lastTalkAt = -1500;
 
     private final Map<Integer, OpponentView> seats = new LinkedHashMap<>();
     private final Map<Integer, Integer> seatAngles = new LinkedHashMap<>();
@@ -145,6 +157,11 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         exploitCaption = findViewById(R.id.exploitCaption);
         exploitCard = findViewById(R.id.exploitCard);
         exploitCard.setOnClickListener(v -> onExploitClick());
+        myProfile = findViewById(R.id.myProfile);
+        btnTalk = findViewById(R.id.btnTalk);
+        PixelUi.apply(btnTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
+        btnTalk.setOnClickListener(v -> showTalk());
+        myProfile.setOnClickListener(v -> { if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
         applyPixelUi();
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
@@ -157,6 +174,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         });
 
         online = getIntent().getBooleanExtra(EXTRA_ONLINE, false);
+        btnTalk.setVisibility(online ? View.VISIBLE : View.GONE);
         if (online) {
             startOnline();
         } else {
@@ -180,20 +198,22 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         @Override
         public void run() {
             renderStatus();
+            renderProfiles();
             handler.postDelayed(this, 500);
         }
     };
 
     private void startOnline() {
+        ServerConnection.get(this).addListener(this);
         client = new RemoteGameClient(ServerConnection.get(this));
         client.setListener(this);
         client.start();
-        handler.post(timerTick);
     }
 
     @Override
     public void onSeats(List<SeatInfo> seats) {
         seatInfos = seats;
+        presentation.setSeats(seats);
     }
 
     @Override
@@ -236,9 +256,38 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     @Override
     protected void onDestroy() {
+        if (online) ServerConnection.get(this).removeListener(this);
         if (client != null) client.close();
         scheduler.cancelAll();
         super.onDestroy();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        foreground = true;
+        if (online) {
+            handler.removeCallbacks(timerTick);
+            handler.post(timerTick);
+            if (seatInfos != null) presentation.setSeats(seatInfos);
+        }
+    }
+
+    @Override protected void onStop() {
+        foreground = false;
+        handler.removeCallbacks(timerTick);
+        presentation.clearTransient();
+        if (talkDialog != null) talkDialog.dismiss();
+        myProfile.stopAnimation();
+        for (OpponentView seat : seats.values()) seat.stopProfileAnimation();
+        super.onStop();
+    }
+
+    @Override public void onConnectionState(ServerConnection.State state) {
+        if (state != ServerConnection.State.CONNECTED) {
+            presentation.clearTransient();
+            if (talkDialog != null) talkDialog.dismiss();
+        }
+        renderProfiles();
     }
 
     private void enterFullscreen() {
@@ -297,6 +346,7 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         chooseShown = false;
         log.clear();
         pendingEvents.clear();
+        presentation.clearTransient();
         for (OpponentView seat : seats.values()) safeArea.removeView(seat);
         seats.clear();
         seatAngles.clear();
@@ -315,6 +365,11 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     @Override
     public void onEvent(GameEvent e) {
+        if (presentation.onEvent(e, SystemClock.elapsedRealtime())) {
+            if (!foreground) presentation.clearTransient();
+            renderProfiles();
+            return;
+        }
         if (e.kind.equals("CARD_GIVEN")) {
             lastRevealed = null;
         } else if (e.kind.equals("CARD_REVEALED")) {
@@ -334,7 +389,16 @@ public class GameActivity extends AppCompatActivity implements GameListener {
 
     @Override
     public void onState(GameView v) {
+        // 대사 선택 중 턴·응답 대상이 바뀌면 이전 맥락으로 전송하지 않는다.
+        if (talkDialog != null && talkDialog.isShowing() && view != null
+                && (view.turn != v.turn || view.phase != v.phase || view.actor() != v.actor())) {
+            talkDialog.dismiss();
+        }
         view = v;
+        if (v.phase == Phase.GAME_OVER) {
+            presentation.clearTransient();
+            if (talkDialog != null) talkDialog.dismiss();
+        }
         for (GameEvent e : pendingEvents) {
             String line = EventText.describe(e, this::nameOf);
             if (line != null) log.addLast(line);
@@ -393,13 +457,25 @@ public class GameActivity extends AppCompatActivity implements GameListener {
     private void positionSeats() {
         View center = findViewById(R.id.center);
         if (seats.isEmpty() || safeArea.getWidth() == 0) return;
-        float a = safeArea.getWidth() / 2f - dp(90);
-        float b = center.getTop() - dp(50);
+        int width = 0, height = 0;
+        for (OpponentView seat : seats.values()) {
+            width = Math.max(width, seat.getMeasuredWidth());
+            height = Math.max(height, seat.getMeasuredHeight());
+        }
+        float a = Math.max(0, safeArea.getWidth() / 2f - Math.max(dp(80), width / 2f) - dp(8));
+        float b = Math.max(0, center.getTop() - height / 2f - dp(30));
         ConstraintSet set = new ConstraintSet();
         set.clone(safeArea);
         for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
-            float[] circle = SeatLayout.toCircle(seatAngles.get(e.getKey()), a, b);
+            int angle = seatAngles.get(e.getKey());
+            // 북서·북·북동 프로필의 윗선을 맞춰 중앙 전달 카드 영역을 확보한다.
+            float verticalRadius = angle == 315 || angle == 45 ? b * (float) Math.sqrt(2) : b;
+            float[] circle = SeatLayout.toCircle(angle, a, verticalRadius);
             set.constrainCircle(e.getValue().getId(), R.id.center, (int) circle[0], circle[1]);
+            // 좌우 좌석은 상단 세 좌석 아래에 둬 6인 테이블에서도 카드가 겹치지 않게 한다.
+            if (angle == 90 || angle == 270) {
+                set.setTranslationY(e.getValue().getId(), dp(32) + height * 1.5f - center.getTop());
+            }
         }
         set.applyTo(safeArea);
     }
@@ -468,6 +544,40 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         renderExploit(v);
         hintText.setText(hint(v));
         logText.setText(String.join("\n", log));
+        renderProfiles();
+    }
+
+    private SeatInfo seatInfo(int id) {
+        return seatInfos != null && id >= 0 && id < seatInfos.size() ? seatInfos.get(id) : null;
+    }
+
+    private void renderProfiles() {
+        if (view == null || myProfile == null) return;
+        boolean connected = !online || ServerConnection.get(this).state() == ServerConnection.State.CONNECTED;
+        boolean live = connected && foreground && view.phase != Phase.GAME_OVER;
+        long now = SystemClock.elapsedRealtime();
+        for (Map.Entry<Integer, OpponentView> entry : seats.entrySet()) {
+            int id = entry.getKey();
+            entry.getValue().bindProfile(nameOf(id), seatInfo(id), live ? presentation.speech(id, now) : "",
+                    live ? presentation.hint(id) : "", live && presentation.thinking(id));
+        }
+        SeatInfo mine = seatInfo(view.you);
+        myProfile.bind(mine == null ? "나" : mine.nickname + " · 나", mine,
+                live ? presentation.speech(view.you, now) : "", "", false);
+        btnTalk.setEnabled(online && live && now - lastTalkAt >= 1500);
+    }
+
+    private void showTalk() {
+        if (!online || view == null || view.phase == Phase.GAME_OVER || !btnTalk.isEnabled()) return;
+        if (talkDialog != null && talkDialog.isShowing()) return;
+        talkDialog = new TableTalkDialog(this, view, talk -> {
+            long now = SystemClock.elapsedRealtime();
+            if (!talk.available(view) || now - lastTalkAt < 1500) return;
+            if (ServerConnection.get(this).sendJson(talk.message(view))) lastTalkAt = now;
+            else onError("연결이 끊겨 대사를 보내지 못했습니다.");
+            renderProfiles();
+        });
+        talkDialog.show();
     }
 
     private void renderCenter(GameView v) {
@@ -685,8 +795,42 @@ public class GameActivity extends AppCompatActivity implements GameListener {
             int count = p.countOf(virus);
             if (count > 0) sb.append("  ").append(virus.displayName).append(" × ").append(count).append('\n');
         }
+        AiSeatInfo ai = presentation.ai(id);
+        if (ai != null) sb.append("\n").append(ai.modelLabel).append(" · ").append(ai.personaLabel)
+                .append("\n").append(presentation.hint(id));
+        String speech = presentation.speech(id, SystemClock.elapsedRealtime());
+        if (!speech.isEmpty()) sb.append("\n“").append(speech).append("”");
+        List<GameOverlay.Choice> choices = new ArrayList<>();
+        if (canEditPersona(id)) choices.add(new GameOverlay.Choice(getString(R.string.ai_persona_edit),
+                PixelUi.Tone.BLUE, () -> showPersonaPicker(id)));
+        choices.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, nameOf(id), sb.toString().trim(), true,
-                new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+                choices.toArray(new GameOverlay.Choice[0]));
+    }
+
+    private boolean canEditPersona(int id) {
+        if (!online || view == null || view.phase == Phase.GAME_OVER) return false;
+        ServerConnection connection = ServerConnection.get(this);
+        return connection.state() == ServerConnection.State.CONNECTED && connection.lastRoom() != null
+                && InGamePresentation.canEditPersona(connection.myId(), presentation.ai(id),
+                AiJson.parseObject(connection.lastRoom().toString()));
+    }
+
+    private void showPersonaPicker(int id) {
+        if (!canEditPersona(id)) return;
+        AiSeatInfo ai = presentation.ai(id);
+        List<GameOverlay.Choice> choices = new ArrayList<>();
+        for (AiPersona persona : AiPersona.values()) {
+            choices.add(new GameOverlay.Choice(persona.label, persona == ai.persona ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE, () -> {
+                if (!canEditPersona(id)) { onError("현재 이 AI의 설정을 변경할 수 없습니다."); return; }
+                if (ServerConnection.get(this).sendJson(InGamePresentation.personaMessage(presentation.ai(id), persona))) {
+                    Toast.makeText(this, "페르소나 변경을 요청했습니다.", Toast.LENGTH_SHORT).show();
+                } else onError("연결이 끊겨 변경하지 못했습니다.");
+            }));
+        }
+        choices.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        overlay.show(GameOverlay.Banner.NONE, null, ai.modelLabel, getString(R.string.ai_persona_next_call), true,
+                choices.toArray(new GameOverlay.Choice[0]));
     }
 
     private void showGameOver() {
@@ -730,7 +874,8 @@ public class GameActivity extends AppCompatActivity implements GameListener {
         String name = nameOf(id);
         if (seatInfos == null || id >= seatInfos.size()) return name;
         SeatInfo s = seatInfos.get(id);
-        if (s.bot) return name + " [AI]";
+        if (s.ai != null) return name;
+        if (s.bot) return name + " [대리]";
         if (!s.connected) return name + " [끊김]";
         return name;
     }

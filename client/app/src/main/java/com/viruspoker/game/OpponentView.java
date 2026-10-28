@@ -12,6 +12,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.viruspoker.model.GameView;
+import com.viruspoker.model.SeatInfo;
+import com.viruspoker.ai.game.SeatProfileView;
 
 /** 상대 플레이어 압축 표시: 이름, 손패 수 뱃지, 익스플로잇·방화벽 표시, 격리소 칩. 탭하면 상세 보기 또는 대상 선택. */
 public class OpponentView extends LinearLayout {
@@ -21,7 +23,7 @@ public class OpponentView extends LinearLayout {
     private static final int HOLDING_STROKE = 0xFFFF9800;
     private static final int SELECTABLE_STROKE = 0xFF66BB6A;
 
-    private final TextView name;
+    private final SeatProfileView profile;
     private final TextView info;
     private final TextView tags;
     private final LinearLayout chips;
@@ -35,7 +37,7 @@ public class OpponentView extends LinearLayout {
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = dp(6);
-        setPadding(pad, pad, pad, pad);
+        setPadding(pad, dp(4), pad, dp(4));
         setMinimumWidth(dp(110));
         bg.setColor(BG_COLOR);
         bg.setCornerRadius(dp(10));
@@ -45,35 +47,35 @@ public class OpponentView extends LinearLayout {
         pixel = pixelBg[0] != null;
         if (pixel) {
             int p = dp(10);
-            setPadding(p, dp(8), p, dp(8));
+            setPadding(p, dp(4), p, dp(4));
             setBackground(pixelBg[0]);
         } else {
             setBackground(bg);
         }
 
-        name = new TextView(context);
-        name.setTextColor(0xFFFFFFFF);
-        name.setTypeface(PixelUi.bold(context));
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        addView(name);
+        profile = new SeatProfileView(context);
+        addView(profile, new LayoutParams(dp(132), LayoutParams.WRAP_CONTENT));
 
         info = new TextView(context);
         info.setTextColor(0xFFB0BEC5);
-        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        addView(info);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        info.setIncludeFontPadding(false);
+        info.setSingleLine(true);
+        addView(info, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(18)));
 
         // 익스플로잇 보유(종류는 비공개) / 방화벽 설치 — 둘 다 공개 정보
         tags = new TextView(context);
         tags.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tags.setIncludeFontPadding(false);
         tags.setTypeface(PixelUi.bold(context));
-        tags.setVisibility(GONE);
-        addView(tags);
+        tags.setVisibility(INVISIBLE);
+        addView(tags, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(14)));
 
         chips = new LinearLayout(context);
         chips.setOrientation(HORIZONTAL);
         chips.setMinimumHeight(dp(16));
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(4);
+        lp.topMargin = dp(2);
         addView(chips, lp);
     }
 
@@ -83,7 +85,6 @@ public class OpponentView extends LinearLayout {
      * @param selectable 내가 카드를 줄/넘길 대상으로 고를 수 있음
      */
     public void bind(String displayName, GameView.PlayerView p, boolean active, boolean holding, boolean selectable) {
-        name.setText(displayName);
         String status = holding ? " · 고민 중" : active ? " · 차례" : "";
         info.setText("손패 " + p.handCount + status);
         bindTags(p);
@@ -104,9 +105,15 @@ public class OpponentView extends LinearLayout {
         }
     }
 
+    public void bindProfile(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {
+        profile.bind(displayName, seat, speech, hint, thinking);
+    }
+
+    public void stopProfileAnimation() { profile.stopAnimation(); }
+
     private void bindTags(GameView.PlayerView p) {
         if (!p.hasExploit && !p.firewall) {
-            tags.setVisibility(GONE);
+            tags.setVisibility(INVISIBLE);
             return;
         }
         SpannableStringBuilder sb = new SpannableStringBuilder();

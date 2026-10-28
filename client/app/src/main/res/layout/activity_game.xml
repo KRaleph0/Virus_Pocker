@@ -45,59 +45,68 @@
             android:id="@+id/centerPanel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            app:layout_constraintBottom_toBottomOf="@id/center"
-            app:layout_constraintEnd_toEndOf="@id/center"
-            app:layout_constraintStart_toStartOf="@id/center"
-            app:layout_constraintTop_toTopOf="@id/center">
-
-            <TextView
-                android:id="@+id/transferLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:textColor="@color/text"
-                android:textSize="13sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:layout_marginBottom="2dp"
+            app:layout_constraintBottom_toTopOf="@id/myArea"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent">
 
             <com.viruspoker.game.CardView
                 android:id="@+id/transferCard"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp" />
-
-            <TextView
-                android:id="@+id/resultText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:layout_width="52dp"
+                android:layout_height="74dp"
+                android:layout_marginEnd="8dp" />
 
             <LinearLayout
-                android:id="@+id/actionPanel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-                <Button
-                    android:id="@+id/btnTrust"
-                    style="@style/ActionButton"
-                    android:backgroundTint="@color/trust"
-                    android:text="@string/trust" />
+                <TextView
+                    android:id="@+id/transferLabel"
+                    android:layout_width="250dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/btnDoubt"
-                    style="@style/ActionButton"
-                    android:backgroundTint="@color/doubt"
-                    android:text="@string/doubt" />
+                <TextView
+                    android:id="@+id/resultText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
-                <Button
-                    android:id="@+id/btnPass"
-                    style="@style/ActionButton"
-                    android:backgroundTint="@color/pass"
-                    android:text="@string/pass" />
+                <LinearLayout
+                    android:id="@+id/actionPanel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnTrust"
+                        style="@style/ActionButton"
+                        android:backgroundTint="@color/trust"
+                        android:text="@string/trust" />
+
+                    <Button
+                        android:id="@+id/btnDoubt"
+                        style="@style/ActionButton"
+                        android:backgroundTint="@color/doubt"
+                        android:text="@string/doubt" />
+
+                    <Button
+                        android:id="@+id/btnPass"
+                        style="@style/ActionButton"
+                        android:backgroundTint="@color/pass"
+                        android:text="@string/pass" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -145,6 +154,22 @@
         </LinearLayout>
 
         <!-- 아래: 내 정보 + 격리소 + 손패 -->
+        <com.viruspoker.ai.game.SeatProfileView
+            android:id="@+id/myProfile"
+            android:layout_width="156dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent" />
+
+        <Button
+            android:id="@+id/btnTalk"
+            style="@style/ActionButton"
+            android:text="@string/ai_table_talk"
+            android:layout_margin="4dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
         <LinearLayout
             android:id="@+id/myArea"
             android:layout_width="0dp"
@@ -157,12 +182,14 @@
             android:paddingBottom="6dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/exploitSlot"
-            app:layout_constraintStart_toStartOf="parent">
+            app:layout_constraintStart_toEndOf="@id/myProfile">
 
             <TextView
                 android:id="@+id/hintText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:textColor="@color/hint"
                 android:textSize="14sp"
                 android:textStyle="bold" />

@@ -64,6 +64,7 @@ public final class RemoteGameClient implements GameClient, ServerConnection.List
                     deliverState(msg);
                     break;
                 case "error":
+                case "ai_notice":
                     listener.onError(msg.optString("message"));
                     break;
                 case "room":
