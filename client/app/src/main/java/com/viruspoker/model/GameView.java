@@ -23,6 +23,8 @@ public final class GameView {
     public final String lossReason;
     /** 익스플로잇 관련 상태. 익스플로잇을 끈 판이면 ExploitState.NONE. */
     public final ExploitState exploits;
+    /** 관전 투영은 같은 화면 모델을 쓰되 어떤 게임 조작도 허용하지 않는다. */
+    public final boolean readOnly;
 
     public GameView(int you, Phase phase, int turn, int active, List<Card> hand, List<PlayerView> players,
                     TransferView transfer, List<Integer> passTargets, Integer loser, String lossReason) {
@@ -32,6 +34,12 @@ public final class GameView {
     public GameView(int you, Phase phase, int turn, int active, List<Card> hand, List<PlayerView> players,
                     TransferView transfer, List<Integer> passTargets, Integer loser, String lossReason,
                     ExploitState exploits) {
+        this(you, phase, turn, active, hand, players, transfer, passTargets, loser, lossReason, exploits, false);
+    }
+
+    public GameView(int you, Phase phase, int turn, int active, List<Card> hand, List<PlayerView> players,
+                    TransferView transfer, List<Integer> passTargets, Integer loser, String lossReason,
+                    ExploitState exploits, boolean readOnly) {
         this.you = you;
         this.phase = phase;
         this.turn = turn;
@@ -43,6 +51,7 @@ public final class GameView {
         this.loser = loser;
         this.lossReason = lossReason;
         this.exploits = exploits;
+        this.readOnly = readOnly;
     }
 
     public PlayerView player(int id) {
@@ -54,11 +63,11 @@ public final class GameView {
     }
 
     public boolean canPlay() {
-        return phase == Phase.PLAY && active == you;
+        return !readOnly && phase == Phase.PLAY && active == you;
     }
 
     public boolean canRespond() {
-        return phase == Phase.RESPOND && transfer != null && transfer.receiver == you;
+        return !readOnly && phase == Phase.RESPOND && transfer != null && transfer.receiver == you;
     }
 
     /** 받은 카드를 넘기려고 몰래 확인한 상태 — 이제 넘길 상대와 주장을 정해야 한다. */
@@ -73,7 +82,7 @@ public final class GameView {
 
     /** 익스플로잇 2장 중 남길 1장을 내가 골라야 하는 상태. */
     public boolean mustChooseExploit() {
-        return phase == Phase.CHOOSE_EXPLOIT && exploits.pending != null;
+        return !readOnly && phase == Phase.CHOOSE_EXPLOIT && exploits.pending != null;
     }
 
     /** 지금 행동해야 하는 플레이어. 없으면 -1 (익스플로잇 고르기는 고르는 사람만 알 수 있어 남에게는 -1). */

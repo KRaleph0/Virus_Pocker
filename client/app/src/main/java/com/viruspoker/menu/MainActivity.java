@@ -157,11 +157,17 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
             say("방 코드는 6자리입니다");
             return;
         }
-        try {
-            sendIfOnline(simple("join_room").put("code", code));
-        } catch (JSONException ignored) {
-            // 문자열 값만 넣으므로 실패하지 않는다
-        }
+        final String room = code;
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("입장 방식")
+                .setItems(new String[]{"플레이어로 입장", "관전자로 입장"}, (dialog, which) -> {
+                    try {
+                        sendIfOnline(simple("join_room").put("code", room)
+                                .put("role", which == 1 ? "spectator" : "player"));
+                    } catch (JSONException ignored) {
+                        // 문자열 값만 넣으므로 실패하지 않는다.
+                    }
+                }).setNegativeButton("취소", null).show();
     }
 
     private void refresh() {

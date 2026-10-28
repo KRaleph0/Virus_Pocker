@@ -8,10 +8,10 @@ import java.util.List;
 import java.util.Map;
 
 /** 이미 공개 범위가 적용된 카드 목록을 표시 순서대로 묶는다. */
-final class SpectatorCards {
+public final class SpectatorCards {
     private SpectatorCards() { }
 
-    static Map<Virus, List<Card>> grouped(List<Card> cards) {
+    public static Map<Virus, List<Card>> grouped(List<Card> cards) {
         Map<Virus, List<Card>> result = new LinkedHashMap<>();
         for (Virus virus : Virus.values()) {
             for (Card card : cards) {

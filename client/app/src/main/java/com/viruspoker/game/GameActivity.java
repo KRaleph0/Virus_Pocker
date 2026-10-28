@@ -28,6 +28,9 @@ import com.viruspoker.ai.game.TableTalkDialog;
 import com.viruspoker.ai.model.AiJson;
 import com.viruspoker.ai.model.AiPersona;
 import com.viruspoker.ai.model.AiSeatInfo;
+import com.viruspoker.ai.spectator.SpectatorGameClient;
+import com.viruspoker.ai.spectator.SpectatorSnapshot;
+import com.viruspoker.ai.spectator.SpectatorSocket;
 import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
@@ -119,6 +122,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private TableTalkDialog talkDialog;
     private final InGamePresentation presentation = new InGamePresentation();
     private boolean foreground;
+    private SpectatorSnapshot spectatorFrame;
+    /** 진입점만 다르고 테이블·연출·배치는 플레이와 관전이 공유한다. */
+    protected boolean isSpectator() { return false; }
     private long lastTalkAt = -1500;
 
     private final Map<Integer, OpponentView> seats = new LinkedHashMap<>();
@@ -130,10 +136,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private static final class Frame {
         final List<GameEvent> events;
         final GameView view;
+        final SpectatorSnapshot spectator;
+        final long receivedAt;
 
-        Frame(List<GameEvent> events, GameView view) {
+        Frame(List<GameEvent> events, GameView view, SpectatorSnapshot spectator) {
             this.events = events;
             this.view = view;
+            this.spectator = spectator;
+            this.receivedAt = SystemClock.elapsedRealtime();
         }
     }
 
@@ -191,8 +201,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         myProfile = findViewById(R.id.myProfile);
         btnTalk = findViewById(R.id.btnTalk);
         PixelUi.apply(btnTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
-        btnTalk.setOnClickListener(v -> showTalk());
-        myProfile.setOnClickListener(v -> { if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
+        btnTalk.setOnClickListener(v -> { if (isSpectator()) showSpectatorMenu(); else showTalk(); });
+        myProfile.setOnClickListener(v -> { if (isSpectator() && view != null) showPlayerDetail(view.you);
+            else if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
+        if (isSpectator()) {
+            btnTalk.setText(R.string.spectator_menu);
+            hintText.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
+        }
         applyPixelUi();
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
@@ -205,7 +220,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             if (r - l != or - ol || b - t != ob - ot) v.post(this::positionSeats);
         });
 
-        online = getIntent().getBooleanExtra(EXTRA_ONLINE, false);
+        online = isSpectator() || getIntent().getBooleanExtra(EXTRA_ONLINE, false);
         btnTalk.setVisibility(online ? View.VISIBLE : View.GONE);
         if (online) {
             startOnline();
@@ -222,6 +237,64 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     // ---- 온라인 게임 ----
 
+    /** 공개 해제·시점 변경·화면 중단 시 이전 시점의 화면과 연출을 함께 폐기한다. */
+    private void clearSpectatorScene() {
+        fx.cancel();
+        frames.clear(); pendingEvents.clear(); playing = null;
+        view = null; spectatorFrame = null; seatInfos = null; timer = null;
+        lastRevealed = null; selectedCardId = null; gameOverShown = false;
+        chooseShown = false; rotationShown = false; exploitMode = null;
+        presentation.clearTransient(); log.clear(); overlay.hide(); claimPicker.hide();
+        transferCard.setScaleX(1f); transferCard.setVisibility(View.INVISIBLE);
+        transferLabel.setText(""); resultText.setVisibility(View.GONE);
+        actionPanel.setVisibility(View.GONE); exploitSlot.setVisibility(View.GONE);
+        handView.setHand(java.util.Collections.emptyList(), null, false);
+        hintText.setText(""); myWarning.setText(""); myInfo.setText("");
+        myQuarantine.removeAllViews(); myDanger.setLevel(0); myProfile.stopAnimation();
+        myProfile.bind("관전", null, "", "", false);
+        for (OpponentView seat : seats.values()) { seat.stopProfileAnimation(); safeArea.removeView(seat); }
+        seats.clear(); seatAngles.clear(); logText.setText("기록");
+        statusText.setText(R.string.spectator_waiting_shared);
+    }
+
+    private void showSpectatorMenu() {
+        List<GameOverlay.Choice> options = new ArrayList<>();
+        if (view != null) {
+            options.add(new GameOverlay.Choice("좌석 선택", PixelUi.Tone.BLUE, this::showFollowPicker));
+            options.add(new GameOverlay.Choice("좌석 상세", PixelUi.Tone.WHITE, () -> showPlayerDetail(view.you)));
+            options.add(new GameOverlay.Choice("최신으로", PixelUi.Tone.WHITE,
+                    () -> ((SpectatorGameClient) client).jumpToLive()));
+            if (view.phase == Phase.GAME_OVER) options.add(new GameOverlay.Choice(getString(R.string.ai_result_open),
+                    PixelUi.Tone.BLUE, () -> com.viruspoker.ai.result.AiResultActivity.open(this)));
+        }
+        options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::confirmSpectatorExit));
+        options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        overlay.show(GameOverlay.Banner.NONE, null, getString(R.string.spectator_menu),
+                getString(R.string.spectator_follow_help), true, options.toArray(new GameOverlay.Choice[0]));
+    }
+
+    private void showFollowPicker() {
+        if (view == null) return;
+        List<GameOverlay.Choice> options = new ArrayList<>();
+        for (GameView.PlayerView player : view.players) {
+            int id = player.id;
+            options.add(new GameOverlay.Choice(nameOf(id), id == view.you ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE,
+                    () -> ((SpectatorGameClient) client).follow(id)));
+        }
+        overlay.show(GameOverlay.Banner.NONE, null, "따라볼 좌석", "좌석을 누르면 그 참가자의 시점으로 전환합니다.",
+                true, options.toArray(new GameOverlay.Choice[0]));
+    }
+
+    private void confirmSpectatorExit() {
+        org.json.JSONObject room = ServerConnection.get(this).lastRoom();
+        if (room == null || !"PLAYING".equals(room.optString("state"))) { finish(); return; }
+        overlay.show(GameOverlay.Banner.NONE, null, "관전을 나갈까요?", "게임은 계속 진행됩니다.", true,
+                new GameOverlay.Choice("나가기", PixelUi.Tone.RED, () -> {
+                    if (ServerConnection.get(this).leaveRoom()) finish();
+                    else onError("연결 복구 후 다시 나가 주세요.");
+                }), new GameOverlay.Choice("계속 보기", PixelUi.Tone.WHITE, null));
+    }
+
     private boolean online;
     private List<SeatInfo> seatInfos;
     private TurnTimer timer;
@@ -237,19 +310,22 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void startOnline() {
         ServerConnection.get(this).addListener(this);
-        client = new RemoteGameClient(ServerConnection.get(this));
+        client = isSpectator() ? new SpectatorGameClient(new SpectatorSocket(ServerConnection.get(this)),
+                this::clearSpectatorScene) : new RemoteGameClient(ServerConnection.get(this));
         client.setListener(this);
-        client.start();
+        if (!isSpectator()) client.start();
     }
 
     @Override
     public void onSeats(List<SeatInfo> seats) {
+        if (isSpectator()) return; // 관전 프로필도 연출 중인 장면에 맞춰 적용한다.
         seatInfos = seats;
         presentation.setSeats(seats);
     }
 
     @Override
     public void onTimer(TurnTimer t) {
+        if (isSpectator()) return;
         timer = t;
         timerReceivedAt = SystemClock.elapsedRealtime();
     }
@@ -274,6 +350,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             render();
             return;
         }
+        if (isSpectator()) { confirmSpectatorExit(); return; }
         if (!online || view == null || view.phase == Phase.GAME_OVER) {
             finish();
             return;
@@ -300,6 +377,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     @Override protected void onStart() {
         super.onStart();
         foreground = true;
+        if (isSpectator() && client != null) client.start();
         if (online) {
             handler.removeCallbacks(timerTick);
             handler.post(timerTick);
@@ -309,7 +387,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override protected void onStop() {
         foreground = false;
-        flushFrames();  // 화면이 안 보이는 동안의 연출은 건너뛴다
+        if (isSpectator()) client.close();
+        else flushFrames();  // 플레이 화면이 안 보이는 동안의 연출은 건너뛴다
         handler.removeCallbacks(timerTick);
         presentation.clearTransient();
         if (talkDialog != null) talkDialog.dismiss();
@@ -397,6 +476,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private void send(Action action) {
+        if (isSpectator()) return;
         if (busy()) return;  // 연출 중의 화면은 이전 상태라 그 위에서 고른 행동은 보내지 않는다
         if (client != null) client.send(action);
     }
@@ -410,6 +490,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     public void onEvent(GameEvent e) {
+        if (isSpectator() && !pendingEvents.isEmpty()) { pendingEvents.add(e); return; }
         if (presentation.onEvent(e, SystemClock.elapsedRealtime())) {
             if (!foreground) presentation.clearTransient();
             renderProfiles();
@@ -421,7 +502,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     public void onState(GameView v) {
-        frames.addLast(new Frame(new ArrayList<>(pendingEvents), v));
+        SpectatorSnapshot snapshot = isSpectator() ? ((SpectatorGameClient) client).snapshot() : null;
+        if (isSpectator() && frames.size() >= 12) clearSpectatorScene();
+        frames.addLast(new Frame(new ArrayList<>(pendingEvents), v, snapshot));
         pendingEvents.clear();
         pumpFrames();
     }
@@ -430,10 +513,16 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void pumpFrames() {
         while (playing == null && !frames.isEmpty()) {
             Frame f = frames.pollFirst();
-            boolean animate = view != null && foreground && frames.size() < MAX_BACKLOG;
+            boolean animate = view != null && foreground && frames.size() < (isSpectator() ? 12 : MAX_BACKLOG);
             List<TableFx.Step> pre = new ArrayList<>();
             List<TableFx.Step> post = new ArrayList<>();
             if (animate) planFx(f, pre, post);
+            if (isSpectator() && animate && spectatorFrame != null && f.spectator != null
+                    && f.spectator.state.seq != spectatorFrame.state.seq) {
+                long startedAt = SystemClock.elapsedRealtime();
+                post.add(done -> handler.postDelayed(done,
+                        Math.max(0, 2500 - (SystemClock.elapsedRealtime() - startedAt))));
+            }
             if (pre.isEmpty() && post.isEmpty()) {
                 applyState(f);
                 afterFrame(f);
@@ -478,7 +567,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void applyState(Frame f) {
         GameView v = f.view;
+        if (isSpectator()) {
+            spectatorFrame = f.spectator;
+            if (spectatorFrame != null) {
+                seatInfos = spectatorFrame.seats;
+                presentation.setSeats(seatInfos);
+                timer = spectatorFrame.timer;
+                timerReceivedAt = f.receivedAt;
+            }
+        }
         for (GameEvent e : f.events) {
+            if (isSpectator()) presentation.onEvent(e, SystemClock.elapsedRealtime());
             if (e.kind.equals("CARD_GIVEN")) {
                 lastRevealed = null;
             } else if (e.kind.equals("CARD_REVEALED")) {
@@ -531,7 +630,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 chooseShown = false;
                 overlay.hide();
             }
-            if (!rotationShown && v.exploits.enabled()) {
+            if (!isSpectator() && !rotationShown && v.exploits.enabled()) {
                 rotationShown = true;
                 showRotation(v.exploits);
             }
@@ -591,6 +690,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private void onSeatClick(int id) {
+        if (isSpectator()) {
+            if (view != null) ((SpectatorGameClient) client).follow(id);
+            return;
+        }
         if (view == null || busy()) return;
         if (!isTargetable(id)) {
             showPlayerDetail(id);
@@ -624,6 +727,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private boolean isTargetable(int id) {
+        if (isSpectator()) return false;
         if (exploitMode != null) return view.canUseExploit() && id != view.you;
         if (view.canPlay()) return selectedCardId != null && id != view.you;
         return view.hasPeeked() && view.passTargets.contains(id);
@@ -673,12 +777,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     live ? presentation.hint(id) : "", live && presentation.thinking(id));
         }
         SeatInfo mine = seatInfo(view.you);
-        myProfile.bind(mine == null ? "나" : mine.nickname + " · 나", mine,
-                live ? presentation.speech(view.you, now) : "", "", false);
-        btnTalk.setEnabled(online && live && now - lastTalkAt >= 1500);
+        myProfile.bind(isSpectator() ? nameOf(view.you) + " · 관전" : mine == null ? "나" : mine.nickname + " · 나", mine,
+                live ? presentation.speech(view.you, now) : "",
+                isSpectator() && live ? presentation.hint(view.you) : "",
+                isSpectator() && live && presentation.thinking(view.you));
+        btnTalk.setEnabled(isSpectator() || (online && live && now - lastTalkAt >= 1500));
     }
 
     private void showTalk() {
+        if (isSpectator()) return;
         if (!online || view == null || view.phase == Phase.GAME_OVER || !btnTalk.isEnabled()) return;
         if (talkDialog != null && talkDialog.isShowing()) return;
         talkDialog = new TableTalkDialog(this, view, talk -> {
@@ -703,6 +810,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             transferCard.setVisibility(View.VISIBLE);
             if (t.card != null) transferCard.showFront(t.card);
             else transferCard.showBack();
+            if (isSpectator() && spectatorFrame != null && spectatorFrame.state.reveal
+                    && spectatorFrame.state.transfer != null) {
+                String verdict = spectatorFrame.state.transfer.formattedVerdictBadge();
+                if (verdict != null) {
+                    resultText.setVisibility(View.VISIBLE);
+                    resultText.setText(verdict);
+                    resultText.setTextColor(Boolean.TRUE.equals(spectatorFrame.state.transfer.isBluff) ? BAD_COLOR : GOOD_COLOR);
+                }
+            }
         } else if (lastRevealed != null) {
             transferLabel.setText(revealTitle);
             transferCard.setVisibility(View.VISIBLE);
@@ -718,7 +834,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void renderMe(GameView v) {
         GameView.PlayerView me = v.me();
-        myInfo.setText("나 · 손패 " + me.handCount + (me.firewall ? " · 방화벽 설치됨" : "") + " · 격리소");
+        myInfo.setText((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount + (me.firewall ? " · 방화벽 설치됨" : "") + " · 격리소");
         QuarantineChips.bind(myQuarantine, me, 22);
         myDanger.setLevel(DangerMeter.levelOf(me));
 
@@ -732,12 +848,16 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private void renderHand(GameView v) {
+        if (isSpectator() && (spectatorFrame == null || !spectatorFrame.state.reveal)) {
+            handView.setHiddenHand(v.me().handCount); return;
+        }
         List<Card> hand = new ArrayList<>(v.hand);
         hand.sort(Comparator.comparing((Card c) -> c.virus).thenComparingInt(c -> c.id));
         handView.setHand(hand, selectedCardId, v.canPlay());
     }
 
     private void onHandCardClick(Card card) {
+        if (isSpectator()) return;
         if (view == null || !view.canPlay() || busy()) return;
         if (exploitMode != null) exitExploitMode();  // 카드를 고르면 익스플로잇 대상 고르기는 취소
         selectedCardId = (selectedCardId != null && selectedCardId == card.id) ? null : card.id;
@@ -747,6 +867,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private String hint(GameView v) {
         if (v.phase == Phase.GAME_OVER) return "게임 종료";
+        if (isSpectator()) {
+            if (spectatorFrame == null || !spectatorFrame.state.reveal) return getString(R.string.spectator_hidden);
+            String reason = spectatorFrame.state.reasonForSeat(v.you);
+            return reason == null ? getString(R.string.spectator_follow_help)
+                    : getString(R.string.spectator_thought_short, reason);
+        }
         if (v.mustChooseExploit()) return "남길 익스플로잇을 고르세요";
         if (exploitMode == Exploit.FORCE_QUIT) return "강제종료: 턴을 넘길 상대를 고르세요";
         if (exploitMode == Exploit.HOTFIX) return "핫픽스: 떠넘길 상대를 고르세요";
@@ -897,6 +1023,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private void onExploitClick() {
+        if (isSpectator()) { if (view != null) showPlayerDetail(view.you); return; }
         if (view == null || !view.exploits.enabled() || busy()) return;
         if (exploitMode != null) {
             exitExploitMode();
@@ -1021,6 +1148,16 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 .append("\n").append(presentation.hint(id));
         String speech = presentation.speech(id, SystemClock.elapsedRealtime());
         if (!speech.isEmpty()) sb.append("\n“").append(speech).append("”");
+        if (isSpectator() && spectatorFrame != null) {
+            if (spectatorFrame.state.reveal) {
+                sb.append("\n\n손패\n");
+                for (Map.Entry<Virus, List<Card>> group : com.viruspoker.ai.spectator.SpectatorCards.grouped(
+                        spectatorFrame.state.players.get(id).hand).entrySet())
+                    sb.append(group.getKey().displayName).append(" × ").append(group.getValue().size()).append('\n');
+                String reason = spectatorFrame.state.reasonForSeat(id);
+                sb.append("\n최근 판단 근거\n").append(reason == null ? "아직 없음" : reason);
+            } else sb.append("\n\n").append(getString(R.string.spectator_hidden));
+        }
         List<GameOverlay.Choice> choices = new ArrayList<>();
         if (canEditPersona(id)) choices.add(new GameOverlay.Choice(getString(R.string.ai_persona_edit),
                 PixelUi.Tone.BLUE, () -> showPersonaPicker(id)));
@@ -1030,6 +1167,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private boolean canEditPersona(int id) {
+        if (isSpectator()) return false;
         if (!online || view == null || view.phase == Phase.GAME_OVER) return false;
         ServerConnection connection = ServerConnection.get(this);
         return connection.state() == ServerConnection.State.CONNECTED && connection.lastRoom() != null
@@ -1055,7 +1193,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private void showGameOver() {
-        boolean iLost = view.loser == view.you;
+        boolean iLost = !isSpectator() && view.loser != null && view.loser == view.you;
         String who = iLost ? "패배" : nameOf(view.loser) + " 패배";
         GameOverlay.Banner banner = iLost ? GameOverlay.Banner.RED : GameOverlay.Banner.GREEN;
         if (online) {
@@ -1077,8 +1215,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     /** 위쪽 상태 줄: 턴, 차례인 사람, (온라인) 남은 시간. */
     private void renderStatus() {
-        if (view == null) return;
+        if (view == null) {
+            if (isSpectator()) statusText.setText(R.string.spectator_waiting_shared);
+            return;
+        }
         String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
+        if (isSpectator()) line = (spectatorFrame != null && spectatorFrame.state.reveal ? "전체 공개 관전 · " : "관전 · ") + line;
         if (online && timer != null && timer.seat == view.actor() && view.phase != Phase.GAME_OVER && !busy()) {
             line += " · " + nameOf(timer.seat) + " " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
         }
@@ -1091,7 +1233,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     // ---- 유틸 ----
 
     private String nameOf(int id) {
-        if (view != null && id == view.you) return "나";
+        if (!isSpectator() && view != null && id == view.you) return "나";
         if (seatInfos != null && id >= 0 && id < seatInfos.size()) return seatInfos.get(id).nickname;
         return "P" + (id + 1);
     }

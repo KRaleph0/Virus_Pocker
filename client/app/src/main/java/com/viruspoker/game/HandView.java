@@ -53,6 +53,7 @@ public class HandView extends FrameLayout {
     private Integer selectedId;
     private boolean playable;
     private Consumer<Card> onTap;
+    private CardView hiddenHand;
 
     public HandView(Context context) {
         this(context, null);
@@ -71,6 +72,7 @@ public class HandView extends FrameLayout {
 
     /** 손패를 갱신한다. cards는 보여 줄 순서대로 (왼쪽부터) — 종류별로 묶어 처음 나온 순서대로 놓는다. */
     public void setHand(List<Card> cards, Integer selectedId, boolean playable) {
+        if (hiddenHand != null) { removeView(hiddenHand); hiddenHand = null; }
         Map<Virus, Stack> grouped = new LinkedHashMap<>();
         for (Card c : cards) {
             Stack st = grouped.get(c.virus);
@@ -100,6 +102,22 @@ public class HandView extends FrameLayout {
             });
         }
         arrange(true);
+    }
+
+    /** 일반 관전은 같은 손패 영역에 내용 없는 뒷면 묶음과 공개 장수만 표시한다. */
+    public void setHiddenHand(int count) {
+        for (CardView card : views.values()) { card.animate().cancel(); removeView(card); }
+        views.clear(); stacks.clear(); selectedId = null; playable = false;
+        if (count <= 0) { if (hiddenHand != null) removeView(hiddenHand); hiddenHand = null; return; }
+        if (hiddenHand == null) {
+            hiddenHand = new CardView(getContext());
+            LayoutParams size = new LayoutParams((int) dp(CARD_W_DP), (int) dp(CARD_H_DP),
+                    android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+            size.bottomMargin = (int) dp(BOTTOM_PAD_DP);
+            addView(hiddenHand, size);
+        }
+        hiddenHand.showBack(); hiddenHand.setCount(count); hiddenHand.setPlayable(false);
+        hiddenHand.setContentDescription("비공개 손패 " + count + "장");
     }
 
     @Override
