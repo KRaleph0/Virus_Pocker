@@ -23,7 +23,7 @@ class IllegalAction(Exception):
 
 class Phase(Enum):
     PLAY = "PLAY"                      # 턴 플레이어가 카드를 내거나 익스플로잇 사용
-    RESPOND = "RESPOND"                # 카드를 받은 사람이 신뢰/의심/우회 중 선택
+    RESPOND = "RESPOND"                # 카드를 받은 사람이 진짜/가짜/넘기기 중 선택
     CHOOSE_EXPLOIT = "CHOOSE_EXPLOIT"  # 보유 한도 초과 드로우 — 남길 1장 선택
     GAME_OVER = "GAME_OVER"
 
@@ -66,9 +66,9 @@ class Transfer:
     sender: int        # 마지막으로 주장한 사람 — 판정이 맞으면 이 사람이 먹는다
     receiver: int
     claim: Virus
-    seen_by: set[int]  # 카드를 본 사람 — 우회 대상에서 제외
+    seen_by: set[int]  # 카드를 본 사람 — 넘길 대상에서 제외
     can_pass: bool = True
-    peeked: bool = False  # 받은 사람이 우회하려고 몰래 확인함 — 이제 넘겨야만 한다
+    peeked: bool = False  # 받은 사람이 넘기려고 몰래 확인함 — 이제 넘겨야만 한다
 
 
 def card_json(card: Card) -> dict:
@@ -152,10 +152,10 @@ class Game:
 
     @_action
     def declare(self, pid: int, says_true: bool) -> None:
-        """신뢰(says_true=True) / 의심(False). 카드를 열어 판정한다."""
+        """진짜(says_true=True) / 가짜(False) 선언. 카드를 열어 판정한다."""
         t = self._require_receiver(pid)
         if t.peeked:
-            raise IllegalAction("확인한 카드는 우회해야 합니다")
+            raise IllegalAction("확인한 카드는 넘겨야 합니다")
         correct = says_true == (t.card.virus is t.claim)
         eater = t.sender if correct else t.receiver
         self.transfer = None
@@ -165,27 +165,27 @@ class Game:
 
     @_action
     def peek(self, pid: int) -> None:
-        """우회 1단계: 받은 카드를 몰래 확인한다. 확인한 뒤에는 신뢰/의심 없이 반드시 넘겨야 한다.
+        """넘기기 1단계: 받은 카드를 몰래 확인한다. 확인한 뒤에는 진짜/가짜 선언 없이 반드시 넘겨야 한다.
         (넘길 때 붙일 주장은 카드를 본 뒤에 정해야 하므로 확인과 넘기기를 나눈다)"""
         t = self._require_receiver(pid)
         if t.peeked:
             raise IllegalAction("이미 확인한 카드입니다")
         if not t.can_pass:
-            raise IllegalAction("캡차: 이 카드는 우회할 수 없습니다")
+            raise IllegalAction("캡차: 이 카드는 넘길 수 없습니다")
         if not self.pass_targets():
-            raise IllegalAction("우회할 수 있는 상대가 없습니다")
+            raise IllegalAction("넘길 수 있는 상대가 없습니다")
         t.peeked = True
         t.seen_by.add(pid)
         self._emit("CARD_PEEKED", to={pid}, card=card_json(t.card))
 
     @_action
     def pass_card(self, pid: int, target: int, claim: Virus) -> None:
-        """우회 2단계: 새 주장을 붙여 아직 보지 않은 사람에게 넘긴다."""
+        """넘기기 2단계: 새 주장을 붙여 아직 보지 않은 사람에게 넘긴다."""
         t = self._require_receiver(pid)
         if not t.peeked:
             raise IllegalAction("먼저 카드를 확인해야 합니다")
         if target not in self.pass_targets():
-            raise IllegalAction("우회할 수 없는 대상입니다")
+            raise IllegalAction("넘길 수 없는 대상입니다")
         t.sender, t.receiver, t.claim, t.peeked = pid, target, claim, False
         self._emit("CARD_PASSED", sender=pid, receiver=target, claim=claim.value)
         self._deliver(t)
@@ -361,7 +361,7 @@ class Game:
             return lambda: self._start_turn(target)
 
         if kind is Exploit.CAPTCHA:
-            # 이번에 내는 카드는 받는 사람이 우회 불가
+            # 이번에 내는 카드는 받는 사람이 넘기기 불가
             def apply():
                 self.captcha_armed = True
             return apply
