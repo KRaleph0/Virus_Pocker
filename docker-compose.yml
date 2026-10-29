@@ -1,0 +1,22 @@
+# 홈서버 실행:  docker compose up -d --build
+# 외부 공개는 호스트의 cloudflared(poker.dreamlens.cc → localhost:8000)가 담당하므로 127.0.0.1에만 연다.
+name: virus-poker
+
+services:
+  api:
+    build: .
+    image: virus-poker:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      # VP_GOOGLE_CLIENT_ID, VP_CREDENTIAL_KEY 등. 파일이 없어도 시작된다.
+      - path: .env
+        required: false
+    volumes:
+      # SQLite 계정·전적 DB(accounts.db)와 AI 지갑·사용량(ai_wallets.json, ai_usage.json)
+      - vp-data:/app/data
+    stop_grace_period: 10s
+
+volumes:
+  vp-data:

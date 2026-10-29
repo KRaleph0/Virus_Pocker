@@ -1,3 +1,4 @@
+# Docker를 쓰지 않고 호스트에서 직접 실행할 때의 서비스 파일. 기본 배포는 docker-compose.yml (deploy/install.sh).
 [Unit]
 Description=Virus Poker game server (FastAPI + uvicorn)
 After=network-online.target
