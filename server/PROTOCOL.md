@@ -28,8 +28,10 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ### 접속 / 로비
 | type | 필드 | 설명 |
 |---|---|---|
-| `hello` | `nickname`, `token?` | 접속. `token`이 유효하면 기존 세션으로 **재접속** (게임 중이면 자리 복귀) |
-| `set_nickname` | `nickname` | 닉네임 변경 (게임 중 불가) |
+| `hello` | `nickname`, `token?`, `google_id_token?`, `account_token?` | 접속. `token`이 유효하면 기존 세션으로 **재접속** (게임 중이면 자리 복귀). 새 세션이면 `google_id_token`(구글 로그인) → `account_token`(자동 로그인) → 게스트 순으로 계정을 붙인다 (7장) |
+| `set_nickname` | `nickname` | 닉네임 변경 (게임 중 불가). 로그인 중이면 계정에도 저장 |
+| `logout` | `account_token` | 이 기기의 로그인 유지 토큰을 지우고 게스트로 전환 (`welcome` 다시 옴) |
+| `get_profile` | — | 내 프로필·전적 요청 → `profile` |
 | `list_rooms` | — | 로비 목록 요청 (공개 + 대기 중 + 빈자리 있는 방만) |
 | `create_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 끔. 이름 생략 시 "<닉네임>의 방" |
 | `join_room` | `code`, `role?` | 코드로 입장 (대소문자·앞뒤 공백 무시). 로비 목록에서 고른 방도 이걸로 입장 |
@@ -56,7 +58,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 | type | 받는 사람 | 내용 |
 |---|---|---|
-| `welcome` | 본인 | `id`, `nickname`, `token` |
+| `welcome` | 본인 | `id`, `nickname`, `token`, `account`(프로필, 7장). 구글 로그인 직후에는 `account_token`·`new_account`, 저장된 로그인이 무효면 `account_expired: true` |
+| `profile` | 본인 | `get_profile` 응답, 그리고 판이 끝날 때 로그인한 참가자에게 (전적 갱신). 형식은 `welcome.account`와 같음 |
 | `room_list` | 요청자 | `rooms: [{code, name, players, max_players, host}]` (`host`는 닉네임) |
 | `room` | 방의 접속 중인 전원 | 방 정보 전체 (아래). 방에 변화가 있을 때마다 |
 | `left_room` | 나간 본인 | 방에서 나감 |
@@ -222,11 +225,20 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 
 익스플로잇을 쓴 뒤에도(강제종료 제외) 턴은 계속되므로 카드를 내야 한다.
 
-## 7. 아직 정하지 않은 것
-- 시간 초과가 반복되는 사람(잠수)을 판 끝까지 AI로 넘길지 — 지금은 매번 그 행동 1번만 대신 둔다
-- 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
-- 계정/전적 저장 (지금 세션은 서버 메모리에만 있음 — 서버 재시작 시 사라짐)
-- 익스플로잇 판 시작 시 밴(로테이션) — 서버 규칙 미구현
+## 7. 계정 (구글 로그인 · 게스트)
+
+- **게스트**: 지금처럼 닉네임만으로 접속. 전적이 남지 않는다. `account = {"guest": true, "nickname"}`
+- **구글 로그인**: 앱이 Credential Manager로 받은 구글 ID 토큰을 `hello.google_id_token`에 담는다. 서버는 구글 공개키로 서명·발급처·앱(웹 클라이언트 ID)·만료를 검증하고, 사용자 고유 번호(`sub`)만 쓴다 — **이메일·이름은 읽지도 저장하지도 않는다.**
+  - 처음 로그인이면 `hello.nickname`으로 계정을 만들고 `new_account: true` (앱은 닉네임을 정하게 안내).
+  - 성공하면 `welcome.account_token`(로그인 유지 토큰)을 준다. **앱은 기기에 저장**했다가 다음 접속부터 `hello.account_token`으로 보낸다 — 서버를 재시작해도 유지된다. DB에는 해시만 저장.
+  - 서버에 `VP_GOOGLE_CLIENT_ID`가 없으면 구글 로그인은 `error`로 거부된다 (게스트는 그대로 가능).
+- **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}}`
+- **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별). 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 기록하지 않는다.
+
+| 서버 환경 변수 | 설명 |
+|---|---|
+| `VP_GOOGLE_CLIENT_ID` | 구글 OAuth **웹** 클라이언트 ID (ID 토큰의 `aud`). 앱의 `google.webClientId`와 같은 값 |
+| `VP_DB_PATH` | 계정 DB 경로. 기본 `data/accounts.db` (git 제외) |
 
 ## 8. AI 참가자 · 관전자 · AI 지갑 (확장 명세)
 
@@ -274,3 +286,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
 
 `ai_usage`의 `result_id`, `room_code`가 현재 방의 종료 결과와 일치할 때만 토큰 사용량을 결합한다. 공개 `ai_stats`에는 토큰을 추가하지 않는다. 같은 키를 공유하는 AI 좌석의 토큰은 호출 수 비율로 배분한 추정치다. 종료 메시지를 받지 못한 소유자에게 과거 `ai_usage`를 재전송하는 기능은 없으므로, 재접속 후 미수신 토큰은 0으로 간주하지 않고 미제공으로 표시한다. 기존 클라이언트는 추가 필드를 무시할 수 있다.
+
+## 9. 아직 정하지 않은 것
+- 시간 초과가 반복되는 사람(잠수)을 판 끝까지 AI로 넘길지 — 지금은 매번 그 행동 1번만 대신 둔다
+- 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
