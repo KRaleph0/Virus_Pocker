@@ -27,6 +27,7 @@ from typing import Any, Callable
 from . import bot
 from .ai.hooks import NullHooks
 from .cards import Virus
+from .accounts import AccountStore, guest_profile
 from .game import Event, Game, IllegalAction, Phase, Rules
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 O/0, I/1 제외
@@ -62,6 +63,7 @@ class Session:
     connected: bool = True
     deadline: float | None = None  # 끊긴 채 이 시각(clock 기준)이 지나면 만료. 게임 중에는 None (판 끝까지 유지)
     disconnected_at: float = 0.0   # 마지막으로 끊긴 시각 — 끊긴 사람 대리 행동 대기 시작점
+    account_id: str | None = None  # 구글 로그인 계정. 게스트면 None (전적이 남지 않음)
 
 
 @dataclass
@@ -91,7 +93,8 @@ class Lobby:
     def __init__(self, rng: random.Random | None = None, clock: Callable[[], float] = time.monotonic,
                  room_grace: float = ROOM_GRACE_S, auto_play_delay: float = AUTO_PLAY_DELAY_S,
                  bot_delay: float = BOT_DELAY_S, turn_base: float = TURN_BASE_S,
-                 turn_reserve: float = TURN_RESERVE_S, hooks: Any = None):
+                 turn_reserve: float = TURN_RESERVE_S, hooks: Any = None,
+                 accounts: AccountStore | None = None):
         self.rng = rng or random.Random()
         self.clock = clock
         self.room_grace = room_grace
@@ -102,6 +105,7 @@ class Lobby:
         self.sessions: dict[str, Session] = {}
         self.tokens: dict[str, str] = {}
         self.rooms: dict[str, Room] = {}
+        self.accounts = accounts  # None이면 계정 기능 없음 (전원 게스트)
         self.hooks = hooks if hooks is not None else NullHooks()
         self.hooks.bind(self)
         self._handlers: dict[str, Callable[[Session, Message], Outbox]] = {
@@ -112,14 +116,22 @@ class Lobby:
             "leave_room": self._leave_room,
             "update_room": self._update_room,
             "start_game": self._start_game,
+            "logout": self._logout,
+            "get_profile": self._get_profile,
             **{kind: self._game_message for kind in GAME_ACTIONS},
             **self.hooks.handlers(),
         }
 
     # ---- 연결 ----
 
-    def hello(self, nickname: Any, token: Any = None) -> tuple[str, Outbox]:
-        """접속 첫 메시지. 유효한 token이면 기존 세션으로 재접속 (게임 중이면 자리 복귀)."""
+    def hello(self, nickname: Any, token: Any = None, account_token: Any = None,
+              google_sub: str | None = None) -> tuple[str, Outbox]:
+        """접속 첫 메시지. 유효한 token이면 기존 세션으로 재접속 (게임 중이면 자리 복귀).
+
+        새 세션이면 계정을 붙인다: google_sub(전송 계층이 구글 ID 토큰을 검증한 결과)가 있으면 그 계정으로
+        로그인(처음이면 nickname으로 계정 생성, 로그인 유지 토큰 발급), 아니면 account_token으로 이전 로그인 복원.
+        둘 다 없으면 게스트.
+        """
         sid = self.tokens.get(token) if isinstance(token, str) else None
         if sid is not None:
             s = self.sessions[sid]
@@ -133,12 +145,25 @@ class Lobby:
                     out += self._states(room)  # 다른 사람 화면의 좌석 연결 표시도 갱신
             return s.id, out
 
-        s = Session(secrets.token_hex(4), secrets.token_urlsafe(16), _nickname(nickname))
+        account, extra = None, {}
+        if google_sub is not None:
+            if self.accounts is None:
+                raise ProtocolError("이 서버는 계정 기능을 쓰지 않습니다")
+            account, created, login_token = self.accounts.login_google(google_sub, _nickname(nickname))
+            extra = {"account_token": login_token, "new_account": created}
+        elif isinstance(account_token, str) and self.accounts is not None:
+            account = self.accounts.by_login_token(account_token)
+            if account is None:
+                extra = {"account_expired": True}  # 로그아웃됐거나 지워진 토큰 — 앱은 보관한 토큰을 버린다
+
+        s = Session(secrets.token_hex(4), secrets.token_urlsafe(16),
+                    account.nickname if account else _nickname(nickname))
+        s.account_id = account.id if account else None
         while s.id in self.sessions:
             s.id = secrets.token_hex(4)
         self.sessions[s.id] = s
         self.tokens[s.token] = s.id
-        return s.id, [(s.id, self._welcome(s))]
+        return s.id, [(s.id, self._welcome(s) | extra)]
 
     def disconnect(self, sid: str) -> Outbox:
         """연결 끊김. 바로 내보내지 않는다 — 게임 중이면 판 끝까지, 아니면 유예 시간 동안 자리를 지킨다."""
@@ -188,8 +213,20 @@ class Lobby:
         if room and room.state is RoomState.PLAYING:
             raise ProtocolError("게임 중에는 닉네임을 바꿀 수 없습니다")
         s.nickname = _nickname(msg.get("nickname"))
+        if s.account_id is not None and self.accounts is not None:
+            self.accounts.set_nickname(s.account_id, s.nickname)
         out: Outbox = [(s.id, self._welcome(s))]
         return out + (self._room_update(room) if room else [])
+
+    def _logout(self, s: Session, msg: Message) -> Outbox:
+        """이 기기의 로그인 유지 토큰을 지우고 이 세션을 게스트로 바꾼다 (닉네임은 그대로)."""
+        if self.accounts is not None and isinstance(msg.get("account_token"), str):
+            self.accounts.revoke(msg["account_token"])
+        s.account_id = None
+        return [(s.id, self._welcome(s))]
+
+    def _get_profile(self, s: Session, msg: Message) -> Outbox:
+        return [(s.id, {"type": "profile", **self._profile(s)})]
 
     def _list_rooms(self, s: Session, msg: Message) -> Outbox:
         rooms = [
@@ -396,7 +433,7 @@ class Lobby:
             "bot": game.loser in room.bots,
             "reason": game.loss_reason,
         }
-        extra_out = self.hooks.on_game_finish(room, game)
+        extra_out = self.hooks.on_game_finish(room, game) + self._record_result(room, game)
         room.game = None
         room.seats, room.seat_names, room.bots, room.reserve = [], [], set(), []
         room.state = RoomState.WAITING
@@ -407,6 +444,22 @@ class Lobby:
                 m.deadline = now + self.room_grace
         return self._room_update(room) + extra_out
 
+    def _record_result(self, room: Room, game: Game) -> Outbox:
+        """로그인한 참가자의 전적 기록 (중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다) → 새 프로필 전송."""
+        if self.accounts is None:
+            return []
+        players = [(seat, self.sessions.get(sid)) for seat, sid in enumerate(room.seats)]
+        players = [(seat, m) for seat, m in players if m is not None and m.account_id is not None]
+        if not players:
+            return []
+        loser = next((m.account_id for seat, m in players if seat == game.loser), None)
+        self.accounts.record_game([m.account_id for _, m in players], loser, game.loss_reason)
+        return [(m.id, {"type": "profile", **self._profile(m)}) for _, m in players if m.connected]
+
+    def _profile(self, s: Session) -> Message:
+        account = self.accounts.get(s.account_id) if s.account_id and self.accounts else None
+        return account.profile() if account else guest_profile(s.nickname)
+
     def _forget(self, s: Session) -> None:
         self.sessions.pop(s.id, None)
         self.tokens.pop(s.token, None)
@@ -414,7 +467,8 @@ class Lobby:
     # ---- 메시지 ----
 
     def _welcome(self, s: Session) -> Message:
-        return {"type": "welcome", "id": s.id, "nickname": s.nickname, "token": s.token}
+        return {"type": "welcome", "id": s.id, "nickname": s.nickname, "token": s.token,
+                "account": self._profile(s)}
 
     def _member(self, mid: str) -> Message:
         m = self.sessions[mid]
