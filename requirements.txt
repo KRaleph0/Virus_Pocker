@@ -1,2 +1,5 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
+# 구글 로그인 ID 토큰 검증 (서명 확인·구글 공개키 다운로드)
+cryptography>=42.0
+httpx>=0.27

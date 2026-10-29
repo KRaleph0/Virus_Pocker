@@ -142,6 +142,8 @@ class _RoomGameTracker:
     game_id: str
     reveal: bool = False
     ai_reasons: dict[int, str] = field(default_factory=dict)
+    highlights: dict[int, dict[str, str]] = field(default_factory=dict)
+    action_reason_seat: int | None = None
     stats: dict[int, Any] = field(default_factory=dict)  # seat_idx -> AiSeatStats
     active_claim: tuple[int, bool] | None = None         # (sender_seat, is_bluff)
 
@@ -1444,6 +1446,10 @@ class AiLobbyHooks(NullHooks):
         game = room.game
         if game is None:
             return None
+        tracker = self._room_trackers.get(room.code)
+        if tracker and seat in tracker.stats and tracker.action_reason_seat != seat:
+            # 타임아웃·이탈 후 규칙 봇이 직접 둔 수에는 AI의 과거 근거를 붙이지 않는다.
+            tracker.ai_reasons.pop(seat, None)
         kind = msg.get("type")
         if kind == "play":
             card_id = msg.get("card_id")
@@ -1500,6 +1506,11 @@ class AiLobbyHooks(NullHooks):
 
         tracker = self._room_trackers.get(room.code)
         if tracker is not None and isinstance(ctx, dict):
+            def remember_highlight(target: int, label: str) -> None:
+                reason = tracker.ai_reasons.get(target)
+                if reason:
+                    tracker.highlights[target] = {"reason": reason, "label": label}
+
             kind = ctx.get("kind")
             firewall = any(e.kind == "FIREWALL_TRIGGERED" for e in events)
             if kind in ("play", "pass"):
@@ -1513,6 +1524,7 @@ class AiLobbyHooks(NullHooks):
                 is_bluff = bool(ctx.get("is_bluff"))
                 if is_bluff and sender in tracker.stats:
                     tracker.stats[sender].bluff_successes += 1
+                    remember_highlight(sender, "상대의 넘기기를 유도한 블러핑")
                 tracker.active_claim = None
             elif kind == "declare":
                 sender = int(ctx.get("sender", -1))
@@ -1523,12 +1535,14 @@ class AiLobbyHooks(NullHooks):
                     # 상대가 내 블러핑을 진실로 믿어 넘어가면 블러핑 성공
                     if is_bluff and sender in tracker.stats:
                         tracker.stats[sender].bluff_successes += 1
+                        remember_highlight(sender, "상대를 속인 블러핑")
                 else:
                     # 의심(challenge) 시도 및 적중 집계
                     if seat in tracker.stats:
                         tracker.stats[seat].challenge_attempts += 1
                         if is_bluff:
                             tracker.stats[seat].challenge_hits += 1
+                            remember_highlight(seat, "거짓말을 간파한 의심")
 
         # 행동 메시지에 포함된 preset_id 대사 이벤트 부착
         preset_id = msg.get("preset_id")
@@ -1637,8 +1651,12 @@ class AiLobbyHooks(NullHooks):
         )
 
         tracker = self._room_trackers.get(room.code)
-        if tracker is not None and ai_reason:
-            tracker.ai_reasons[seat_idx] = str(ai_reason)
+        previous_reason = tracker.ai_reasons.get(seat_idx) if tracker else None
+        if tracker is not None:
+            # 근거 없는 대리 행동에 이전 AI 판단을 붙이지 않는다.
+            tracker.ai_reasons.pop(seat_idx, None)
+            if ai_reason and not fallback_reason:
+                tracker.ai_reasons[seat_idx] = " ".join(str(ai_reason).split())[:240]
 
         if permanent_bot:
             ai_seat.status = AiSeatStatus.FALLBACK
@@ -1651,14 +1669,23 @@ class AiLobbyHooks(NullHooks):
             tracker.stats[seat_idx].total_latency_ms += max(0, latency_ms)
 
         try:
+            if tracker is not None:
+                tracker.action_reason_seat = seat_idx
             out = self.lobby._act(room, seat_idx, action_msg, fallback_event)
         except (ProtocolError, IllegalAction):
+            if tracker is not None:
+                tracker.ai_reasons.pop(seat_idx, None)
+                if previous_reason is not None:
+                    tracker.ai_reasons[seat_idx] = previous_reason
             if tracker is not None and seat_idx in tracker.stats and not fallback_reason:
                 tracker.stats[seat_idx].calls = max(0, tracker.stats[seat_idx].calls - 1)
                 tracker.stats[seat_idx].total_latency_ms = max(
                     0, tracker.stats[seat_idx].total_latency_ms - max(0, latency_ms)
                 )
             return []
+        finally:
+            if tracker is not None:
+                tracker.action_reason_seat = None
 
         if reasoning_changed:
             rc_msg = {
@@ -1695,6 +1722,7 @@ class AiLobbyHooks(NullHooks):
 
         tracker = self._room_trackers.pop(room.code, None)
         game_id = tracker.game_id if tracker is not None else f"{room.code}:{room.action_seq}"
+        result_id = secrets.token_hex(12)
         if self.runner is not None:
             self.runner.cancel_game(game_id)
 
@@ -1739,6 +1767,15 @@ class AiLobbyHooks(NullHooks):
                 continue
             merged = seat_merged_stats[idx]
             stat_dict = merged.to_dict(idx, ai_seat)
+            stat_dict["model_key"] = ai_seat.model_key
+            stat_dict["icon_key"] = ai_seat.icon_key
+            # 실제 성공 장면을 우선하고, 없으면 마지막 판단임을 명시한다. 종료 응답에만 공개한다.
+            highlight = tracker.highlights.get(idx) if tracker else None
+            if not highlight and tracker and tracker.ai_reasons.get(idx):
+                highlight = {"reason": tracker.ai_reasons[idx], "label": "마지막 AI 판단"}
+            if highlight:
+                stat_dict["highlight_reason"] = highlight["reason"]
+                stat_dict["highlight_label"] = highlight["label"]
             ai_stats_list.append(stat_dict)
 
             g_usage = self.limiter.get_game_usage(ai_seat.credential_id, game_id)
@@ -1768,6 +1805,7 @@ class AiLobbyHooks(NullHooks):
 
         awards = compute_post_game_awards(ai_stats_list)
         if room.last_result is not None:
+            room.last_result["result_id"] = result_id
             room.last_result["ai_stats"] = ai_stats_list
             room.last_result["ai_awards"] = awards
 
@@ -1785,6 +1823,8 @@ class AiLobbyHooks(NullHooks):
                         owner_sid,
                         {
                             "type": "ai_usage",
+                            "result_id": result_id,
+                            "room_code": room.code,
                             "items": items,
                             "awards": awards,
                         },

@@ -93,3 +93,46 @@ class AppTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoogleLoginAppTest(unittest.TestCase):
+    """hello.google_id_token → 서버가 검증 → 계정 로그인 → account_token으로 자동 로그인."""
+
+    def setUp(self):
+        from tests.test_accounts import CLIENT_ID, NOW, FakeGoogle
+        from virus_poker.accounts import AccountStore
+        from virus_poker.google_auth import GoogleIdVerifier
+
+        self.google = FakeGoogle()
+        self.saved_verifier = server.google_verifier
+        server.google_verifier = GoogleIdVerifier(CLIENT_ID, fetch_keys=self.google.jwks, clock=lambda: NOW)
+        server.lobby = Lobby(accounts=AccountStore(":memory:"))
+        server.connections.clear()
+        self.client = TestClient(server.app)
+
+    def tearDown(self):
+        server.google_verifier = self.saved_verifier
+
+    def test_login_then_auto_login(self):
+        with self.client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "hello", "nickname": "철수", "google_id_token": self.google.token(sub="g-1")})
+            w = recv_until(ws, "welcome")
+            self.assertTrue(w["new_account"])
+            self.assertFalse(w["account"]["guest"])
+            token = w["account_token"]
+        with self.client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "hello", "nickname": "?", "account_token": token})
+            w = recv_until(ws, "welcome")
+            self.assertEqual((w["nickname"], w["account"]["guest"]), ("철수", False))
+
+    def test_bad_google_token_is_rejected(self):
+        with self.client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "hello", "nickname": "철수", "google_id_token": self.google.token(aud="other")})
+            err = ws.receive_json()
+            self.assertEqual((err["type"], err["request"]), ("error", "hello"))
+
+    def test_google_login_disabled_without_client_id(self):
+        server.google_verifier = None
+        with self.client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "hello", "nickname": "철수", "google_id_token": self.google.token()})
+            self.assertEqual(ws.receive_json()["type"], "error")

@@ -11,10 +11,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from virus_poker.accounts import AccountStore
+from virus_poker.google_auth import GoogleAuthError, GoogleIdVerifier
 from virus_poker.lobby import Lobby, Outbox, ProtocolError
 
 HELLO_TIMEOUT_S = 10
@@ -70,8 +74,20 @@ def dispatch(out: Outbox) -> None:
             conn.queue.put_nowait(msg)
 
 
+def _create_accounts() -> AccountStore:
+    """계정·전적 DB. 기본 위치는 서버 폴더의 data/accounts.db (git 제외), VP_DB_PATH로 바꿀 수 있다."""
+    return AccountStore(os.environ.get("VP_DB_PATH") or Path(__file__).resolve().parent / "data" / "accounts.db")
+
+
+def _create_google_verifier() -> GoogleIdVerifier | None:
+    """VP_GOOGLE_CLIENT_ID(구글 OAuth 웹 클라이언트 ID)가 있을 때만 구글 로그인을 받는다."""
+    client_id = os.environ.get("VP_GOOGLE_CLIENT_ID", "").strip()
+    return GoogleIdVerifier(client_id) if client_id else None
+
+
 def _create_default_lobby() -> Lobby:
     """AI 패키지와 환경 변수(VP_CREDENTIAL_KEY)가 준비된 경우에만 AI Hook과 실행기를 연결한다."""
+    accounts = _create_accounts()
     try:
         from virus_poker.ai import AI_AVAILABLE
 
@@ -82,17 +98,18 @@ def _create_default_lobby() -> Lobby:
             master_key = load_master_key_from_env()
             if master_key is not None:
                 hooks = AiLobbyHooks(master_key=master_key, async_dispatch=dispatch)
-                inst = Lobby(hooks=hooks)
+                inst = Lobby(hooks=hooks, accounts=accounts)
                 hooks.build_runner()
                 return inst
     except Exception:
         log.exception("AI 로비 초기화 실패 — 기본 로비로 동작합니다")
-    return Lobby()
+    return Lobby(accounts=accounts)
 
 
 app = FastAPI(title="Virus Poker", lifespan=lifespan)
 lobby = _create_default_lobby()
 connections: dict[str, Connection] = {}
+google_verifier = _create_google_verifier()
 
 
 @app.get("/health")
@@ -107,7 +124,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
         first = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
         if not isinstance(first, dict) or first.get("type") != "hello":
             raise ProtocolError("첫 메시지는 hello여야 합니다")
-        sid, out = lobby.hello(first.get("nickname"), first.get("token"))
+        google_sub = None
+        if first.get("google_id_token") is not None:
+            if google_verifier is None:
+                raise ProtocolError("이 서버는 구글 로그인을 쓰지 않습니다")
+            try:
+                google_sub = await google_verifier.verify(first["google_id_token"])
+            except GoogleAuthError as e:
+                raise ProtocolError(str(e)) from None
+        sid, out = lobby.hello(first.get("nickname"), first.get("token"), first.get("account_token"), google_sub)
     except (ProtocolError, ValueError) as e:
         await ws.send_json({"type": "error", "request": "hello", "message": str(e)})
         await ws.close()
