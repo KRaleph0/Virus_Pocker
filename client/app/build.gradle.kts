@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+val googleWebClientId: String = run {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { props.load(it) }
+    val id = props.getProperty("google.webClientId") ?: System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
+    require(id.isEmpty() || id.matches(Regex("""[A-Za-z0-9.-]+\.apps\.googleusercontent\.com"""))) {
+        "google.webClientId 형식이 올바르지 않습니다 (…apps.googleusercontent.com)"
+    }
+    id
+}
+
 android {
     buildFeatures {
         buildConfig = true
@@ -21,6 +32,9 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // 구글 로그인용 OAuth "웹" 클라이언트 ID (서버의 VP_GOOGLE_CLIENT_ID와 같은 값).
+        // 비밀 값은 아니지만 계정마다 달라 local.properties의 google.webClientId에 둔다. 비어 있으면 구글 로그인 버튼이 안내만 한다.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
 
     buildTypes {
@@ -47,8 +61,9 @@ android {
     }
 }
 
-// ---- 픽셀 UI 에셋 (유료 구매 에셋 — 저장소에 넣지 않고 빌드할 때 로컬 팩에서 복사) ----
-// 사용할 파일 목록은 client/pixelui-assets.txt, 팩 경로는 local.properties의 pixelui.dir
+// ---- 외부 픽셀 에셋 (재배포 금지 에셋 — 저장소에 넣지 않고 빌드할 때 각자 PC의 팩에서 복사) ----
+// 픽셀 UI 팩(유료): 목록 client/pixelui-assets.txt, 경로 local.properties의 pixelui.dir → R.drawable.pixel_<이름>
+// 픽셀 앱 아이콘 팩(ReffPixels, 비상업 개인용): 목록 client/appicon-assets.txt, 경로 appicons.dir → R.drawable.appicon_<이름>
 
 abstract class CopyPixelUiTask : DefaultTask() {
     @get:InputFile
@@ -56,6 +71,14 @@ abstract class CopyPixelUiTask : DefaultTask() {
 
     @get:Input
     abstract val packDir: Property<String>
+
+    /** 팩 폴더 안에서 목록의 경로가 시작하는 하위 폴더 ("" = 팩 폴더 바로 아래). */
+    @get:Input
+    abstract val subDir: Property<String>
+
+    /** 만들어지는 리소스 이름 앞부분 (pixel_ / appicon_). */
+    @get:Input
+    abstract val prefix: Property<String>
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -65,10 +88,10 @@ abstract class CopyPixelUiTask : DefaultTask() {
         val out = outputDir.get().asFile.resolve("drawable-nodpi")
         out.deleteRecursively()
         out.mkdirs()
-        val pack = packDir.get().takeIf { it.isNotBlank() }?.let { File(it, "Sprites") }
+        val pack = packDir.get().takeIf { it.isNotBlank() }?.let { File(it, subDir.get()) }
         val packOk = pack != null && pack.isDirectory
         if (!packOk) {
-            logger.warn("픽셀 UI 팩을 찾지 못해 빈 이미지로 대신합니다 (client/local.properties의 pixelui.dir 확인)")
+            logger.warn("${prefix.get()} 에셋 팩을 찾지 못해 빈 이미지로 대신합니다 (client/local.properties 경로 확인)")
         }
         val placeholder = Base64.getDecoder().decode(PLACEHOLDER_PNG)
         assetList.get().asFile.readLines(Charsets.UTF_8)
@@ -76,12 +99,12 @@ abstract class CopyPixelUiTask : DefaultTask() {
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .forEach { line ->
                 val (name, rel) = line.split("=", limit = 2).map { it.trim() }
-                val target = out.resolve("pixel_$name.png")
+                val target = out.resolve("${prefix.get()}$name.png")
                 val src = if (packOk) File(pack, rel) else null
                 if (src != null && src.isFile) {
                     src.copyTo(target, overwrite = true)
                 } else {
-                    if (packOk) logger.warn("픽셀 UI 파일이 팩에 없습니다: $rel")
+                    if (packOk) logger.warn("팩에 파일이 없습니다: $rel")
                     target.writeBytes(placeholder)
                 }
             }
@@ -94,22 +117,33 @@ abstract class CopyPixelUiTask : DefaultTask() {
     }
 }
 
-val pixelUiDir: String = run {
+fun localPath(key: String, env: String): String {
     val props = Properties()
     val file = rootProject.file("local.properties")
     if (file.isFile) file.inputStream().use { props.load(it) }
-    props.getProperty("pixelui.dir") ?: System.getenv("PIXELUI_DIR") ?: ""
+    return props.getProperty(key) ?: System.getenv(env) ?: ""
 }
 
 val copyPixelUi = tasks.register<CopyPixelUiTask>("copyPixelUi") {
     assetList.set(rootProject.layout.projectDirectory.file("pixelui-assets.txt"))
-    packDir.set(pixelUiDir)
+    packDir.set(localPath("pixelui.dir", "PIXELUI_DIR"))
+    subDir.set("Sprites")
+    prefix.set("pixel_")
     outputs.upToDateWhen { false }  // 팩 폴더 내용이 바뀌어도 반영되게 매번 복사 (파일 몇 개라 가벼움)
+}
+
+val copyAppIcons = tasks.register<CopyPixelUiTask>("copyAppIcons") {
+    assetList.set(rootProject.layout.projectDirectory.file("appicon-assets.txt"))
+    packDir.set(localPath("appicons.dir", "APPICONS_DIR"))
+    subDir.set("")
+    prefix.set("appicon_")
+    outputs.upToDateWhen { false }
 }
 
 androidComponents {
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(copyPixelUi, CopyPixelUiTask::outputDir)
+        variant.sources.res?.addGeneratedSourceDirectory(copyAppIcons, CopyPixelUiTask::outputDir)
     }
 }
 
@@ -117,6 +151,9 @@ dependencies {
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)
     implementation(libs.okhttp)  // 서버 WebSocket 연결
+    implementation(libs.credentials)  // 구글 로그인 (Credential Manager)
+    implementation(libs.credentials.play.services)
+    implementation(libs.googleid)
     testImplementation(libs.junit)
     testImplementation(libs.orgjson)  // 단위 테스트용 org.json (android.jar의 org.json은 빈 껍데기)
 }

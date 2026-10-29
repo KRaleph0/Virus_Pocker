@@ -12,9 +12,9 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.VirusPoker">
-        <!-- 시작 화면: 닉네임 접속, 방 만들기/코드 입장, 공개방 목록, 혼자 연습 -->
+        <!-- 타이틀(앱 첫 화면): 구글 로그인 / 게스트 선택 -->
         <activity
-            android:name=".menu.MainActivity"
+            android:name=".menu.TitleActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustPan">
@@ -24,6 +24,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 시작 화면: 닉네임 변경, 방 만들기/코드 입장, 공개방 목록, 혼자 연습 -->
+        <activity
+            android:name=".menu.MainActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan" />
         <!-- AI 인증 정보·지갑 설정 -->
         <activity
             android:name=".ai.settings.AiSettingsActivity"

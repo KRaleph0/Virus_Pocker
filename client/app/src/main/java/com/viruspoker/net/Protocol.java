@@ -36,8 +36,19 @@ public final class Protocol {
     // ---- 클라이언트 → 서버 ----
 
     public static JSONObject hello(String nickname, String token) throws JSONException {
+        return hello(nickname, token, null, null);
+    }
+
+    /**
+     * @param googleIdToken 구글 로그인 직후 한 번 (서버가 검증해 계정에 로그인)
+     * @param accountToken  저장해 둔 로그인 유지 토큰 (자동 로그인)
+     */
+    public static JSONObject hello(String nickname, String token, String googleIdToken, String accountToken)
+            throws JSONException {
         JSONObject o = new JSONObject().put("type", "hello").put("nickname", nickname);
         if (token != null) o.put("token", token);
+        if (googleIdToken != null) o.put("google_id_token", googleIdToken);
+        if (accountToken != null) o.put("account_token", accountToken);
         return o;
     }
 

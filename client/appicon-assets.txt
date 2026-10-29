@@ -1,0 +1,12 @@
+# 픽셀 앱 아이콘 팩(ReffPixels "Pixelart App Icons v5" — 비상업 개인 용도 전용, 재배포 금지)에서 앱이 쓰는 아이콘 목록.
+#
+# 원본은 재배포가 금지라 저장소에 넣지 않는다. 빌드할 때 Gradle(copyAppIcons 작업)이
+# 각자 PC의 팩 폴더에서 아래 파일을 빌드 폴더로 복사해 R.drawable.appicon_<이름>으로 쓴다.
+#   팩 경로: client/local.properties 의 appicons.dir (또는 환경 변수 APPICONS_DIR)
+#   예) appicons.dir=C:/Users/<사용자>/Downloads/Pixelart_App_Icons_v5_by_ReffPixels   (역슬래시 대신 / 사용)
+# 팩이 없으면 투명한 빈 이미지로 채워지고, 화면은 대체 그림(벡터 G 로고 등)을 쓴다.
+#
+# 형식: <이름> = <팩 폴더 기준 경로>
+
+# 구글 로그인 버튼의 G 로고 (24x24)
+google = Small (24x24) PNG/Google.png

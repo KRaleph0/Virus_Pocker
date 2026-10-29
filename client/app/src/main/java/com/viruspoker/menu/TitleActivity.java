@@ -1,0 +1,281 @@
+package com.viruspoker.menu;
+
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.content.Intent;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.View;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+
+import com.viruspoker.BuildConfig;
+import com.viruspoker.R;
+import com.viruspoker.game.CardView;
+import com.viruspoker.game.PixelFrame;
+import com.viruspoker.game.PixelUi;
+import com.viruspoker.model.Card;
+import com.viruspoker.model.Virus;
+import com.viruspoker.net.ServerConnection;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 타이틀(앱 첫 화면). 계정을 고르고 시작 화면(MainActivity)으로 넘어간다.
+ * - 로그인 전: [Google 로그인] / [게스트로 시작](닉네임 입력)
+ * - 로그인 후(로그인 유지 토큰이 있음): 자동으로 접속해 프로필을 보여 주고 [시작하기] / [로그아웃]
+ * 시작 화면에서 뒤로 가면 이 화면으로 돌아온다.
+ */
+public class TitleActivity extends AppCompatActivity implements ServerConnection.Listener {
+    /** 시작 화면에 넘기는 값: 방금 구글 계정을 새로 만듦 (닉네임 확인 안내). */
+    public static final String EXTRA_NEW_ACCOUNT = "new_account";
+
+    private ServerConnection conn;
+    private TextView accountStatus;
+    private TextView message;
+    private View buttonRow;
+    private View guestRow;
+    private View btnGoogle;
+    private Button btnPrimary;
+    private Button btnSecondary;
+    private EditText nickname;
+    private final List<ObjectAnimator> floating = new ArrayList<>();
+    /** 구글 로그인 결과(welcome)를 기다리는 중 — 오면 시작 화면으로 넘어간다. */
+    private boolean waitingLogin;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_title);
+        MenuUi.fullscreen(this);
+        conn = ServerConnection.get(this);
+
+        accountStatus = findViewById(R.id.accountStatus);
+        message = findViewById(R.id.message);
+        buttonRow = findViewById(R.id.buttonRow);
+        guestRow = findViewById(R.id.guestRow);
+        btnGoogle = findViewById(R.id.btnGoogle);
+        btnPrimary = findViewById(R.id.btnPrimary);
+        btnSecondary = findViewById(R.id.btnSecondary);
+        nickname = findViewById(R.id.nickname);
+        ((TextView) findViewById(R.id.version)).setText("v" + BuildConfig.VERSION_NAME);
+
+        MenuUi.banner(findViewById(R.id.logo));
+        PixelUi.boldText(findViewById(R.id.logo));
+        MenuUi.button(btnPrimary, PixelUi.Tone.BLUE);
+        MenuUi.button(btnSecondary, PixelUi.Tone.WHITE);
+        MenuUi.button(findViewById(R.id.btnGuestStart), PixelUi.Tone.BLUE);
+        MenuUi.button(findViewById(R.id.btnGuestBack), PixelUi.Tone.WHITE);
+
+        PixelUi.boldText(findViewById(R.id.btnGoogleText));
+        usePixelGoogleIcon();
+        btnGoogle.setOnClickListener(v -> googleLogin());
+        btnPrimary.setOnClickListener(v -> start(false));
+        btnSecondary.setOnClickListener(v -> {
+            if (conn.isLoggedIn()) logout();
+            else showGuest(true);
+        });
+        findViewById(R.id.btnGuestStart).setOnClickListener(v -> startAsGuest());
+        findViewById(R.id.btnGuestBack).setOnClickListener(v -> showGuest(false));
+        nickname.setOnEditorActionListener((v, actionId, e) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) startAsGuest();
+            return false;
+        });
+        buildCardFan();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        conn.addListener(this);
+        if (conn.isLoggedIn()) conn.connect();  // 자동 로그인 — 프로필(전적)을 받아 보여 준다
+        for (ObjectAnimator a : floating) a.start();
+        render();
+    }
+
+    @Override
+    protected void onStop() {
+        conn.removeListener(this);
+        for (ObjectAnimator a : floating) a.cancel();
+        super.onStop();
+    }
+
+    // ---- 서버 메시지 ----
+
+    @Override
+    public void onConnectionState(ServerConnection.State state) {
+        render();
+    }
+
+    @Override
+    public void onMessage(String type, JSONObject msg) {
+        switch (type) {
+            case "welcome":
+                render();
+                if (waitingLogin) {
+                    waitingLogin = false;
+                    start(msg.optBoolean("new_account"));
+                } else if (msg.optBoolean("account_expired")) {
+                    say("로그인이 만료되었습니다. 다시 로그인해 주세요");
+                }
+                break;
+            case "profile":
+                render();
+                break;
+            case "error":
+                if ("hello".equals(msg.optString("request"))) {
+                    waitingLogin = false;
+                    say(msg.optString("message"));
+                    render();
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    // ---- 그리기 ----
+
+    private void render() {
+        boolean loggedIn = conn.isLoggedIn();
+        JSONObject a = conn.account();
+        if (loggedIn) {
+            String name = a != null ? a.optString("nickname", conn.nickname()) : conn.nickname();
+            String stats = a != null && !a.optBoolean("guest", true)
+                    ? " · " + a.optInt("games") + "판 " + a.optInt("losses") + "패" : "";
+            accountStatus.setText(name + " · Google 계정" + stats);
+            accountStatus.setTextColor(0xFF69F0AE);
+            btnGoogle.setVisibility(View.GONE);
+            btnPrimary.setVisibility(View.VISIBLE);
+            btnPrimary.setText("시작하기");
+            btnSecondary.setText("로그아웃");
+        } else {
+            accountStatus.setText("Google 계정으로 로그인하면 닉네임과 전적이 저장됩니다");
+            accountStatus.setTextColor(0xFFB0BEC5);
+            btnGoogle.setVisibility(View.VISIBLE);
+            btnPrimary.setVisibility(View.GONE);
+            btnSecondary.setText("게스트로 시작");
+        }
+        btnGoogle.setEnabled(!waitingLogin);
+        btnGoogle.setAlpha(waitingLogin ? 0.6f : 1f);
+        btnPrimary.setEnabled(!waitingLogin);
+        btnSecondary.setEnabled(!waitingLogin);
+    }
+
+    private void showGuest(boolean show) {
+        buttonRow.setVisibility(show ? View.GONE : View.VISIBLE);
+        guestRow.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            nickname.setText(conn.nickname());
+            nickname.requestFocus();
+            say("게스트는 전적이 저장되지 않습니다");
+        } else {
+            say("");
+        }
+    }
+
+    /**
+     * 앱 아이콘 팩(git 제외, appicon-assets.txt)의 24x24 픽셀 G 로고가 있으면 버튼 아이콘으로 쓴다.
+     * 정수 배율·보간 없이 키워 픽셀이 뭉개지지 않게 한다. 팩이 없는 빌드는 1x1 빈 그림이라 벡터 G를 그대로 둔다.
+     */
+    private void usePixelGoogleIcon() {
+        Drawable d = ContextCompat.getDrawable(this, R.drawable.appicon_google);
+        if (!(d instanceof BitmapDrawable) || d.getIntrinsicWidth() <= 1) return;
+        ((BitmapDrawable) d).setFilterBitmap(false);
+        ImageView icon = findViewById(R.id.googleIcon);
+        icon.setImageDrawable(d);
+        int size = 24 * Math.max(1, PixelFrame.scaleFor(getResources()) - 1);  // 24px × 정수배 (버튼 높이에 맞게 한 단계 작게)
+        icon.getLayoutParams().width = size;
+        icon.getLayoutParams().height = size;
+        icon.requestLayout();
+    }
+
+    /** 바이러스 카드 다섯 장을 부채꼴로 펼치고 천천히 흔들리게 한다. */
+    private void buildCardFan() {
+        FrameLayout fan = findViewById(R.id.cardFan);
+        Virus[] picks = {Virus.ILOVEYOU, Virus.MEMZ, Virus.WANNACRY, Virus.BONZI_BUDDY, Virus.NO_ESCAPE};
+        int w = dp(58);
+        int h = dp(82);
+        for (int i = 0; i < picks.length; i++) {
+            float k = i - (picks.length - 1) / 2f;
+            CardView card = new CardView(this);
+            card.showFront(new Card(-1, picks[i]));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
+            lp.gravity = android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.BOTTOM;
+            fan.addView(card, lp);
+            card.setPivotX(w / 2f);
+            card.setPivotY(h * 1.6f);  // 아래쪽 한 점을 축으로 부채꼴
+            card.setRotation(k * 12f);
+            card.setTranslationX(k * dp(36));
+            card.setTranslationY(Math.abs(k) * dp(6));
+            ObjectAnimator bob = ObjectAnimator.ofFloat(card, View.TRANSLATION_Y,
+                    Math.abs(k) * dp(6), Math.abs(k) * dp(6) - dp(5));
+            bob.setDuration(1400 + i * 170L);
+            bob.setRepeatMode(ValueAnimator.REVERSE);
+            bob.setRepeatCount(ValueAnimator.INFINITE);
+            bob.setInterpolator(new AccelerateDecelerateInterpolator());
+            bob.setStartDelay(i * 120L);
+            floating.add(bob);
+        }
+    }
+
+    // ---- 동작 ----
+
+    private void googleLogin() {
+        GoogleLogin.signIn(this, idToken -> {
+            String nick = conn.nickname();
+            waitingLogin = true;
+            conn.loginWithGoogle(idToken, nick.isEmpty() ? "플레이어" : nick);
+            say("구글 계정을 확인하는 중…");
+            render();
+        }, error -> {
+            if (error != null) say(error);
+        });
+    }
+
+    private void logout() {
+        conn.logout();
+        GoogleLogin.clear(this);
+        say("로그아웃했습니다");
+        render();
+    }
+
+    private void startAsGuest() {
+        String nick = nickname.getText().toString().trim();
+        if (nick.isEmpty()) {
+            say("닉네임을 입력해 주세요");
+            return;
+        }
+        conn.setNickname(nick);
+        start(false);
+    }
+
+    /** 시작 화면으로. 연결은 시작 화면에서도 유지된다 (같은 ServerConnection). */
+    private void start(boolean newAccount) {
+        conn.connect();
+        say("");
+        showGuest(false);
+        startActivity(new Intent(this, MainActivity.class).putExtra(EXTRA_NEW_ACCOUNT, newAccount));
+    }
+
+    private void say(String text) {
+        message.setText(text);
+    }
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+}

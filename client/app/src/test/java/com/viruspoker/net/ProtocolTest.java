@@ -196,4 +196,17 @@ public class ProtocolTest {
                 "{\"type\":\"game_event\",\"kind\":\"HOTFIX_MOVED\",\"data\":{\"sender\":0,\"receiver\":2,\"card\":{\"id\":9,\"virus\":\"CIH\"}}}"));
         assertEquals(Virus.CIH, hotfix.card("card").virus);
     }
+
+    @Test
+    public void helloCarriesLoginTokensOnlyWhenGiven() throws Exception {
+        JSONObject guest = Protocol.hello("철수", null);
+        assertFalse(guest.has("google_id_token"));
+        assertFalse(guest.has("account_token"));
+        JSONObject google = Protocol.hello("철수", null, "id.token.sig", null);
+        assertEquals("id.token.sig", google.getString("google_id_token"));
+        assertFalse(google.has("token"));
+        JSONObject auto = Protocol.hello("철수", "sess", null, "acct");
+        assertEquals("acct", auto.getString("account_token"));
+        assertEquals("sess", auto.getString("token"));
+    }
 }

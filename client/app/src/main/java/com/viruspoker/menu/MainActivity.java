@@ -25,7 +25,8 @@ import org.json.JSONObject;
 import java.util.List;
 
 /**
- * 시작 화면: 닉네임으로 서버 접속(게스트), 방 만들기, 코드로 입장, 공개방 목록, 혼자 연습(봇).
+ * 시작 화면: 계정 표시, 닉네임 변경, 방 만들기, 코드로 입장, 공개방 목록, 혼자 연습(봇).
+ * 계정 선택(구글 로그인 / 게스트)은 타이틀 화면(TitleActivity)에서 하고, 뒤로 가면 타이틀로 돌아간다.
  * 방에 들어가면(서버의 room 메시지) 대기실 화면으로 넘어간다.
  */
 public class MainActivity extends AppCompatActivity implements ServerConnection.Listener {
@@ -33,6 +34,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     private EditText nickname;
     private EditText roomCode;
     private TextView connStatus;
+    private TextView accountInfo;
+    private Button btnNickname;
     private TextView message;
     private LinearLayout roomList;
     private boolean openingRoom;  // room 메시지가 연달아 와도 대기실은 한 번만 연다
@@ -49,11 +52,13 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         connStatus = findViewById(R.id.connStatus);
         message = findViewById(R.id.message);
         roomList = findViewById(R.id.roomList);
+        accountInfo = findViewById(R.id.accountInfo);
+        btnNickname = findViewById(R.id.btnNickname);
 
         MenuUi.banner(findViewById(R.id.title));
         MenuUi.panel(findViewById(R.id.leftPanel), PixelUi.PanelTone.BLUE);
         MenuUi.panel(findViewById(R.id.rightPanel), PixelUi.PanelTone.BLACK);
-        MenuUi.button(findViewById(R.id.btnNickname), PixelUi.Tone.WHITE);
+        MenuUi.button(btnNickname, PixelUi.Tone.WHITE);
         MenuUi.button(findViewById(R.id.btnJoin), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnCreate), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnPractice), PixelUi.Tone.PURPLE);
@@ -75,7 +80,10 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         findViewById(R.id.btnPractice).setOnClickListener(v ->
                 startActivity(new Intent(this, GameActivity.class)));
 
-        if (conn.nickname().isEmpty()) {
+        if (getIntent().getBooleanExtra(TitleActivity.EXTRA_NEW_ACCOUNT, false)) {
+            say("구글 계정을 만들었습니다. 닉네임을 바꾸려면 입력하고 '변경'을 누르세요");
+            conn.connect();
+        } else if (conn.nickname().isEmpty()) {
             say("닉네임을 정하고 접속을 눌러 주세요");
         } else {
             conn.connect();
@@ -88,6 +96,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         openingRoom = false;
         conn.addListener(this);
         MenuUi.showConnection(connStatus, conn);
+        renderAccount();
         if (conn.lastRoom() != null) {
             openRoom();  // 재접속했더니 이미 방에 있는 경우
         } else if (conn.state() == ServerConnection.State.CONNECTED) {
@@ -106,6 +115,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     @Override
     public void onConnectionState(ServerConnection.State state) {
         MenuUi.showConnection(connStatus, conn);
+        renderAccount();
     }
 
     @Override
@@ -113,8 +123,16 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         switch (type) {
             case "welcome":
                 nickname.setText(msg.optString("nickname"));
-                say(msg.optString("nickname") + "님, 환영합니다");
+                renderAccount();
+                if (msg.optBoolean("account_expired")) {
+                    say("로그인이 만료되어 게스트로 접속했습니다");
+                } else {
+                    say(msg.optString("nickname") + "님, 환영합니다");
+                }
                 refresh();
+                break;
+            case "profile":
+                renderAccount();
                 break;
             case "room":
                 openRoom();
@@ -131,6 +149,24 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                 break;
             default:
                 break;
+        }
+    }
+
+    // ---- 계정 ----
+
+    /** 계정 줄: 게스트 / 구글 계정 + 전적. 닉네임 버튼은 접속 전 "접속", 후 "변경". */
+    private void renderAccount() {
+        boolean connected = conn.state() == ServerConnection.State.CONNECTED;
+        btnNickname.setText(connected ? "변경" : "접속");
+        JSONObject a = conn.account();
+        if (conn.isLoggedIn()) {
+            String stats = a == null || a.optBoolean("guest", true) ? ""
+                    : " · " + a.optInt("games") + "판 " + a.optInt("losses") + "패";
+            accountInfo.setText("Google 계정" + stats);
+            accountInfo.setTextColor(0xFF69F0AE);
+        } else {
+            accountInfo.setText("게스트 (전적 저장 안 됨) · 로그인은 타이틀 화면에서");
+            accountInfo.setTextColor(0xFFB0BEC5);
         }
     }
 

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 타이틀(앱 첫 화면): 카드 장식, 로고, 계정 선택(구글 로그인 / 게스트). 16:9 안전영역 -->
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/table_outer">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/safeArea"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/table"
+        android:clipChildren="false"
+        android:padding="16dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="16:9"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <LinearLayout
+            android:id="@+id/column"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <!-- 부채꼴 카드 장식 (코드에서 채움) -->
+            <FrameLayout
+                android:id="@+id/cardFan"
+                android:layout_width="300dp"
+                android:layout_height="104dp"
+                android:clipChildren="false" />
+
+            <TextView
+                android:id="@+id/logo"
+                style="@style/MenuBanner"
+                android:layout_marginTop="4dp"
+                android:paddingStart="56dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="56dp"
+                android:paddingBottom="12dp"
+                android:text="@string/app_name"
+                android:textSize="32sp" />
+
+            <TextView
+                android:id="@+id/tagline"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="거짓말로 바이러스를 떠넘겨라"
+                android:textColor="@color/text_dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/accountStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <!-- 계정 선택 (로그인 전: Google 로그인 / 게스트로 시작, 로그인 후: 시작하기 / 로그아웃) -->
+            <LinearLayout
+                android:id="@+id/buttonRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- 구글 로그인 버튼 가이드 형태: 흰 바탕 + G 로고 -->
+                <LinearLayout
+                    android:id="@+id/btnGoogle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:background="@drawable/btn_google_bg"
+                    android:clickable="true"
+                    android:contentDescription="Google 계정으로 로그인"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="18dp">
+
+                    <!-- 픽셀 G 로고(앱 아이콘 팩)가 있으면 코드에서 바꿔 끼운다. 없으면 벡터 G -->
+                    <ImageView
+                        android:id="@+id/googleIcon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_google_g" />
+
+                    <TextView
+                        android:id="@+id/btnGoogleText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text="Google 계정으로 로그인"
+                        android:textColor="#FF1F1F1F"
+                        android:textSize="15sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnPrimary"
+                    style="@style/MenuButton"
+                    android:minWidth="170dp" />
+
+                <Button
+                    android:id="@+id/btnSecondary"
+                    style="@style/MenuButton"
+                    android:layout_marginStart="12dp"
+                    android:minWidth="140dp" />
+            </LinearLayout>
+
+            <!-- 게스트: 닉네임 입력 -->
+            <LinearLayout
+                android:id="@+id/guestRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/nickname"
+                    style="@style/MenuInput"
+                    android:layout_width="200dp"
+                    android:hint="닉네임 (1~12자)"
+                    android:imeOptions="actionDone"
+                    android:inputType="text"
+                    android:maxLength="12" />
+
+                <Button
+                    android:id="@+id/btnGuestStart"
+                    style="@style/MenuButton"
+                    android:layout_marginStart="8dp"
+                    android:text="시작" />
+
+                <Button
+                    android:id="@+id/btnGuestBack"
+                    style="@style/MenuButton"
+                    android:layout_marginStart="8dp"
+                    android:text="뒤로" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/message"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:minHeight="20dp"
+                android:textColor="@color/hint"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_dim"
+            android:textSize="11sp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
