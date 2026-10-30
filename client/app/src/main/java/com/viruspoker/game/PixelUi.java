@@ -98,6 +98,21 @@ public final class PixelUi {
         return states;
     }
 
+    /** 창 본문 (PanelLarge 48x48: 둥근 회색 테두리 2픽셀, 안쪽 검정). */
+    public static Drawable window(Resources res) {
+        return drawable(res, PixelFrame.of(res, R.drawable.pixel_window_body, 3, 3, 3, 3), 0, 0);
+    }
+
+    /** 창 제목 표시줄 (GridPanel 16x16: 회색 바탕 + 밝은 회색 1픽셀 테두리 — 아래 테두리가 본문과의 경계). */
+    public static Drawable windowTitle(Resources res) {
+        return drawable(res, PixelFrame.of(res, R.drawable.pixel_window_titlebar, 2, 2, 2, 2), 0, 0);
+    }
+
+    /** 창 테두리 두께 (픽셀 팩 기준 2픽셀을 화면 배율로). 제목 표시줄을 테두리 안쪽에 붙일 때 쓴다. */
+    public static int windowBorder(Resources res) {
+        return (int) PixelFrame.px(2, PixelFrame.scaleFor(res));
+    }
+
     /** 결과 배너 (64x15, 양 끝 화살 모양 8픽셀). */
     public static Drawable banner(Resources res, boolean red) {
         int id = red ? R.drawable.pixel_banner_red : R.drawable.pixel_banner_green;

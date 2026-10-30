@@ -17,7 +17,8 @@
    - 이름: `virus-poker-server`. 리디렉션 URI는 비워 둔다.
    - 만들어진 **클라이언트 ID** (`…apps.googleusercontent.com`)가 앱과 서버에 넣을 값이다.
 4. **클라이언트 → 클라이언트 만들기 → Android** (빌드하는 사람·서명키마다 1개)
-   - 패키지 이름: `com.viruspoker` (로컬 서버용 빌드는 `com.viruspoker.local` — 쓰는 경우 따로 1개 더)
+   - 패키지 이름: **`com.viruspoker`** (운영 서버에 붙는 일반 빌드). `.local`은 빌드할 때 `vpServerUrl`로 로컬 서버를 지정한 빌드에만 붙으므로,
+     그 빌드에서도 로그인하려면 같은 SHA-1로 `com.viruspoker.local` 클라이언트를 **따로 1개 더** 만든다. 둘을 섞어 넣으면 로그인이 실패한다.
    - SHA-1 인증서 지문: 아래 명령으로 확인한 **디버그 키** 지문
      ```bash
      keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android
@@ -66,7 +67,8 @@ sudo systemctl restart virus-poker
 
 | 증상 | 원인 |
 |---|---|
-| 앱: "구글 로그인에 실패했습니다" | Android 클라이언트의 패키지 이름·SHA-1이 지금 빌드와 다름, 또는 테스트 사용자로 등록되지 않은 계정 |
+| 앱: 계정을 골라도 다음으로 안 넘어감 / "로그인이 완료되지 않았습니다" | Android 클라이언트의 패키지 이름·SHA-1이 지금 빌드와 다름 (logcat에 `UNREGISTERED_ON_API_CONSOLE`). 특히 패키지 이름이 `com.viruspoker.local`이 아닌 `com.viruspoker`인지 확인 |
+| 앱: "구글 로그인에 실패했습니다" | 테스트 사용자로 등록되지 않은 계정 등 |
 | 앱: "이 기기에 로그인된 구글 계정이 없습니다" | 기기(에뮬레이터)에 구글 계정 추가 필요 |
 | 서버 오류: "이 앱용 구글 로그인이 아닙니다" | 앱의 `google.webClientId`와 서버의 `VP_GOOGLE_CLIENT_ID`가 다름 |
 | 서버 오류: "이 서버는 구글 로그인을 쓰지 않습니다" | 서버에 `VP_GOOGLE_CLIENT_ID`가 없음 (`.env`·서비스 파일 확인) |

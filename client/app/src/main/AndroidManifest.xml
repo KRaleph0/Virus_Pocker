@@ -30,6 +30,12 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustPan" />
+        <!-- 프로필: 닉네임 변경, 전적, 로그아웃 -->
+        <activity
+            android:name=".menu.ProfileActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan" />
         <!-- AI 인증 정보·지갑 설정 -->
         <activity
             android:name=".ai.settings.AiSettingsActivity"

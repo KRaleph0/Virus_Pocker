@@ -37,6 +37,10 @@ btn_white = Buttons/White/ButtonStone_Highlighted.png
 btn_white_pressed = Buttons/White/ButtonStone_Pressed.png
 btn_disabled = Buttons/Blue/ButtonStone_Unpressed.png
 
+# 창 모양 패널 (로비 공개방): 본문 = 둥근 회색 테두리, 제목 표시줄 = 회색 바탕
+window_body = Panels/Black/PanelLarge.png
+window_titlebar = Panels/Black/GridPanel.png
+
 # 결과 배너 (내가 짐 = 빨강 / 다른 사람이 짐 = 초록)
 banner_red = Banners/Red/BannerA.png
 banner_green = Banners/Green/BannerA.png

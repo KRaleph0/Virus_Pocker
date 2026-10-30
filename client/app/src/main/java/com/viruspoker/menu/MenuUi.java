@@ -1,6 +1,7 @@
 package com.viruspoker.menu;
 
 import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
@@ -40,6 +41,19 @@ final class MenuUi {
 
     static void banner(TextView v) {
         PixelUi.apply(v, PixelUi.banner(v.getResources(), false));
+    }
+
+    private static final int[] AVATAR_COLORS = {0xFFFFD54F, 0xFF69F0AE, 0xFF4FC3F7, 0xFFFF8A65, 0xFFBA68C8, 0xFFF06292};
+
+    /** 이니셜 아바타: 닉네임 첫 글자, 닉네임마다 고정된 색. 구글 계정이면 초록 테두리. */
+    static void avatar(TextView v, String nickname, boolean google) {
+        String nick = nickname == null ? "" : nickname.trim();
+        v.setText(nick.isEmpty() ? "?" : new String(Character.toChars(nick.codePointAt(0))).toUpperCase());
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(AVATAR_COLORS[Math.floorMod(nick.hashCode(), AVATAR_COLORS.length)]);
+        bg.setCornerRadius(v.getResources().getDisplayMetrics().density * 6);
+        if (google) bg.setStroke((int) (v.getResources().getDisplayMetrics().density * 2), 0xFF00AA83);
+        v.setBackground(bg);
     }
 
     static void showConnection(TextView status, ServerConnection conn) {

@@ -36,7 +36,8 @@ import java.util.List;
 /**
  * 타이틀(앱 첫 화면). 계정을 고르고 시작 화면(MainActivity)으로 넘어간다.
  * - 로그인 전: [Google 로그인] / [게스트로 시작](닉네임 입력)
- * - 로그인 후(로그인 유지 토큰이 있음): 자동으로 접속해 프로필을 보여 주고 [시작하기] / [로그아웃]
+ * - 로그인 후(로그인 유지 토큰이 있음): 자동으로 접속해 프로필을 보여 주고 "TOUCH TO START" — 화면 아무 곳이나 누르면 시작.
+ *   로그아웃은 왼쪽 아래 작은 글자
  * 시작 화면에서 뒤로 가면 이 화면으로 돌아온다.
  */
 public class TitleActivity extends AppCompatActivity implements ServerConnection.Listener {
@@ -49,8 +50,12 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     private View buttonRow;
     private View guestRow;
     private View btnGoogle;
-    private Button btnPrimary;
-    private Button btnSecondary;
+    private Button btnGuest;
+    private TextView tapToStart;
+    private View btnLogout;
+    private ObjectAnimator blink;
+    /** 화면이 보이는 중 (onStart~onStop) — 깜빡임 애니메이션은 이때만 돈다. */
+    private boolean visible;
     private EditText nickname;
     private final List<ObjectAnimator> floating = new ArrayList<>();
     /** 구글 로그인 결과(welcome)를 기다리는 중 — 오면 시작 화면으로 넘어간다. */
@@ -68,26 +73,32 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
         buttonRow = findViewById(R.id.buttonRow);
         guestRow = findViewById(R.id.guestRow);
         btnGoogle = findViewById(R.id.btnGoogle);
-        btnPrimary = findViewById(R.id.btnPrimary);
-        btnSecondary = findViewById(R.id.btnSecondary);
+        btnGuest = findViewById(R.id.btnGuest);
+        tapToStart = findViewById(R.id.tapToStart);
+        btnLogout = findViewById(R.id.btnLogout);
         nickname = findViewById(R.id.nickname);
         ((TextView) findViewById(R.id.version)).setText("v" + BuildConfig.VERSION_NAME);
 
         MenuUi.banner(findViewById(R.id.logo));
         PixelUi.boldText(findViewById(R.id.logo));
-        MenuUi.button(btnPrimary, PixelUi.Tone.BLUE);
-        MenuUi.button(btnSecondary, PixelUi.Tone.WHITE);
+        MenuUi.button(btnGuest, PixelUi.Tone.WHITE);
+        PixelUi.boldText(tapToStart);
         MenuUi.button(findViewById(R.id.btnGuestStart), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnGuestBack), PixelUi.Tone.WHITE);
 
         PixelUi.boldText(findViewById(R.id.btnGoogleText));
         usePixelGoogleIcon();
         btnGoogle.setOnClickListener(v -> googleLogin());
-        btnPrimary.setOnClickListener(v -> start(false));
-        btnSecondary.setOnClickListener(v -> {
-            if (conn.isLoggedIn()) logout();
-            else showGuest(true);
+        btnGuest.setOnClickListener(v -> showGuest(true));
+        btnLogout.setOnClickListener(v -> logout());
+        // 로그인돼 있으면 화면 아무 곳이나 눌러 시작 (버튼·입력칸은 각자 터치를 먼저 받는다)
+        findViewById(R.id.safeArea).setOnClickListener(v -> {
+            if (conn.isLoggedIn() && !waitingLogin) start(false);
         });
+        blink = ObjectAnimator.ofFloat(tapToStart, View.ALPHA, 1f, 0.15f);
+        blink.setDuration(700);
+        blink.setRepeatMode(ValueAnimator.REVERSE);
+        blink.setRepeatCount(ValueAnimator.INFINITE);
         findViewById(R.id.btnGuestStart).setOnClickListener(v -> startAsGuest());
         findViewById(R.id.btnGuestBack).setOnClickListener(v -> showGuest(false));
         nickname.setOnEditorActionListener((v, actionId, e) -> {
@@ -100,6 +111,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     @Override
     protected void onStart() {
         super.onStart();
+        visible = true;
         conn.addListener(this);
         if (conn.isLoggedIn()) conn.connect();  // 자동 로그인 — 프로필(전적)을 받아 보여 준다
         for (ObjectAnimator a : floating) a.start();
@@ -109,7 +121,9 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     @Override
     protected void onStop() {
         conn.removeListener(this);
+        visible = false;
         for (ObjectAnimator a : floating) a.cancel();
+        blink.cancel();
         super.onStop();
     }
 
@@ -158,21 +172,22 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
                     ? " · " + a.optInt("games") + "판 " + a.optInt("losses") + "패" : "";
             accountStatus.setText(name + " · Google 계정" + stats);
             accountStatus.setTextColor(0xFF69F0AE);
-            btnGoogle.setVisibility(View.GONE);
-            btnPrimary.setVisibility(View.VISIBLE);
-            btnPrimary.setText("시작하기");
-            btnSecondary.setText("로그아웃");
+            buttonRow.setVisibility(View.GONE);
+            guestRow.setVisibility(View.GONE);
+            tapToStart.setVisibility(View.VISIBLE);
+            btnLogout.setVisibility(View.VISIBLE);
+            if (!blink.isStarted() && visible) blink.start();
         } else {
             accountStatus.setText("Google 계정으로 로그인하면 닉네임과 전적이 저장됩니다");
             accountStatus.setTextColor(0xFFB0BEC5);
-            btnGoogle.setVisibility(View.VISIBLE);
-            btnPrimary.setVisibility(View.GONE);
-            btnSecondary.setText("게스트로 시작");
+            if (guestRow.getVisibility() != View.VISIBLE) buttonRow.setVisibility(View.VISIBLE);
+            tapToStart.setVisibility(View.GONE);
+            btnLogout.setVisibility(View.GONE);
+            blink.cancel();
         }
         btnGoogle.setEnabled(!waitingLogin);
         btnGoogle.setAlpha(waitingLogin ? 0.6f : 1f);
-        btnPrimary.setEnabled(!waitingLogin);
-        btnSecondary.setEnabled(!waitingLogin);
+        btnGuest.setEnabled(!waitingLogin);
     }
 
     private void showGuest(boolean show) {

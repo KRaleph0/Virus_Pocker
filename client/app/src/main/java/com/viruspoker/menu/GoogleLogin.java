@@ -2,6 +2,7 @@ package com.viruspoker.menu;
 
 import android.app.Activity;
 import android.os.CancellationSignal;
+import android.util.Log;
 
 import androidx.core.content.ContextCompat;
 import androidx.credentials.ClearCredentialStateRequest;
@@ -27,6 +28,8 @@ import java.util.function.Consumer;
  * 토큰은 서버로 보내 검증한다 (앱은 이메일·이름 등을 읽지 않는다).
  */
 final class GoogleLogin {
+    private static final String TAG = "GoogleLogin";
+
     private GoogleLogin() {
     }
 
@@ -59,8 +62,11 @@ final class GoogleLogin {
 
                     @Override
                     public void onError(GetCredentialException e) {
+                        // 원인 확인용 (구글 쪽 등록 오류는 앱에 "취소"로 넘어오기도 한다 — logcat의 Auth 로그와 함께 본다)
+                        Log.w(TAG, "구글 로그인 실패: " + e.getType() + " / " + e.getMessage());
                         if (e instanceof GetCredentialCancellationException) {
-                            onError.accept(null);  // 사용자가 닫음 — 안내하지 않는다
+                            // 사용자가 닫았거나, 계정을 골랐는데 구글이 토큰을 주지 않음 — 둘 다 아무 반응 없어 보이지 않게 안내
+                            onError.accept("로그인이 완료되지 않았습니다. 다시 시도하거나 게스트로 시작해 주세요");
                         } else if (e instanceof NoCredentialException) {
                             onError.accept("이 기기에 로그인된 구글 계정이 없습니다. 설정에서 계정을 추가해 주세요");
                         } else {

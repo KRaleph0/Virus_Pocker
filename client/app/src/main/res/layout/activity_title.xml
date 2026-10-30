@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 타이틀(앱 첫 화면): 카드 장식, 로고, 계정 선택(구글 로그인 / 게스트). 16:9 안전영역 -->
+<!-- 타이틀(앱 첫 화면): 카드 장식, 로고, 계정 선택(구글 로그인 / 게스트). 로그인돼 있으면 TOUCH TO START. 16:9 안전영역 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -66,7 +66,7 @@
                 android:textColor="@color/text"
                 android:textSize="13sp" />
 
-            <!-- 계정 선택 (로그인 전: Google 로그인 / 게스트로 시작, 로그인 후: 시작하기 / 로그아웃) -->
+            <!-- 로그인 전 계정 선택: Google 로그인 / 게스트로 시작 -->
             <LinearLayout
                 android:id="@+id/buttonRow"
                 android:layout_width="wrap_content"
@@ -108,16 +108,23 @@
                 </LinearLayout>
 
                 <Button
-                    android:id="@+id/btnPrimary"
-                    style="@style/MenuButton"
-                    android:minWidth="170dp" />
-
-                <Button
-                    android:id="@+id/btnSecondary"
+                    android:id="@+id/btnGuest"
                     style="@style/MenuButton"
                     android:layout_marginStart="12dp"
-                    android:minWidth="140dp" />
+                    android:minWidth="140dp"
+                    android:text="게스트로 시작" />
             </LinearLayout>
+
+            <!-- 로그인돼 있으면: 화면 아무 곳이나 누르면 시작 (깜빡임) -->
+            <TextView
+                android:id="@+id/tapToStart"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="TOUCH TO START"
+                android:textColor="@color/hint"
+                android:textSize="20sp"
+                android:visibility="gone" />
 
             <!-- 게스트: 닉네임 입력 -->
             <LinearLayout
@@ -161,6 +168,20 @@
                 android:textColor="@color/hint"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <!-- 로그인돼 있을 때만: 작은 로그아웃 -->
+        <TextView
+            android:id="@+id/btnLogout"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:padding="6dp"
+            android:text="로그아웃"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent" />
 
         <TextView
             android:id="@+id/version"
