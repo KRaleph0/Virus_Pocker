@@ -77,6 +77,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
     private TextView statusBannerView;
     private TextView keyLossNoticeView;
+    private TextView accountNoticeView;
+    private Button migrationButton;
     private EditText secretInput;
     private TextView detectionBadgeView;
     private EditText aliasInput;
@@ -181,7 +183,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         root.addView(statusBannerView, bannerLp);
 
         keyLossNoticeView = makeText(
-                "기기 보안 키(Keystore)가 초기화되어 새 AI 지갑이 생성되었습니다. 기존에 쓰시던 API 키를 다시 등록해 주세요.",
+                "기기 보안 키가 유실되어 이 기기의 이전 키를 복원할 수 없습니다. 계정에 이미 저장한 AI 키는 로그인 후 그대로 사용할 수 있습니다.",
                 12, COLOR_DANGER, false
         );
         keyLossNoticeView.setVisibility(View.GONE);
@@ -193,6 +195,27 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
+
+        accountNoticeView = makeText("Google 계정에 저장됩니다. 같은 서버에서 로그인하면 다른 기기에서도 사용할 수 있습니다.", 12, COLOR_TEXT_DIM, false);
+        accountNoticeView.setPadding(dp(4), dp(8), dp(4), dp(8));
+        accountNoticeView.setVisibility(View.GONE);
+        content.addView(accountNoticeView);
+        migrationButton = new Button(this);
+        migrationButton.setText(com.viruspoker.R.string.ai_import_legacy_credentials);
+        migrationButton.setVisibility(View.GONE);
+        migrationButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("기존 AI 키 가져오기")
+                .setMessage("이 기기에 등록했던 AI 키를 현재 로그인한 Google 계정에 저장합니다. 가져온 뒤에는 다른 계정으로 다시 가져올 수 없습니다.")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("가져오기", (dialog, which) -> {
+                    try {
+                        aiConnection.session.sendJson(walletManager.buildLegacyMigrationMessage());
+                        showStatusMessage("기존 AI 키를 가져오는 중…");
+                    } catch (RuntimeException ignored) {
+                        showError("기존 AI 키를 가져오지 못했습니다. 연결 상태와 기기 키를 확인해 주세요.");
+                    }
+                }).show());
+        content.addView(migrationButton);
 
         content.addView(buildQuickSetupCard());
 
@@ -244,7 +267,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         titleLp.leftMargin = dp(12);
         bar.addView(title, titleLp);
 
-        TextView secBadge = makeText("🔒 이중 키 암호화 · 캡처 차단됨", 11, COLOR_GOOD, false);
+        TextView secBadge = makeText("🔒 암호화 저장 · 캡처 차단됨", 11, COLOR_GOOD, false);
         bar.addView(secBadge);
         return bar;
     }
@@ -263,7 +286,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
         TextView desc = makeText(
                 "API 키를 붙여넣거나 Vertex AI 서비스 계정 JSON 파일을 불러오면 공급자와 추천 모델을 자동으로 감지합니다. "
-                        + "전송 즉시 입력 칸은 비워지며 서버에는 이중 키 암호문만 저장됩니다.",
+                        + "전송 즉시 입력 칸은 비워지며 서버에는 암호화된 키만 저장됩니다.",
                 11, COLOR_TEXT_DIM, false
         );
         LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
@@ -741,6 +764,9 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     @Override
     public void renderWallet(CredentialSummary.WalletResponse wallet) {
         runOnUiThread(() -> {
+            boolean account = wallet != null && "account".equals(wallet.scope);
+            accountNoticeView.setVisibility(account ? View.VISIBLE : View.GONE);
+            migrationButton.setVisibility(account && walletManager.hasLegacyWallet() ? View.VISIBLE : View.GONE);
             credentialsContainer.removeAllViews();
             if (wallet == null || wallet.credentials.isEmpty()) {
                 renderEmptyCredentialsPlaceholder();

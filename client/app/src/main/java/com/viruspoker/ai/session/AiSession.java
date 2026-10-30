@@ -14,6 +14,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
     private boolean opening;
     private boolean ready;
     private boolean walletAllowed = true;
+    private boolean accountWallet;
     private String problem = "서버 연결 후 AI 지갑을 사용할 수 있습니다.";
 
     public AiSession(AiWalletManager wallet, Transport transport) {
@@ -36,6 +37,11 @@ public final class AiSession implements AiWalletManager.MessageSender {
     }
 
     public void welcome(boolean walletAllowed) {
+        welcome(walletAllowed, false);
+    }
+
+    public void welcome(boolean walletAllowed, boolean accountWallet) {
+        this.accountWallet = accountWallet;
         this.walletAllowed = walletAllowed;
         connected = true;
         ready = false;
@@ -54,7 +60,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
         opening = true;
         problem = "AI 지갑을 연결하는 중…";
         try {
-            if (!transport.send(wallet.buildWalletOpenMessage())) {
+            if (!transport.send(accountWallet ? wallet.buildAccountWalletOpenMessage() : wallet.buildWalletOpenMessage())) {
                 throw new IllegalStateException();
             }
             transport.send(AiProtocolMessages.listAiModels());
@@ -68,6 +74,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
         String type = AiJson.str(message, "type", "");
         if ("ai_wallet".equals(type)) {
             if (!connected || !walletAllowed || AiJson.str(message, "wallet_id", "").isEmpty()) return;
+            if (accountWallet != "account".equals(AiJson.str(message, "scope", "device"))) return;
             ready = true;
             opening = false;
             wallet.onWalletMessageReceived(message);

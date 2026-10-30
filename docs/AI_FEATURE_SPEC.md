@@ -41,7 +41,7 @@
 | **대체 행동** (fallback) | AI 참가자의 LLM 호출이 실패했을 때 규칙 봇이 그 행동 1번을 대신 두는 것 | semplicevita (신규) | `ai/runner.py` |
 | **관전자** | 좌석 없이 방에 머무르며 게임을 보는 사람 | semplicevita (신규) | `ai/spectate.py` |
 | **전체 공개 관전** | 관전자에게 모든 손패와 전달 중인 카드까지 보여 주는 모드. AI끼리만 하는 판에서만 허용 | 〃 | 〃 |
-| **AI 지갑** | 한 사용자의 AI 인증 정보 묶음. 계정 시스템이 생기면 계정에 연결된다 (6.5절) | 〃 | `ai/credentials.py` |
+| **AI 지갑** | 한 사용자의 AI 인증 정보 묶음. 로그인 서버에서는 계정에 연결된다 (6.5절) | 〃 | `ai/credentials.py` |
 
 > 기존 프로토콜의 `seats[].bot: true`는 "방을 나가서 판 끝까지 규칙 봇이 맡는 자리"라는 뜻이다. AI 참가자는 이 플래그를 쓰지 않고 별도 필드 `ai`로 표시한다 (9장).
 
@@ -64,7 +64,7 @@
 
 | 항목 | 현황 | 영향 |
 |---|---|---|
-| 계정·로그인 | Google 로그인과 게스트 지원. 로그인 유지 토큰은30일 유효 | 계정 사용 서버는 지갑 열기에 로그인을 요구. 지갑 데이터의 계정 귀속은 후속 전환 범위 (6.5절) |
+| 계정·로그인 | Google 로그인과 게스트 지원. 로그인 유지 토큰은30일 유효 | 계정 사용 서버는 지갑 열기에 로그인을 요구하며 같은 계정의 여러 기기에서 목록을 공유 (6.5절) |
 | DB | 없음 | 인증 정보는 암호문만 파일에 저장, 저장소 인터페이스로 분리해 나중에 DB로 교체 |
 | 클라이언트 네트워크 | WebSocket 클라이언트 없음 (`GameClient` 인터페이스만 있음), `INTERNET` 권한 없음 | 클라이언트 AI 화면은 서버 연동 클라이언트가 생긴 뒤 붙인다 |
 | 클라이언트 로비·대기실 화면 | 없음 | "AI 추가" UI 자리가 아직 없다 |
@@ -98,7 +98,7 @@
 - R4-1. 지원: OpenAI API 키, Anthropic API 키, Google AI Studio(Gemini API) 키, Vertex AI 서비스 계정.
 - R4-2. 인증 정보마다 사용자가 **별칭**을 붙일 수 있다 (카드 별칭처럼, 예: "개인 키", "GCP 크레딧"). 별칭은 본인에게만 보이며 게임 화면에 공개되지 않는다. 인게임 표시 이름은 R2를 따른다.
 - R4-3. 등록 시 서버가 키를 확인하고, 공급자 API에서 사용 가능한 모델을 조회한다. 카탈로그에 등록된 검증 모델은 '추천 모델'로 우선 표시하고, 카탈로그에 없는 신규 텍스트/추론 모델은 스마트 필터링을 통해 '동적 감지 모델'로 추가 선택할 수 있게 한다 (6.2절).
-- R4-4. 비밀 값은 서버에서 **이중 키 암호화**로 저장한다. 저장된 데이터와 서버 설정만으로는 운영자도 복호화할 수 없다 (6.4절).
+- R4-4. 비밀 값은 서버에서 **AES-256-GCM**으로 암호화해 저장한다. DB와 별도로 관리하는 서버 마스터 키가 필요하며 로그인 계정별 접근을 검증한다 (6.4절).
 - R4-5. 등록 이후 비밀 값은 어떤 응답·로그·이벤트로도 클라이언트에 돌아가지 않는다. 목록에는 별칭, 공급자, 마스킹된 힌트(`…a1B2`)만 보낸다.
 - R4-6. 계정·DB는 KRaleph0님 담당이므로 독자 계정 시스템을 만들지 않는다. 소유자 식별과 저장소를 인터페이스로 분리해 나중에 연결한다.
 
@@ -136,7 +136,7 @@
 flowchart LR
     subgraph Client["Android 클라이언트"]
         UI["대기실 / 인게임 / 관전 / AI 연결 설정"]
-        DK["기기 키 (Android Keystore)"]
+        DK["로그인 토큰 / 구형 기기 키 (Keystore 보관)"]
     end
     subgraph Server["FastAPI 서버 (단일 asyncio 이벤트 루프)"]
         APP["app.py - WebSocket, ticker, dispatch"]
@@ -146,13 +146,13 @@ flowchart LR
         RUNNER["ai/runner.py (신규) - LLM 호출 관리"]
         LIMIT["ai/limits.py (신규) - 사용 한도"]
         PROV["ai/providers (신규)"]
-        CRED["ai/credentials.py (신규) - 이중 키 암호화"]
+        CRED["ai/account_credentials.py - 계정별 암호화 저장"]
         BOT["bot.py (기존) - 규칙 봇"]
     end
     EXT["외부 LLM API"]
 
     UI <-->|"JSON over wss"| APP
-    DK -.->|"접속 시 전달"| APP
+    DK -.->|"로그인 인증 / 명시적 기기 지갑 이전"| APP
     APP --> LOBBY
     LOBBY --> GAME
     LOBBY -.->|"hook"| HOOKS
@@ -189,7 +189,8 @@ server/
     errors.py                  # 오류 분류
     nicknames.py               # AI 닉네임 목록 · 배정
     seat.py                    # AI 좌석 설정
-    credentials.py             # 이중 키 암호화 · AI 지갑 · 저장소 인터페이스
+    credentials.py             # 암호화 공통 · 구형 기기 지갑 · 저장소 인터페이스
+    account_credentials.py     # 계정 지갑 SQLite · 기존 키 이전
     spectate.py                # 관전자 view
     runner.py                  # AiRunner
     hooks.py                   # 로비 hook 구현 + AI 메시지 핸들러
@@ -346,38 +347,24 @@ StoredCredential
   created_at, last_used_at, last_status
 ```
 
-저장 위치: 계정·DB가 생기기 전에는 `server/data/ai_wallets.json` (암호문만 저장, git 제외). 저장소 인터페이스 뒤에 두어 나중에 DB로 바꾼다.
+저장 위치: 로그인 서버는 `server/data/ai_wallets.db`(SQLite), 계정 기능을 사용하지 않는 서버는 기존 `server/data/ai_wallets.json`이다. 둘 다 암호문만 저장하며 Git에서 제외한다.
 
-### 6.4 이중 키 암호화 및 Android Keystore 래핑
+### 6.4 계정 지갑 암호화 및 Android 보관
 
-비밀 값은 **서버 마스터 키**와 **사용자 기기 키** 두 개가 모두 있어야 복호화되게 한다.
-
-```text
-서버 마스터 키 (환경 변수 VP_CREDENTIAL_KEY, 32바이트) ─┐
-                                                        ├─ HKDF-SHA256 ─→ 지갑 키 ─→ AES-256-GCM
-사용자 기기 키 (SecureRandom 32B, Keystore로 래핑 보관) ─┘                   (AAD = wallet_id + credential id)
-```
-
-- **기기 키와 Android Keystore Envelope Encryption**:
-  - Android Keystore 내부에서 생성한 하드웨어 대칭키(`SecretKey`)는 보안 모듈 밖으로 원시 바이트를 추출할 수 없다(`getEncoded() == null`).
-  - 따라서 앱 최초 실행 시 `SecureRandom`으로 무작위 32바이트 `device_key`를 생성하고, Android Keystore 내에 생성한 `AES/GCM/NoPadding` 마스터 키로 이 `device_key`를 **암호화(Wrapping)하여 전용 로컬 저장소(`SharedPreferences`)에 보관**한다.
-  - **백업 제외 및 복구**: 기기 변경·재설치 시 Keystore 키 없이 `SharedPreferences`만 복원되어 복호화 오류(`AEADBadTagException`)가 나는 것을 막기 위해, 지갑 저장소 파일은 Android Auto Backup(`backup_rules.xml`, `data_extraction_rules.xml`)에서 제외한다. 만약 Keystore 키 유실이나 복호화 실패가 감지되면 기존 로컬 지갑 정보를 초기화하고 새 `(wallet_id, device_key)`를 생성한 뒤 재등록을 안내한다.
-- **HKDF 도메인 분리 및 파생 규격**:
-  - 입력 키 물질은 `ikm = master_key + device_key`(각 32바이트, 총 64바이트), 솔트는 `salt = wallet_id.encode("utf-8")`로 고정한다.
-  - 암복호화용 `wallet_key`(`info=b"vp-wallet-enc-v1"`, 32B)와 지갑 소유권 검증 토큰(`info=b"vp-wallet-auth-v1"`, 32B)은 서로 다른 `info`로 도메인 분리하여 파생한다.
-- **서버 마스터 키**: 저장소·DB에 두지 않고 서버 환경 변수로만 받는다. 없으면 AI 인증 정보 기능이 꺼진다.
-- 그 결과
-  - 저장 파일(또는 DB)이 유출되어도 복호화할 수 없다.
-  - 운영자가 저장 파일과 서버 설정을 모두 가지고 있어도, 사용자가 접속해 있지 않으면 복호화할 수 없다.
-  - 비밀 값은 호출 직전에만 메모리에서 복호화하고 함수 지역 변수로만 다룬다.
-- 한계 (사용자 안내에 포함): 서버가 사용자 대신 API를 호출하는 구조이므로 호출 순간에는 서버 메모리에 평문이 존재한다. 운영자가 서버 코드를 악의적으로 바꾸는 경우까지 막을 수는 없다. 그래서 **전용 키 사용과 공급자 콘솔의 사용 한도 설정**을 함께 권장한다.
+- 서버가 인증한 `Session.account_id`로 계정 지갑을 선택한다. 클라이언트가 전송한 계정/지갑 ID는 소유권 근거로 사용하지 않는다.
+- 서버 마스터 키(`VP_CREDENTIAL_KEY`, 32바이트)는 DB와 별도로 보관한다. HKDF-SHA256의 salt는 지갑 ID, info는 `vp-account-wallet-v1` + NUL + 계정 ID다. 파생한 32바이트 키로 AES-256-GCM을 적용한다.
+- AAD에는 도메인·계정·지갑·인증 정보 ID·키 버전·공급자·연결 메타데이터를 포함한다. 암호문이나 전송 대상을 다른 레코드에 옮기는 변조를 거부한다. DB의 지갑 확인값으로 잘못된 마스터 키도 거부한다.
+- DB만으로는 비밀 값을 복호화할 수 없다. 서버 코드와 마스터 키까지 통제하는 운영자로부터 비밀을 숨기는 구조는 아니다. 비밀 원문은 공급자 호출 등 필요한 처리에서만 복호화하며 일반 응답에 반환하지 않는다.
+- Android는 로그인 유지 토큰을 별도 Keystore 키로 암호화하고 백업에서 제외한다. 계정 지갑 ID는 메모리에만 유지하며, 기기 키 유실·앱 재설치 후에도 같은 서버에 다시 로그인하면 목록을 복원한다.
+- 구형 기기 지갑은 기존 HKDF(master + device_key), AES-GCM(AAD=wallet_id + credential_id) 형식을 유지한다. 기기 키는 Android Keystore로 래핑하며 백업에서 제외한다. 이 키는 명시적 이전 또는 계정 기능이 없는 서버에서만 사용한다.
+- 마스터 키 변경은 기존 DB와 함께 별도 재암호화 절차가 필요하다. 단순 교체하면 기존 지갑은 열리지 않는다. 마스터 키와 DB의 백업·접근 권한은 분리해서 관리한다.
 
 ### 6.5 AI 지갑과 세션 수명주기 연결
 
-현재 구현(2026-10-30)은 기기 지갑을 유지하며, 계정 세션의 인증·폐기 경계를 보완한 상태다. 계정별 지갑 저장과 기기 간 동기화가 완료된 것으로 해석하지 않는다. 요청서007을 참고한다.
-
-- 계정이 생기기 전: 앱이 기기 키와 함께 `wallet_id`를 보관한다. 지갑 = 기기 하나. 로그인 기능이 아니라 "이 기기에 등록된 AI 인증 정보 묶음"이다.
-- 계정 연동 후속 작업: 지갑을 계정 id에 연결한다 (`owner_id = account_id`). 기기 간 사용과 기존 지갑 이전을 지원하도록 키 관리 구조를 별도 명세로 확정한다.
+- 로그인 서버는 계정당 한 지갑을 연다. 같은 계정의 여러 세션에서 등록·수정·삭제 시 열린 목록을 동기화한다. 다른 계정에는 전달하지 않는다.
+- 기존 기기 지갑은 사용자가 가져오기를 확인한 경우에만 원래 기기 키로 증명하여 현재 계정으로 이전한다. DB 트랜잭션으로 전부 반영하거나 취소하며, 동일 계정의 재시도는 중복 등록하지 않는다. 동일 키가 이미 등록되어 있으면 건너뛴다. 한 기기 지갑을 다른 계정으로 중복 귀속하지 않는다.
+- 앱은 이전 완료 응답을 받은 뒤에만 기존 기기 지갑 정보를 지운다. 이전된 원본 JSON 암호문은 복구용으로 유지하지만 로그인 서버의 일반 지갑 열기 경로에서는 사용할 수 없다.
+- 다른 기기의 판에서 사용 중인 키도 삭제할 수 없다. 대기 중인 방에서 쓰던 키를 삭제하면 해당 키의 AI 좌석을 함께 정리한다.
 - **`OpenWallet`의 세션 수명 귀속 및 재연결 핸드셰이크**:
   - 열린 지갑(`OpenWallet`)은 개별 WebSocket 연결(`app.py`의 `Connection`)이 아니라 **`Lobby`의 `Session` 수명주기**에 귀속된다.
   - 따라서 게임 진행 중 소유자의 모바일 네트워크가 잠깐 끊겼다가 재접속(`hello` with `token`)하는 유예 시간 동안에도 메모리의 `OpenWallet`이 유지되어 그 사람의 AI 좌석이 규칙 봇으로 강등되지 않고 정상적으로 LLM을 호출한다.
@@ -473,7 +460,8 @@ class CredentialStore(Protocol):
 
 | type | 필드 | 설명 |
 |---|---|---|
-| `ai_wallet_open` | `wallet_id?`, `device_key` | 접속(`welcome` 수신) 후 지갑 열기. `wallet_id`가 없으면 새 지갑 생성 |
+| `ai_wallet_open` | 계정 방식: 추가 필드 없음. 구형 방식: `wallet_id?`, `device_key` | `welcome.ai_wallet_scope`에 따라 로그인 계정 또는 기기 지갑 열기 |
+| `ai_wallet_migrate` | 기존 `wallet_id`, `device_key` | 로그인 계정 지갑으로 명시적 이전 |
 | `list_ai_models` | — | 카탈로그 (모델 표시 이름, 공급자, 아이콘 키) |
 | `add_credential` | `provider`, `alias`, `secret`, `location?`, `limits` | 인증 정보 등록 → 확인·모델 조회 후 결과 |
 | `probe_ai_model` | `credential_id`, `model_id`, `location?` | 카탈로그·목록 외 모델(또는 Vertex 파트너 모델) 단건 검증 호출 후 사용 가능 모델에 추가 |
@@ -491,7 +479,7 @@ class CredentialStore(Protocol):
 
 | type / 필드 | 내용 |
 |---|---|
-| `ai_wallet` | `wallet_id`, `credentials: [{id, alias, provider, hint, models, limits, usage_today, status}]` — 본인에게만 |
+| `ai_wallet` | `scope`, `wallet_id`, `credentials: [{id, alias, provider, hint, models, limits, usage_today, status}]` — 같은 지갑을 연 세션에만 |
 | `ai_models` | `models: [{key, label, provider, icon_key, supports_reasoning, is_dynamic}]` |
 | `room.members[].role` | `player` / `spectator` |
 | `room.ai_seats` | `[{ai_id, model_key, model_label, icon_key, reasoning, owner, owner_nickname}]` |
@@ -634,7 +622,7 @@ class CredentialStore(Protocol):
 - 반드시 있어야 하는 테스트
   - 기존 테스트 전부 통과 (hook 없음 상태)
   - 비밀 값이 어떤 Outbox 메시지에도 나오지 않음
-  - 기기 키 없이(또는 다른 기기 키로) 복호화 실패
+  - 구형 기기 지갑: 다른 기기 키로 복호화 실패. 계정 지갑: 다른 계정·마스터 키·변조 암호문 접근 실패
   - 사람이 있는 판의 관전자가 손패·`transfer.card`·비공개 이벤트를 받지 않음
   - AI 좌석이 받는 메시지가 같은 좌석의 사람이 받을 메시지와 같음
   - 우회 2단계 (`peek` 후 두 번째 호출에서만 `pass`)

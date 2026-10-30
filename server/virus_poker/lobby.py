@@ -516,7 +516,8 @@ class Lobby:
 
     def _welcome(self, s: Session) -> Message:
         return {"type": "welcome", "id": s.id, "nickname": s.nickname, "token": s.token,
-                "account": self._profile(s), "ai_requires_account": self.accounts is not None}
+                "account": self._profile(s), "ai_requires_account": self.accounts is not None,
+                "ai_wallet_scope": self.hooks.wallet_scope()}
 
     def _member(self, mid: str) -> Message:
         m = self.sessions[mid]

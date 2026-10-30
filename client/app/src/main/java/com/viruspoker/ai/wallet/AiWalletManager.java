@@ -164,13 +164,37 @@ public final class AiWalletManager {
         return AiProtocolMessages.aiWalletOpen(walletId, deviceKeyB64);
     }
 
+    /** 계정 지갑은 서버 로그인으로 열며 기기 키와 구형 지갑 ID를 전송하지 않는다. */
+    public String buildAccountWalletOpenMessage() {
+        return "{\"type\":\"ai_wallet_open\"}";
+    }
+
+    public synchronized boolean hasLegacyWallet() {
+        String id = storage.getWalletId();
+        return id != null && !id.isEmpty();
+    }
+
+    /** 사용자가 확인한 경우에만 기존 기기 키로 이전 요청을 만든다. */
+    public synchronized String buildLegacyMigrationMessage() {
+        if (!hasLegacyWallet()) throw new IllegalStateException("가져올 기존 AI 키가 없습니다.");
+        String key = loadOrCreateDeviceKeyBase64();
+        if (!hasLegacyWallet()) throw new IllegalStateException("기기 보안 키가 유실되어 기존 AI 키를 가져올 수 없습니다.");
+        Map<String, Object> request = new java.util.LinkedHashMap<>();
+        request.put("type", "ai_wallet_migrate");
+        request.put("wallet_id", storage.getWalletId());
+        request.put("device_key", key);
+        return AiJson.toJson(request);
+    }
+
     /**
      * 서버로부터 수신한 {@code ai_wallet} 메시지를 반영하고 {@code wallet_id}를 영속화한다.
      */
     public CredentialSummary.WalletResponse onWalletMessageReceived(Map<String, Object> msgMap) {
         CredentialSummary.WalletResponse parsed = CredentialSummary.WalletResponse.fromMap(msgMap);
         synchronized (this) {
-            if (!parsed.walletId.isEmpty()) {
+            if ("account".equals(parsed.scope)) {
+                if (Boolean.TRUE.equals(msgMap.get("migration_complete"))) storage.clear();
+            } else if (!parsed.walletId.isEmpty()) {
                 storage.setWalletId(parsed.walletId);
             }
             this.lastWalletResponse = parsed;
@@ -234,7 +258,9 @@ public final class AiWalletManager {
 
     private void recoverFromKeyLossInternal() {
         this.recoveredFromKeyLoss = true;
-        this.lastWalletResponse = null;
+        if (lastWalletResponse == null || !"account".equals(lastWalletResponse.scope)) {
+            this.lastWalletResponse = null;
+        }
         try {
             keyWrapper.resetKey();
         } catch (RuntimeException ignored) {

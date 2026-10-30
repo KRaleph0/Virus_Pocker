@@ -58,7 +58,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 | type | 받는 사람 | 내용 |
 |---|---|---|
-| `welcome` | 본인 | `id`, `nickname`, `token`, `account`(프로필, 7장), `ai_requires_account`. 구글 로그인 직후에는 `account_token`·`new_account`, 저장된 로그인이 무효면 `account_expired: true`. 권한 해제 시 `identity_reset: true`, `hello.logout_token` 폐기 확인 시 `logout_ack: true` |
+| `welcome` | 본인 | `id`, `nickname`, `token`, `account`(프로필, 7장), `ai_requires_account`, `ai_wallet_scope` (`account`/`device`). 구글 로그인 직후에는 `account_token`·`new_account`, 저장된 로그인이 무효면 `account_expired: true`. 권한 해제 시 `identity_reset: true`, `hello.logout_token` 폐기 확인 시 `logout_ack: true` |
 | `profile` | 본인 | `get_profile` 응답, 그리고 판이 끝날 때 로그인한 참가자에게 (전적 갱신). 형식은 `welcome.account`와 같음 |
 | `room_list` | 요청자 | `rooms: [{code, name, players, max_players, host}]` (`host`는 닉네임) |
 | `room` | 방의 접속 중인 전원 | 방 정보 전체 (아래). 방에 변화가 있을 때마다 |
@@ -234,7 +234,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
   - 계정 세션의 자리 복귀에는 `token`과 해당 세션에 묶인 유효한 `account_token`이 모두 필요하다. 만료·폐기는 활성 연결의 요청 처리와 ticker에서도 확인한다.
   - 로그아웃·만료 시 방을 나가고 지갑 및 진행 중 AI 요청을 정리한다. 다른 참가자가 남은 판의 좌석은 기존 이탈 정책에 따라 규칙 봇이 맡는다. 이전 재접속 토큰은 즉시 교체한다.
   - 오프라인 로그아웃은 앱에서 계정·자리 복귀 토큰과 화면 캐시를 즉시 비운다. 폐기할 로그인 토큰만 암호화하여 다음 `hello.logout_token`에 싣고 `logout_ack: true` 확인 후 삭제한다. 네트워크 단절 중에는 서버에 즉시 전달할 수 없으므로 연결 복구 시 처리한다.
-  - `ai_requires_account: true`인 서버에서는 게스트의 AI 지갑 열기를 거부한다. 게스트 게임·관전·공개 모델 목록은 유지한다. 계정 지갑의 기기 간 동기화는 별도 기능이다.
+  - `ai_requires_account: true`인 서버에서는 게스트의 AI 지갑 열기를 거부한다. 게스트 게임·관전·공개 모델 목록은 유지한다. 같은 서버의 같은 계정은 여러 기기에서 지갑 목록을 공유한다.
   - 서버에 `VP_GOOGLE_CLIENT_ID`가 없으면 구글 로그인은 `error`로 거부된다 (게스트는 그대로 가능).
 - **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}}`
 - **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별). 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 기록하지 않는다.
@@ -252,7 +252,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 
 | type | 필드 | 설명 |
 |---|---|---|
-| `ai_wallet_open` | `wallet_id?`, `device_key` | 접속(`welcome` 수신) 후 32B 기기 키(base64 또는 hex)로 지갑 열기. `wallet_id`가 없으면 새 지갑 생성. `ai_requires_account: true`이면 구글 로그인 필요 |
+| `ai_wallet_open` | 계정 방식: 없음. 기기 방식: `wallet_id?`, `device_key` | `welcome.ai_wallet_scope=account`이면 서버가 인증한 계정 지갑을 연다(클라이언트 ID·기기 키 무시). `device`이면 기존32B 기기 키 방식 유지 |
+| `ai_wallet_migrate` | 기존 `wallet_id`, `device_key` | 로그인한 계정의 열린 지갑으로 기존 기기 키를 가져온다. 다른 계정에 이전된 지갑은 거부. 같은 계정 재시도는 중복 반영하지 않음 |
 | `list_ai_models` | — | 카탈로그 모델 목록(`models`) 및 사용 한도 프리셋(`presets`) 조회 |
 | `detect_ai_provider` | `secret` | 붙여넣은 키 패턴으로 공급자 자동 감지 및 원탭 추천 설정(`recommended_model_key`, `recommended_limits` 등) 조회 |
 | `add_credential` | `provider?`, `alias`, `secret`, `location?`, `limits?` | 인증 정보 등록 (`provider` 생략/auto 시 자동 감지) → 연결 확인·모델 탐색 후 `ai_wallet` 반환 |
@@ -269,7 +270,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 
 | type / 필드 | 받는 사람 | 내용 |
 |---|---|---|
-| `ai_wallet` | 본인 | `wallet_id`, `credentials: [{id, alias, provider, hint, public_meta, models, limits, usage_today, status}]`, 등록 직후에는 `added_credential_id` 및 `quick_setup` 포함 |
+| `ai_wallet` | 같은 지갑을 연 세션 | `scope` (`account`/`device`), `wallet_id`, `credentials: [{id, alias, provider, hint, public_meta, models, limits, usage_today, status}]`, 등록 직후 요청자에게는 `added_credential_id` 및 `quick_setup`, 이전 완료 요청자에게는 `migration_complete: true` 및 `imported_count` 포함 |
 | `ai_models` | 요청자 | `models: [{key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}]`, `presets: [...]` |
 | `ai_provider_detected` | 요청자 | `provider`, `recommended_model_key`, `recommended_model_label`, `recommended_reasoning`, `recommended_persona`, `recommended_limits` |
 | `ai_model_probed` | 요청자 | `credential_id`, `model: {key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}` |
@@ -294,3 +295,5 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 ## 9. 아직 정하지 않은 것
 - 시간 초과가 반복되는 사람(잠수)을 판 끝까지 AI로 넘길지 — 지금은 매번 그 행동 1번만 대신 둔다
 - 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
+
+계정 지갑의 등록·수정·삭제는 같은 지갑을 연 다른 세션에도 목록을 전달한다. 비밀 원문은 포함하지 않는다. 다른 기기의 게임에서 사용 중인 키 삭제는 거부하며 대기실에서 쓰던 키를 삭제하면 해당 AI 좌석을 제거한다.

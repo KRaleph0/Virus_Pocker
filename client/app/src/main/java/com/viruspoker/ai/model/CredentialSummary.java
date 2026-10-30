@@ -253,6 +253,7 @@ public final class CredentialSummary {
      */
     public static final class WalletResponse {
         public final String walletId;
+        public final String scope;
         public final List<CredentialSummary> credentials;
         public final String addedCredentialId;
         public final QuickSetup quickSetup;
@@ -263,6 +264,12 @@ public final class CredentialSummary {
                 String addedCredentialId,
                 QuickSetup quickSetup
         ) {
+            this(walletId, credentials, addedCredentialId, quickSetup, "device");
+        }
+
+        public WalletResponse(String walletId, List<CredentialSummary> credentials,
+                              String addedCredentialId, QuickSetup quickSetup, String scope) {
+            this.scope = scope;
             this.walletId = walletId != null ? walletId : "";
             this.credentials = Collections.unmodifiableList(new ArrayList<>(credentials));
             this.addedCredentialId = addedCredentialId;
@@ -277,7 +284,7 @@ public final class CredentialSummary {
             }
             String addedId = AiJson.nullableStr(map, "added_credential_id");
             QuickSetup quick = QuickSetup.fromMap(AiJson.obj(map, "quick_setup"));
-            return new WalletResponse(walletId, creds, addedId, quick);
+            return new WalletResponse(walletId, creds, addedId, quick, AiJson.str(map, "scope", "device"));
         }
 
         public static WalletResponse fromJson(String json) {

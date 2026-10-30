@@ -48,7 +48,8 @@ public final class AiConnection implements ServerConnection.Listener {
         if ("welcome".equals(type)) {
             JSONObject account = message.optJSONObject("account");
             session.welcome(!message.optBoolean("ai_requires_account")
-                    || (account != null && !account.optBoolean("guest", true)));
+                    || (account != null && !account.optBoolean("guest", true)),
+                    "account".equals(message.optString("ai_wallet_scope")));
         }
         else if ("ai_wallet".equals(type) || "ai_models".equals(type) || "error".equals(type)) {
             session.receive(AiJson.parseObject(message.toString()));
