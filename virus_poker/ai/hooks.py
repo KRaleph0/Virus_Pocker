@@ -191,6 +191,7 @@ class AiLobbyHooks(NullHooks):
         self.ai_deadline_s = float(ai_deadline_s if ai_deadline_s is not None else DEFAULT_DEADLINE_S)
         self._async_dispatch = async_dispatch
         self._bg_tasks: set[asyncio.Task[None]] = set()  # _run_coro가 서버 루프에 띄운 요청 태스크
+        self._session_tasks: dict[str, set[asyncio.Task[None]]] = {}
 
         if credential_store is not None:
             self.credential_store = credential_store
@@ -431,6 +432,15 @@ class AiLobbyHooks(NullHooks):
             task = loop.create_task(_bg())
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)
+            owned = self._session_tasks.setdefault(sid, set())
+            owned.add(task)
+            def completed(done: asyncio.Task[None]) -> None:
+                owned.discard(done)
+                if done.cancelled():
+                    coro.close()  # 시작 전 취소된 요청도 비밀 값을 쥔 코루틴 프레임을 닫는다.
+                if not owned and self._session_tasks.get(sid) is owned:
+                    self._session_tasks.pop(sid, None)
+            task.add_done_callback(completed)
             return []
 
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -527,6 +537,8 @@ class AiLobbyHooks(NullHooks):
 
     def _handle_wallet_open(self, s: Session, msg: Message) -> Outbox:
         from ..lobby import ProtocolError
+        if self.lobby is not None and self.lobby.accounts is not None and s.account_id is None:
+            raise ProtocolError("AI 인증 정보를 사용하려면 구글 로그인이 필요합니다")
         from .credentials import CredentialError, decode_key_bytes
 
         store = self._require_store()
@@ -1844,9 +1856,23 @@ class AiLobbyHooks(NullHooks):
         return out
 
     def on_session_expire(self, session: Session) -> None:
+        for task in self._session_tasks.pop(session.id, set()):
+            task.cancel()
         wallet = self._session_wallets.pop(session.id, None)
         if wallet is not None:
-            wallet.close()
+            try:
+                auth = getattr(self.registry, "vertex_auth", None)
+                if auth is not None:
+                    for credential in self.credential_store.list(wallet):
+                        if credential.provider == "vertex":
+                            from .credentials import CredentialError
+                            try:
+                                auth.invalidate(self.credential_store.open_secret(wallet, credential.id))
+                            except CredentialError:
+                                # 손상된 개별 레코드 때문에 로그아웃 자체가 실패하지 않게 한다.
+                                pass
+            finally:
+                wallet.close()
 
     # ---- 내부 탐색 헬퍼 ----
 

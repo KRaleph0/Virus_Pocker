@@ -272,6 +272,13 @@ def validate_and_extract_meta(
         meta["client_email"] = sa_data["client_email"].strip()
         if not meta.get("location"):
             meta["location"] = "global"
+        from .providers.vertex_auth import parse_vertex_credentials
+        from .errors import AiError
+        try:
+            checked = parse_vertex_credentials(trimmed, meta)
+            meta["location"] = checked.location
+        except AiError as exc:
+            raise CredentialError(str(exc)) from None
     else:
         if len(trimmed) < 8:
             raise CredentialError("API 키 길이가 너무 짧습니다.")

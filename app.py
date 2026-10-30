@@ -132,7 +132,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 google_sub = await google_verifier.verify(first["google_id_token"])
             except GoogleAuthError as e:
                 raise ProtocolError(str(e)) from None
-        sid, out = lobby.hello(first.get("nickname"), first.get("token"), first.get("account_token"), google_sub)
+        sid, out = lobby.hello(first.get("nickname"), first.get("token"), first.get("account_token"),
+                               google_sub, first.get("logout_token"))
     except (ProtocolError, ValueError) as e:
         await ws.send_json({"type": "error", "request": "hello", "message": str(e)})
         await ws.close()
