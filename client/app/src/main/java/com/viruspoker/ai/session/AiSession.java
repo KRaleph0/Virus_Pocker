@@ -13,6 +13,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
     private boolean connected;
     private boolean opening;
     private boolean ready;
+    private boolean walletAllowed = true;
     private String problem = "서버 연결 후 AI 지갑을 사용할 수 있습니다.";
 
     public AiSession(AiWalletManager wallet, Transport transport) {
@@ -31,15 +32,25 @@ public final class AiSession implements AiWalletManager.MessageSender {
     }
 
     public void welcome() {
+        welcome(true);
+    }
+
+    public void welcome(boolean walletAllowed) {
+        this.walletAllowed = walletAllowed;
         connected = true;
         ready = false;
         opening = false;
-        synchronize();
+        if (walletAllowed) synchronize();
+        else {
+            wallet.clearSession();
+            problem = "AI를 등록하고 사용하려면 구글 로그인이 필요합니다.";
+            transport.send(AiProtocolMessages.listAiModels());
+        }
     }
 
     /** 중복 화면 진입으로 새 지갑이 여러 번 생성되지 않도록 열린 요청은 재전송하지 않는다. */
     public void synchronize() {
-        if (!connected || opening || ready) return;
+        if (!connected || !walletAllowed || opening || ready) return;
         opening = true;
         problem = "AI 지갑을 연결하는 중…";
         try {
@@ -56,7 +67,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
     public void receive(Map<String, Object> message) {
         String type = AiJson.str(message, "type", "");
         if ("ai_wallet".equals(type)) {
-            if (!connected || AiJson.str(message, "wallet_id", "").isEmpty()) return;
+            if (!connected || !walletAllowed || AiJson.str(message, "wallet_id", "").isEmpty()) return;
             ready = true;
             opening = false;
             wallet.onWalletMessageReceived(message);

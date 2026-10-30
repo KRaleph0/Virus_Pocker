@@ -39,6 +39,7 @@ public final class ServerConnection {
     public enum State { DISCONNECTED, CONNECTING, CONNECTED }
 
     public interface Listener {
+        default void onIdentityReset() { }
         default void onConnectionState(State state) {
         }
 
@@ -51,6 +52,7 @@ public final class ServerConnection {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
+    private final SessionCredentials credentials;
     private final OkHttpClient http;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
@@ -74,6 +76,10 @@ public final class ServerConnection {
 
     private ServerConnection(Context app) {
         prefs = app.getSharedPreferences("server", Context.MODE_PRIVATE);
+        credentials = new SessionCredentials(new SessionCredentialStorage(app),
+                new com.viruspoker.ai.wallet.AndroidKeystoreKeyWrapper("vp_session_master_key_v1"));
+        // 구형 평문 인증 정보는 재사용하지 않고 한 번 다시 로그인하도록 한다.
+        prefs.edit().remove("token").remove("account_token").commit();
         // 서버는 20초마다 ping을 보내지만, 이쪽에서도 보내 죽은 연결을 빨리 알아챈다
         http = new OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build();
         com.viruspoker.ai.session.AiConnection.attach(app, this);
@@ -105,7 +111,7 @@ public final class ServerConnection {
 
     /** 구글 계정으로 로그인한 상태 (서버 확인 전이라도 로그인 유지 토큰이 있으면 true). */
     public boolean isLoggedIn() {
-        return account != null ? !account.optBoolean("guest", true) : prefs.contains("account_token");
+        return account != null ? !account.optBoolean("guest", true) : credentials.accountToken() != null;
     }
 
     /** 마지막으로 받은 방 정보 (방에 없으면 null). */
@@ -183,29 +189,28 @@ public final class ServerConnection {
      */
     public void loginWithGoogle(String idToken, String fallbackNickname) {
         if (nickname().isEmpty()) prefs.edit().putString("nickname", fallbackNickname).apply();
+        credentials.beginLogin();
+        resetIdentity();
         pendingGoogleIdToken = idToken;
-        prefs.edit().remove("token").apply();
-        if (socket != null) disconnect();
         connect();
     }
 
     /** 로그아웃: 서버에 이 기기의 로그인 유지 토큰을 지우게 하고 게스트로 계속한다. */
     public void logout() {
-        String token = prefs.getString("account_token", null);
-        prefs.edit().remove("account_token").apply();
-        if (token != null && state == State.CONNECTED) {
-            try {
-                send(Protocol.simple("logout").put("account_token", token));
-            } catch (JSONException e) {
-                Log.w(TAG, "logout 생성 실패", e);
-            }
-        } else if (account != null) {
-            try {
-                account = new JSONObject().put("guest", true).put("nickname", nickname());
-            } catch (JSONException ignored) {
-                // 문자열·불리언만 넣으므로 실패하지 않는다
-            }
-        }
+        credentials.logout();
+        resetIdentity();
+        connect();
+    }
+
+    private void resetIdentity() {
+        pendingGoogleIdToken = null;
+        myId = null;
+        account = null;
+        lastRoom = null;
+        lastGameState = null;
+        lastSpectatorState = null;
+        disconnect();
+        for (Listener l : new ArrayList<>(listeners)) l.onIdentityReset();
     }
 
     /** 메시지 전송. 접속 중이 아니면 보내지 않고 false (끊긴 동안의 행동은 다시 보내지 않는 원칙). */
@@ -230,8 +235,10 @@ public final class ServerConnection {
                     if (gen != generation) return;
                     try {
                         // 구글 로그인 직후면 새 세션으로 (세션 토큰 없이) ID 토큰을, 아니면 저장된 로그인 유지 토큰을 보낸다
-                        ws.send(Protocol.hello(nickname(), prefs.getString("token", null), pendingGoogleIdToken,
-                                pendingGoogleIdToken == null ? prefs.getString("account_token", null) : null).toString());
+                        JSONObject hello = Protocol.hello(nickname(), credentials.sessionToken(), pendingGoogleIdToken,
+                                pendingGoogleIdToken == null ? credentials.accountToken() : null);
+                        if (credentials.pendingLogout() != null) hello.put("logout_token", credentials.pendingLogout());
+                        ws.send(hello.toString());
                     } catch (JSONException e) {
                         Log.w(TAG, "hello 생성 실패", e);
                     }
@@ -273,15 +280,18 @@ public final class ServerConnection {
         String type = m.optString("type");
         switch (type) {
             case "welcome":
+                if (m.optBoolean("identity_reset") || m.optBoolean("account_expired")
+                        || (myId != null && !myId.equals(m.optString("id")))) {
+                    lastRoom = lastGameState = lastSpectatorState = null;
+                    for (Listener l : new ArrayList<>(listeners)) l.onIdentityReset();
+                }
                 lastSpectatorState = null;
                 myId = m.optString("id");
                 pendingGoogleIdToken = null;
                 account = m.optJSONObject("account");
-                SharedPreferences.Editor edit = prefs.edit().putString("token", m.optString("token"))
-                        .putString("nickname", m.optString("nickname"));
-                if (m.has("account_token")) edit.putString("account_token", m.optString("account_token"));
-                if (m.optBoolean("account_expired")) edit.remove("account_token");  // 다른 기기에서 지웠거나 만료
-                edit.apply();
+                credentials.welcome(m.optString("token"), m.has("account_token") ? m.optString("account_token") : null,
+                        account == null || account.optBoolean("guest", true), m.optBoolean("logout_ack"));
+                prefs.edit().putString("nickname", m.optString("nickname")).apply();
                 attempt = 0;
                 setState(State.CONNECTED);
                 break;

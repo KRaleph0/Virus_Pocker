@@ -35,11 +35,21 @@ public final class AiConnection implements ServerConnection.Listener {
         }
     }
 
+    @Override public void onIdentityReset() {
+        session.disconnected();
+        wallet.clearSession();
+        results.disconnected();
+    }
+
     @Override public void onMessage(String type, JSONObject message) {
         if ("room".equals(type) || "ai_usage".equals(type) || "welcome".equals(type) || "left_room".equals(type)) {
             results.receive(type, AiJson.parseObject(message.toString()));
         }
-        if ("welcome".equals(type)) session.welcome();
+        if ("welcome".equals(type)) {
+            JSONObject account = message.optJSONObject("account");
+            session.welcome(!message.optBoolean("ai_requires_account")
+                    || (account != null && !account.optBoolean("guest", true)));
+        }
         else if ("ai_wallet".equals(type) || "ai_models".equals(type) || "error".equals(type)) {
             session.receive(AiJson.parseObject(message.toString()));
         }

@@ -19,7 +19,12 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class AndroidKeystoreKeyWrapper implements KeyWrapper {
 
     private static final String ANDROID_KEYSTORE = "AndroidKeyStore";
-    private static final String KEYSTORE_ALIAS = "vp_ai_wallet_master_key_v1";
+    private final String alias;
+
+    public AndroidKeystoreKeyWrapper() { this("vp_ai_wallet_master_key_v1"); }
+
+    /** 용도마다 별도 키를 사용하여 로그인 정보와 AI 지갑의 초기화를 분리한다. */
+    public AndroidKeystoreKeyWrapper(String alias) { this.alias = alias; }
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
 
@@ -55,8 +60,8 @@ public final class AndroidKeystoreKeyWrapper implements KeyWrapper {
     public void resetKey() {
         try {
             KeyStore ks = loadKeyStore();
-            if (ks.containsAlias(KEYSTORE_ALIAS)) {
-                ks.deleteEntry(KEYSTORE_ALIAS);
+            if (ks.containsAlias(alias)) {
+                ks.deleteEntry(alias);
             }
         } catch (Exception ignored) {
             // Keystore 초기화 실패 시 다음 getOrCreateMasterKey에서 덮어쓴다.
@@ -65,10 +70,10 @@ public final class AndroidKeystoreKeyWrapper implements KeyWrapper {
 
     private SecretKey getExistingMasterKey() throws GeneralSecurityException {
         KeyStore ks = loadKeyStore();
-        if (!ks.containsAlias(KEYSTORE_ALIAS)) {
+        if (!ks.containsAlias(alias)) {
             return null;
         }
-        KeyStore.Entry entry = ks.getEntry(KEYSTORE_ALIAS, null);
+        KeyStore.Entry entry = ks.getEntry(alias, null);
         if (entry instanceof KeyStore.SecretKeyEntry) {
             return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
         }
@@ -85,7 +90,7 @@ public final class AndroidKeystoreKeyWrapper implements KeyWrapper {
                 ANDROID_KEYSTORE
         );
         KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
-                KEYSTORE_ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
         )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -108,6 +113,6 @@ public final class AndroidKeystoreKeyWrapper implements KeyWrapper {
 
     @Override
     public String toString() {
-        return "AndroidKeystoreKeyWrapper{alias=" + KEYSTORE_ALIAS + "}";
+        return "AndroidKeystoreKeyWrapper{alias=" + alias + "}";
     }
 }

@@ -112,6 +112,13 @@ public final class AiWalletManager {
         return lastWalletResponse;
     }
 
+    /** 인증 경계가 바뀌면 이전 계정의 목록을 화면에 남기지 않는다. 기기 키는 유지한다. */
+    public void clearSession() {
+        lastWalletResponse = null;
+        CredentialSummary.WalletResponse empty = CredentialSummary.WalletResponse.fromMap(Collections.emptyMap());
+        for (Listener listener : listeners) listener.onWalletUpdated(empty);
+    }
+
     /** 현재 등록된 인증 정보 목록을 반환한다. */
     public List<CredentialSummary> getCredentials() {
         CredentialSummary.WalletResponse resp = lastWalletResponse;

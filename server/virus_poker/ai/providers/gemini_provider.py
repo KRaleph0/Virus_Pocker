@@ -20,7 +20,7 @@ from ..catalog import clean_model_label, synthesize_dynamic_model
 from ..errors import AiError, AiErrorKind
 from ..levels import ReasoningLevel
 from .base import DiscoveredModel, ProviderRequest, ProviderResult
-from .vertex_auth import VertexAuthManager, vertex_base_url
+from .vertex_auth import VertexAuthManager, vertex_base_url, validate_vertex_model
 
 AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com"
 DEFAULT_MAX_OUTPUT_TOKENS = 2048
@@ -416,9 +416,10 @@ class GeminiProvider:
                     headers=headers,
                     json=payload,
                     timeout=timeout_s,
+                    follow_redirects=False,
                 )
             async with httpx.AsyncClient(timeout=timeout_s) as client:
-                return await client.post(url, headers=headers, json=payload)
+                return await client.post(url, headers=headers, json=payload, follow_redirects=False)
         except httpx.TimeoutException as exc:
             raise AiError(
                 AiErrorKind.TEMPORARY,
@@ -465,6 +466,7 @@ class GeminiProvider:
             clean_mid = clean_mid[len("models/") :]
 
         if is_vertex:
+            validate_vertex_model(clean_mid)
             token, v_info = await self.vertex_auth.get_access_token(
                 secret,
                 meta=meta,

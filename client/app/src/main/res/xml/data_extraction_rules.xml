@@ -3,8 +3,12 @@
     <!-- 기기 간 복원으로 기존 지갑 ID와 새 보안 키가 섞이지 않도록 제외한다. -->
     <cloud-backup>
         <exclude domain="sharedpref" path="vp_ai_wallet_prefs.xml" />
+        <exclude domain="sharedpref" path="vp_session_credentials.xml" />
+        <exclude domain="sharedpref" path="server.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="vp_ai_wallet_prefs.xml" />
+        <exclude domain="sharedpref" path="vp_session_credentials.xml" />
+        <exclude domain="sharedpref" path="server.xml" />
     </device-transfer>
 </data-extraction-rules>

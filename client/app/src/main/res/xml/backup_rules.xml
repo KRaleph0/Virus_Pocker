@@ -2,4 +2,6 @@
 <full-backup-content>
     <!-- 기기 보안 키와 함께만 사용할 수 있는 AI 지갑은 백업하지 않는다. -->
     <exclude domain="sharedpref" path="vp_ai_wallet_prefs.xml" />
+    <exclude domain="sharedpref" path="vp_session_credentials.xml" />
+    <exclude domain="sharedpref" path="server.xml" />
 </full-backup-content>
