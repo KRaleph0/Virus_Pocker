@@ -33,6 +33,9 @@ class NullHooks:
     def bind(self, lobby: Any) -> None:
         self.lobby = lobby
 
+    def wallet_scope(self) -> str:
+        return "device"
+
     def handlers(self) -> dict[str, Callable[[Any, dict[str, Any]], list[tuple[str, dict[str, Any]]]]]:
         return {}
 
@@ -229,6 +232,25 @@ class AiLobbyHooks(NullHooks):
 
     def bind(self, lobby: Lobby) -> None:
         self.lobby = lobby
+        from .credentials import JsonFileCredentialStore
+        if lobby.accounts is not None and isinstance(self.credential_store, JsonFileCredentialStore):
+            self.credential_store = self.credential_store.for_accounts()
+
+    def wallet_scope(self) -> str:
+        return "account" if self.lobby is not None and self.lobby.accounts is not None else "device"
+
+    def _sync_wallets(self, out: Outbox) -> Outbox:
+        """같은 지갑을 연 다른 기기에 최신 목록만 전달한다. 등록 완료 알림은 요청자에게만 보낸다."""
+        result = list(out)
+        delivered = {sid for sid, msg in out if msg.get("type") == "ai_wallet"}
+        for _, msg in out:
+            if msg.get("type") != "ai_wallet":
+                continue
+            for sid, wallet in self._session_wallets.items():
+                if sid not in delivered and not wallet.is_closed and wallet.wallet_id == msg["wallet_id"]:
+                    result.append(self._wallet_msg(sid, wallet))
+                    delivered.add(sid)
+        return result
 
     def set_async_dispatch(
         self,
@@ -284,13 +306,13 @@ class AiLobbyHooks(NullHooks):
             return []
         out = self.lobby.submit_ai_action(ai_sid, seq, action, notice)
         if out and self._async_dispatch is not None:
-            self._async_dispatch(out)
+            self._async_dispatch(self._sync_wallets(out))
         return out
 
     def _on_runner_status_change(self, ai_sid: str, hint: dict[str, Any]) -> None:
         out = self.on_ai_status_change(ai_sid, hint)
         if out and self._async_dispatch is not None:
-            self._async_dispatch(out)
+            self._async_dispatch(self._sync_wallets(out))
 
     def on_ai_status_change(
         self,
@@ -377,8 +399,9 @@ class AiLobbyHooks(NullHooks):
         return None
 
     def handlers(self) -> dict[str, Callable[[Session, Message], Outbox]]:
-        return {
+        handlers = {
             "ai_wallet_open": self._handle_wallet_open,
+            "ai_wallet_migrate": self._handle_wallet_migrate,
             "list_ai_models": self._handle_list_models,
             "detect_ai_provider": self._handle_detect_provider,
             "add_credential": self._handle_add_credential,
@@ -392,6 +415,9 @@ class AiLobbyHooks(NullHooks):
             "set_role": self._handle_set_role,
             "talk": self._handle_talk,
         }
+        def wrap(handler):
+            return lambda session, message: self._sync_wallets(handler(session, message))
+        return {name: wrap(handler) for name, handler in handlers.items()}
 
     # ---- 비동기 코루틴 브리지 (동기 단위 테스트 및 비동기 이벤트 루프 양립) ----
 
@@ -426,7 +452,7 @@ class AiLobbyHooks(NullHooks):
                 except Exception as exc:
                     out = [(sid, {"type": "error", "request": req_type, "message": _sanitize_error_message(str(exc))})]
                 if out and self._async_dispatch is not None:
-                    self._async_dispatch(out)
+                    self._async_dispatch(self._sync_wallets(out))
 
             # 실행 중 태스크가 가비지 컬렉션되지 않도록 끝날 때까지 참조를 쥐고 있는다
             task = loop.create_task(_bg())
@@ -501,6 +527,10 @@ class AiLobbyHooks(NullHooks):
         wallet = self._session_wallets.get(sid)
         if wallet is None or wallet.is_closed:
             raise ProtocolError("먼저 AI 지갑을 열어야 합니다")
+        if self.wallet_scope() == "account":
+            session = self.lobby.sessions.get(sid)
+            if session is None or not session.account_id or getattr(wallet, "account_id", None) != session.account_id:
+                raise ProtocolError("로그인 계정의 AI 지갑이 필요합니다")
         return wallet
 
     def _wallet_msg(
@@ -528,6 +558,7 @@ class AiLobbyHooks(NullHooks):
             )
         payload: dict[str, Any] = {
             "type": "ai_wallet",
+            "scope": self.wallet_scope(),
             "wallet_id": wallet.wallet_id,
             "credentials": cred_list,
         }
@@ -543,15 +574,18 @@ class AiLobbyHooks(NullHooks):
 
         store = self._require_store()
         raw_dk = msg.get("device_key")
-        if not raw_dk:
-            raise ProtocolError("device_key가 필요합니다")
-        wallet_id = msg.get("wallet_id")
-        if wallet_id is not None and not isinstance(wallet_id, str):
-            raise ProtocolError("wallet_id는 문자열이어야 합니다")
-
         try:
-            dk_bytes = decode_key_bytes(raw_dk, name="device_key")
-            wallet = store.open_wallet(device_key=dk_bytes, wallet_id=wallet_id)
+            if self.wallet_scope() == "account":
+                from .account_credentials import AccountCredentialStore
+                if not isinstance(store, AccountCredentialStore):
+                    raise ProtocolError("계정 AI 지갑 저장소가 설정되지 않았습니다")
+                wallet = store.open_account_wallet(s.account_id)
+            else:
+                wallet_id = msg.get("wallet_id")
+                if wallet_id is not None and not isinstance(wallet_id, str):
+                    raise ProtocolError("wallet_id는 문자열이어야 합니다")
+                dk_bytes = decode_key_bytes(raw_dk, name="device_key")
+                wallet = store.open_wallet(device_key=dk_bytes, wallet_id=wallet_id)
         except CredentialError as exc:
             raise ProtocolError(_sanitize_error_message(str(exc), str(raw_dk))) from None
 
@@ -560,6 +594,19 @@ class AiLobbyHooks(NullHooks):
             prev.close()
         self._session_wallets[s.id] = wallet
         return [self._wallet_msg(s.id, wallet)]
+
+    def _handle_wallet_migrate(self, s: Session, msg: Message) -> Outbox:
+        from ..lobby import ProtocolError
+        from .credentials import CredentialError, decode_key_bytes
+        if self.wallet_scope() != "account":
+            raise ProtocolError("계정 지갑에서만 기존 키를 가져올 수 있습니다")
+        wallet = self._require_wallet(s.id)
+        try:
+            key = decode_key_bytes(msg.get("device_key"), name="device_key")
+            count = self.credential_store.migrate(wallet, msg.get("wallet_id"), key)
+        except CredentialError:
+            raise ProtocolError("기존 지갑을 가져오지 못했습니다. 기기 키 또는 이전 여부를 확인해 주세요.") from None
+        return [self._wallet_msg(s.id, wallet, {"migration_complete": True, "imported_count": count})]
 
     def _handle_list_models(self, s: Session, msg: Message) -> Outbox:
         models = [spec.to_dict() for spec in self.catalog.all()]
@@ -861,11 +908,12 @@ class AiLobbyHooks(NullHooks):
             raise ProtocolError("인증 정보 id가 필요합니다")
         target_id = cred_id.strip()
 
-        room = self.lobby._room_of(s, required=False) if self.lobby else None
-        if room is not None and room.state is RoomState.PLAYING:
-            for seat in self._room_ai_seats.get(room.code, []):
-                if seat.owner_sid == s.id and seat.credential_id == target_id:
-                    raise ProtocolError("게임 진행 중에 사용 중인 인증 정보는 삭제할 수 없습니다")
+        rooms = list(self.lobby.rooms.values()) if self.lobby else []
+        def matches(seat):
+            return seat.owner_wallet == wallet.wallet_id and seat.credential_id == target_id
+        for room in rooms:
+            if room.state is RoomState.PLAYING and any(matches(seat) for seat in self._room_ai_seats.get(room.code, [])):
+                raise ProtocolError("게임 진행 중에 사용 중인 인증 정보는 삭제할 수 없습니다")
 
         try:
             self.credential_store.remove(wallet, target_id)
@@ -873,15 +921,13 @@ class AiLobbyHooks(NullHooks):
             raise ProtocolError(_sanitize_error_message(str(exc))) from None
 
         out: Outbox = [self._wallet_msg(s.id, wallet)]
-        if room is not None and room.state is RoomState.WAITING:
-            before = len(self._room_ai_seats.get(room.code, []))
-            self._room_ai_seats[room.code] = [
-                seat
-                for seat in self._room_ai_seats.get(room.code, [])
-                if not (seat.owner_sid == s.id and seat.credential_id == target_id)
-            ]
-            if len(self._room_ai_seats.get(room.code, [])) != before:
-                out += self.lobby._room_update(room)
+        for room in rooms:
+            if room.state is RoomState.WAITING:
+                seats = self._room_ai_seats.get(room.code, [])
+                remaining = [seat for seat in seats if not matches(seat)]
+                if len(remaining) != len(seats):
+                    self._room_ai_seats[room.code] = remaining
+                    out += self.lobby._room_update(room)
         return out
 
     def _handle_check_credential(self, s: Session, msg: Message) -> Outbox:

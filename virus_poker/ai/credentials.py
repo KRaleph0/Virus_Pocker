@@ -54,7 +54,7 @@ class DuplicateCredentialError(CredentialError):
     """동일 지갑 내 중복된 비밀 값 등록 시도 예외."""
 
 
-class CredentialNotFoundError(KeyError):
+class CredentialNotFoundError(CredentialError, KeyError):
     """요청한 인증 정보가 존재하지 않거나 권한이 없을 때 발생하는 예외."""
 
 
@@ -496,6 +496,11 @@ class JsonFileCredentialStore:
         # 구조: {wallet_id: {"verifier": str, "created_at": float, "credentials": {cred_id: StoredCredential}}}
         self._wallets: dict[str, dict[str, Any]] = {}
         self._load()
+
+    def for_accounts(self):
+        """로그인 서버에서 사용할 계정 저장소와 구형 지갑 이전 경로를 연결한다."""
+        from .account_credentials import AccountCredentialStore
+        return AccountCredentialStore(self._master_key, self.path.with_suffix(".db"), self, self._clock)
 
     def _load(self) -> None:
         if not self.path.exists():
