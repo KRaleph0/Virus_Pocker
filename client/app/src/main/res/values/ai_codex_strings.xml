@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_codex_title">도감</string>
+    <string name="ai_codex_btn_back">뒤로가기</string>
+    <string name="ai_codex_btn_settings">AI 설정</string>
+    <string name="ai_codex_notice">등록한 키 기준입니다. 실제 이용은 연결 상태와 사용 한도에 따라 달라질 수 있습니다.</string>
+    <string name="ai_codex_empty_models">표시할 AI 모델이 없습니다.</string>
+    <string name="ai_codex_loading">AI 모델 목록을 불러오는 중…</string>
+    <string name="ai_codex_error_catalog">AI 모델 목록을 불러오지 못했습니다. 다시 시도해 주세요.</string>
+    <string name="ai_codex_retry">다시 시도</string>
+
+    <string name="ai_codex_status_available">사용 가능</string>
+    <string name="ai_codex_status_connection_required">연결 확인 필요</string>
+    <string name="ai_codex_status_login_required">로그인 필요</string>
+    <string name="ai_codex_status_wallet_pending">등록 정보 확인 중</string>
+    <string name="ai_codex_status_needs_model">모델 확인 필요</string>
+    <string name="ai_codex_status_needs_key">키 등록 필요</string>
+    <string name="ai_codex_status_credential_error">연결 확인 필요</string>
+
+    <string name="ai_codex_section_models">지원 AI 모델</string>
+    <string name="ai_codex_section_personas">플레이스타일 페르소나</string>
+    <string name="ai_codex_detail_close">닫기</string>
+    <string name="ai_codex_detail_to_settings">AI 설정으로 이동</string>
+
+    <!-- 페르소나 대표 대사 예시 (정적 프리셋 예시) -->
+    <string name="ai_codex_persona_quote_format">\"%1$s\"</string>
+    <string name="ai_codex_greeting_balanced">정정당당하게 좋은 승부 겨뤄봅시다.</string>
+    <string name="ai_codex_greeting_bluffer">오늘 판 재밌겠는데? 다들 긴장하세요.</string>
+    <string name="ai_codex_greeting_detective">모든 패의 흐름을 기록하겠습니다.</string>
+    <string name="ai_codex_greeting_trickster">누가 진짜고 누가 가짜일지 재밌게 섞어봐요!</string>
+</resources>

@@ -42,6 +42,11 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize" />
+        <!-- AI 모델 도감 및 페르소나 안내 -->
+        <activity
+            android:name=".ai.codex.AiCodexActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
         <!-- 대기실 -->
         <activity
             android:name=".menu.RoomActivity"

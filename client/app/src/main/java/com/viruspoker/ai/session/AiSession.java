@@ -23,6 +23,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
     }
 
     public boolean isReady() { return connected && ready; }
+    public boolean isWalletAllowed() { return walletAllowed; }
     public String statusText() { return isReady() ? "AI 지갑 연결됨" : problem; }
 
     public void disconnected() {

@@ -17,6 +17,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.viruspoker.R;
+import com.viruspoker.ai.codex.AiCodexActivity;
 import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.game.GameActivity;
 import com.viruspoker.game.GameOverlay;
@@ -211,6 +212,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
                 new GameOverlay.Choice("AI 연결 설정", PixelUi.Tone.BLUE,
                         () -> startActivity(new Intent(this, AiSettingsActivity.class))),
+                new GameOverlay.Choice("도감", PixelUi.Tone.PURPLE,
+                        () -> startActivity(new Intent(this, AiCodexActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
     }
 
