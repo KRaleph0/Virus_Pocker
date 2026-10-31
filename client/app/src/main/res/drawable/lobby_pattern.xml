@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 로비 배경: 육각형 픽셀 무늬를 반복한다. 타이틀 화면과 구분하려고 넣었다 -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:antialias="false"
+    android:filter="false"
+    android:src="@drawable/lobby_pattern_tile"
+    android:tileMode="repeat" />

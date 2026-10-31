@@ -11,7 +11,7 @@
         android:id="@+id/safeArea"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:background="@color/table"
+        android:background="@drawable/lobby_pattern"
         android:padding="14dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="16:9"
