@@ -5,10 +5,18 @@
         <exclude domain="sharedpref" path="vp_ai_wallet_prefs.xml" />
         <exclude domain="sharedpref" path="vp_session_credentials.xml" />
         <exclude domain="sharedpref" path="server.xml" />
+        <exclude domain="database" path="vp_ai_stats.db" />
+        <exclude domain="database" path="vp_ai_stats.db-journal" />
+        <exclude domain="database" path="vp_ai_stats.db-wal" />
+        <exclude domain="database" path="vp_ai_stats.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="vp_ai_wallet_prefs.xml" />
         <exclude domain="sharedpref" path="vp_session_credentials.xml" />
         <exclude domain="sharedpref" path="server.xml" />
+        <exclude domain="database" path="vp_ai_stats.db" />
+        <exclude domain="database" path="vp_ai_stats.db-journal" />
+        <exclude domain="database" path="vp_ai_stats.db-wal" />
+        <exclude domain="database" path="vp_ai_stats.db-shm" />
     </device-transfer>
 </data-extraction-rules>

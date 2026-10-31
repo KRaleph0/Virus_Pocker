@@ -1,8 +1,6 @@
 package com.viruspoker.ai.codex;
 
 import android.content.Intent;
-import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -31,6 +29,8 @@ import com.viruspoker.ai.model.CredentialSummary;
 import com.viruspoker.ai.model.ModelInfo;
 import com.viruspoker.ai.session.AiConnection;
 import com.viruspoker.ai.settings.AiSettingsActivity;
+import com.viruspoker.ai.stats.AiStatsAggregator;
+import com.viruspoker.ai.stats.AiStatsStore;
 import com.viruspoker.ai.wallet.AiWalletManager;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
@@ -39,12 +39,13 @@ import org.json.JSONObject;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * AI 모델 도감 및 플레이스타일 페르소나 안내 화면 (4-8a).
+ * AI 모델 도감, 4종 페르소나 안내 및 이 기기 AI 경기 전적을 제공하는 화면 (4-8a, 4-8b).
  */
 public final class AiCodexActivity extends AppCompatActivity
-        implements AiWalletManager.Listener, ServerConnection.Listener {
+        implements AiWalletManager.Listener, ServerConnection.Listener, AiStatsStore.Listener {
 
     private FrameLayout rootLayout;
     private LinearLayout modelsContainer;
@@ -54,6 +55,12 @@ public final class AiCodexActivity extends AppCompatActivity
     private View retryButton;
     private FrameLayout overlayContainer;
 
+    // 기기 AI 전적 뷰 (4-8b)
+    private TextView emptyStatsView;
+    private LinearLayout statsSummaryContainer;
+    private LinearLayout statsRowsContainer;
+
+    private boolean isStarted = false;
     private boolean requestedCatalogOnStart = false;
     private String selectedModelKey = null;
     private boolean catalogFailed = false;
@@ -71,7 +78,7 @@ public final class AiCodexActivity extends AppCompatActivity
         contentRoot.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 1. 상단 바 (뒤로가기, 타이틀, AI 설정)
+        // 1. 상단 바 (뒤로가기, 타이틀, AI 설정) - 56dp 높이 및 48dp 터치 타겟 보장
         contentRoot.addView(createTopBar());
 
         // 2. 스크롤 본문
@@ -103,7 +110,7 @@ public final class AiCodexActivity extends AppCompatActivity
         bannerView.setPadding(0, 0, 0, dp(8));
         scrollBody.addView(bannerView);
 
-        // 재시도 버튼 (R1)
+        // 재시도 버튼
         retryButton = createButton(getString(R.string.ai_codex_retry), PixelUi.Tone.WHITE, v -> handleRetry());
         retryButton.setVisibility(View.GONE);
         scrollBody.addView(retryButton);
@@ -140,6 +147,37 @@ public final class AiCodexActivity extends AppCompatActivity
         personasContainer = new LinearLayout(this);
         personasContainer.setOrientation(LinearLayout.VERTICAL);
         scrollBody.addView(personasContainer);
+
+        // 섹션 3: 이 기기 AI 전적 (4-8b)
+        TextView sectionStats = new TextView(this);
+        sectionStats.setText(R.string.ai_codex_section_stats);
+        sectionStats.setTextColor(0xFFECEFF1);
+        sectionStats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        PixelUi.boldText(sectionStats);
+        sectionStats.setPadding(0, dp(20), 0, dp(4));
+        scrollBody.addView(sectionStats);
+
+        TextView statsNoticeView = new TextView(this);
+        statsNoticeView.setText(R.string.ai_codex_stats_notice);
+        statsNoticeView.setTextColor(0xFF8AA4BE);
+        statsNoticeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statsNoticeView.setPadding(0, 0, 0, dp(8));
+        scrollBody.addView(statsNoticeView);
+
+        emptyStatsView = new TextView(this);
+        emptyStatsView.setText(R.string.ai_codex_stats_loading);
+        emptyStatsView.setTextColor(0xFF607D8B);
+        emptyStatsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        emptyStatsView.setPadding(dp(4), dp(8), dp(4), dp(12));
+        scrollBody.addView(emptyStatsView);
+
+        statsSummaryContainer = new LinearLayout(this);
+        statsSummaryContainer.setOrientation(LinearLayout.VERTICAL);
+        scrollBody.addView(statsSummaryContainer);
+
+        statsRowsContainer = new LinearLayout(this);
+        statsRowsContainer.setOrientation(LinearLayout.VERTICAL);
+        scrollBody.addView(statsRowsContainer);
 
         scrollView.addView(scrollBody);
         contentRoot.addView(scrollView);
@@ -185,6 +223,8 @@ public final class AiCodexActivity extends AppCompatActivity
     protected void onResume() {
         super.onResume();
         applyFullscreen();
+        render();
+        loadStats();
     }
 
     @Override
@@ -205,7 +245,7 @@ public final class AiCodexActivity extends AppCompatActivity
         topBar.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
-        // 뒤로가기 버튼 (R3: 48dp 터치 영역 및 접근성 설명 추가)
+        // 뒤로가기 버튼 (48dp 터치 영역 및 접근성 설명)
         View btnBack = createButton("◀", PixelUi.Tone.WHITE, v -> finish());
         btnBack.setMinimumWidth(dp(48));
         btnBack.setMinimumHeight(dp(48));
@@ -255,56 +295,50 @@ public final class AiCodexActivity extends AppCompatActivity
     @Override
     protected void onStart() {
         super.onStart();
+        isStarted = true;
         AiConnection conn = AiConnection.get(this);
         if (conn != null) {
             conn.wallet.addListener(this);
         }
-        ServerConnection sConn = ServerConnection.get(this);
-        sConn.addListener(this);
+        ServerConnection.get(this).addListener(this);
+        AiStatsStore.getInstance(this).addListener(this);
 
-        requestedCatalogOnStart = false;
-        render();
-
-        if (conn != null && conn.wallet.getLastCatalogResponse() == null
-                && sConn.state() == ServerConnection.State.CONNECTED
-                && !requestedCatalogOnStart) {
+        if (!requestedCatalogOnStart) {
             requestedCatalogOnStart = true;
-            sConn.sendJson(AiProtocolMessages.listAiModels());
+            ServerConnection.get(this).sendJson(AiProtocolMessages.listAiModels());
         }
     }
 
     @Override
     protected void onStop() {
-        super.onStop();
+        isStarted = false;
+        AiStatsStore.getInstance(this).removeListener(this);
+        ServerConnection.get(this).removeListener(this);
         AiConnection conn = AiConnection.get(this);
         if (conn != null) {
             conn.wallet.removeListener(this);
         }
-        ServerConnection.get(this).removeListener(this);
+        super.onStop();
     }
 
     @Override
-    public void onWalletUpdated(CredentialSummary.WalletResponse wallet) {
-        runOnUiThread(this::render);
-    }
-
-    @Override
-    public void onCatalogUpdated(ModelInfo.CatalogResponse catalog) {
-        runOnUiThread(this::render);
+    public void onStatsUpdated() {
+        if (isStarted && !isFinishing() && !isDestroyed()) {
+            loadStats();
+        }
     }
 
     private void handleRetry() {
-        ServerConnection sc = ServerConnection.get(this);
         AiConnection ac = AiConnection.get(this);
-        if (sc == null || sc.state() != ServerConnection.State.CONNECTED) return;
+        ServerConnection sc = ServerConnection.get(this);
+        if (sc.state() != ServerConnection.State.CONNECTED) return;
 
         ModelInfo.CatalogResponse cat = ac != null ? ac.wallet.getLastCatalogResponse() : null;
         boolean catMissing = (cat == null || cat.models == null || cat.models.isEmpty()) || catalogFailed;
-        boolean walAllowed = ac != null && ac.session.isWalletAllowed();
-        boolean walReady = ac != null && ac.session.isReady();
+        boolean canRetryWal = ac != null && ac.session.canRetryWalletOpen();
 
         AiCodexState.RetryAction action = AiCodexState.evaluateRetryAction(
-                true, walAllowed, walReady, catMissing, walletOpenFailed);
+                true, canRetryWal, catMissing);
 
         if (action == AiCodexState.RetryAction.LIST_MODELS || action == AiCodexState.RetryAction.BOTH) {
             catalogFailed = false;
@@ -360,6 +394,11 @@ public final class AiCodexActivity extends AppCompatActivity
         }
     }
 
+    @Override
+    public void onWalletUpdated(CredentialSummary.WalletResponse wallet) {
+        runOnUiThread(this::render);
+    }
+
     private void render() {
         if (isFinishing() || isDestroyed()) return;
 
@@ -369,6 +408,7 @@ public final class AiCodexActivity extends AppCompatActivity
         boolean connected = sConn.state() == ServerConnection.State.CONNECTED;
         boolean walletAllowed = conn != null && conn.session.isWalletAllowed();
         boolean walletReady = conn != null && conn.session.isReady();
+        boolean canRetryWallet = conn != null && conn.session.canRetryWalletOpen();
 
         ModelInfo.CatalogResponse catalog = conn != null ? conn.wallet.getLastCatalogResponse() : null;
         List<CredentialSummary> credentials = conn != null ? conn.wallet.getCredentials() : null;
@@ -376,9 +416,9 @@ public final class AiCodexActivity extends AppCompatActivity
         boolean catalogMissingOrFailed = (catalog == null || catalog.models == null || catalog.models.isEmpty()) || catalogFailed;
 
         AiCodexState.RetryAction retryAction = AiCodexState.evaluateRetryAction(
-                connected, walletAllowed, walletReady, catalogMissingOrFailed, walletOpenFailed);
+                connected, canRetryWallet, catalogMissingOrFailed);
 
-        // 1. 상태 배너 및 재시도 버튼 설정 (R1)
+        // 1. 상태 배너 및 재시도 버튼 설정
         if (!connected) {
             bannerView.setVisibility(View.VISIBLE);
             bannerView.setText(R.string.ai_codex_status_connection_required);
@@ -387,7 +427,7 @@ public final class AiCodexActivity extends AppCompatActivity
             bannerView.setVisibility(View.VISIBLE);
             bannerView.setText(R.string.ai_codex_error_catalog);
             retryButton.setVisibility(View.VISIBLE);
-        } else if (walletOpenFailed) {
+        } else if (canRetryWallet) {
             bannerView.setVisibility(View.VISIBLE);
             bannerView.setText(conn != null ? conn.session.statusText() : getString(R.string.ai_codex_status_wallet_pending));
             retryButton.setVisibility(View.VISIBLE);
@@ -404,27 +444,25 @@ public final class AiCodexActivity extends AppCompatActivity
             retryButton.setVisibility(View.GONE);
         }
 
-        // 2. 모델 카드 렌더링
+        // 2. 모델 카드 목록 계산 및 렌더링
         List<AiCodexState.ModelRow> rows = AiCodexState.computeRows(
                 catalog, credentials, connected, walletAllowed, walletReady);
 
         modelsContainer.removeAllViews();
         if (rows.isEmpty()) {
             emptyModelsView.setVisibility(View.VISIBLE);
-            if (catalogFailed) {
+            if (catalogMissingOrFailed) {
                 emptyModelsView.setText(R.string.ai_codex_error_catalog);
-            } else if (catalog == null) {
-                emptyModelsView.setText(connected ? R.string.ai_codex_loading : R.string.ai_codex_status_connection_required);
             } else {
                 emptyModelsView.setText(R.string.ai_codex_empty_models);
             }
         } else {
             emptyModelsView.setVisibility(View.GONE);
-            renderModelCards(rows);
+            renderModelRows(rows);
         }
 
-        // 3. 열려있는 상세 팝업 오버레이 동기화 및 무효화 (R2)
-        if (overlayContainer.getVisibility() == View.VISIBLE && selectedModelKey != null) {
+        // 3. 열린 상세 팝업 실시간 동기화
+        if (selectedModelKey != null && overlayContainer.getVisibility() == View.VISIBLE) {
             AiCodexState.ModelRow updatedRow = AiCodexState.findUpdatedModelRow(rows, selectedModelKey, connected);
             if (updatedRow != null) {
                 showDetailOverlay(updatedRow);
@@ -437,149 +475,112 @@ public final class AiCodexActivity extends AppCompatActivity
         renderPersonas();
     }
 
-    private void renderModelCards(List<AiCodexState.ModelRow> rows) {
-        boolean isWide = getResources().getConfiguration().screenWidthDp >= 720;
+    private void renderModelRows(List<AiCodexState.ModelRow> rows) {
+        boolean twoColumns = getResources().getConfiguration().screenWidthDp >= 720;
+        int step = twoColumns ? 2 : 1;
+        int count = rows.size();
 
-        if (isWide) {
-            // 2열 그리드 배치
-            for (int i = 0; i < rows.size(); i += 2) {
-                LinearLayout rowLayout = new LinearLayout(this);
-                rowLayout.setOrientation(LinearLayout.HORIZONTAL);
-                rowLayout.setLayoutParams(new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (int i = 0; i < count; i += step) {
+            LinearLayout rowLayout = new LinearLayout(this);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.setMargins(0, 0, 0, dp(8));
+            rowLayout.setLayoutParams(rowLp);
 
-                View card1 = createModelCardView(rows.get(i));
-                LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-                lp1.setMargins(0, 0, dp(6), dp(8));
-                rowLayout.addView(card1, lp1);
+            View card1 = createModelCard(rows.get(i));
+            rowLayout.addView(card1);
 
-                if (i + 1 < rows.size()) {
-                    View card2 = createModelCardView(rows.get(i + 1));
-                    LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-                    lp2.setMargins(dp(6), 0, 0, dp(8));
-                    rowLayout.addView(card2, lp2);
+            if (twoColumns) {
+                if (i + 1 < count) {
+                    View card2 = createModelCard(rows.get(i + 1));
+                    rowLayout.addView(card2);
                 } else {
                     View placeholder = new View(this);
-                    LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-                    lp2.setMargins(dp(6), 0, 0, dp(8));
-                    rowLayout.addView(placeholder, lp2);
+                    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, 1, 1.0f);
+                    plp.setMargins(dp(4), 0, dp(4), 0);
+                    placeholder.setLayoutParams(plp);
+                    rowLayout.addView(placeholder);
                 }
-                modelsContainer.addView(rowLayout);
             }
-        } else {
-            // 1열 배치
-            for (AiCodexState.ModelRow row : rows) {
-                View card = createModelCardView(row);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, 0, dp(8));
-                modelsContainer.addView(card, lp);
-            }
+
+            modelsContainer.addView(rowLayout);
         }
     }
 
-    private View createModelCardView(AiCodexState.ModelRow row) {
+    private View createModelCard(AiCodexState.ModelRow row) {
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setMinimumHeight(dp(54));
-        int pad = dp(10);
-        card.setPadding(pad, pad, pad, pad);
+        card.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        card.setLayoutParams(lp);
 
-        Drawable bg = PixelUi.panel(getResources(), PixelUi.PanelTone.BLUE);
+        Drawable bg = PixelUi.panel(getResources(),
+                row.state == AiCodexState.AccessState.AVAILABLE ? PixelUi.PanelTone.GOLD : PixelUi.PanelTone.BLACK);
         if (bg != null) {
             card.setBackground(bg);
         } else {
             card.setBackgroundColor(0xFF14202A);
         }
+        int pad = dp(12);
+        card.setPadding(pad, pad, pad, pad);
+        card.setClickable(true);
+        card.setFocusable(true);
 
-        // 브랜드 아이콘
-        ImageView iconView = AiBrandIcon.view(this, row.model.iconKey);
-        int iconSize = dp(36);
-        card.addView(iconView, new LinearLayout.LayoutParams(iconSize, iconSize));
+        // 상단 행: 브랜드 아이콘 + 모델 라벨
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
 
-        // 텍스트 정보 (이름, 공급자)
-        LinearLayout infoLayout = new LinearLayout(this);
-        infoLayout.setOrientation(LinearLayout.VERTICAL);
-        infoLayout.setPadding(dp(10), 0, dp(6), 0);
-        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        infoLayout.setLayoutParams(infoLp);
+        top.addView(AiBrandIcon.view(this, row.model.iconKey), new LinearLayout.LayoutParams(dp(24), dp(24)));
 
-        TextView nameView = new TextView(this);
-        nameView.setText(row.model.label);
-        nameView.setTextColor(0xFFECEFF1);
-        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        nameView.setMaxLines(2);
-        PixelUi.boldText(nameView);
-        infoLayout.addView(nameView);
+        TextView labelView = new TextView(this);
+        labelView.setText(row.model.label);
+        labelView.setTextColor(0xFFFFFFFF);
+        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        PixelUi.boldText(labelView);
+        labelView.setPadding(dp(8), 0, 0, 0);
+        labelView.setMaxLines(2);
+        labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(labelView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        card.addView(top);
 
-        TextView providerView = new TextView(this);
-        providerView.setText(formatProviderDisplayName(row.model.provider));
-        providerView.setTextColor(0xFF8AA4BE);
-        providerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        infoLayout.addView(providerView);
-
-        card.addView(infoLayout);
+        // 공급자 표시명
+        TextView keyView = new TextView(this);
+        keyView.setText(formatProviderDisplayName(row.model.provider));
+        keyView.setTextColor(0xFF8AA4BE);
+        keyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        keyView.setPadding(0, dp(6), 0, dp(6));
+        card.addView(keyView);
 
         // 상태 배지
-        TextView badgeView = new TextView(this);
-        badgeView.setText(formatBadgeText(row.state));
-        badgeView.setTextColor(formatBadgeColor(row.state));
-        badgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        PixelUi.boldText(badgeView);
-        badgeView.setGravity(Gravity.CENTER);
-        badgeView.setPadding(dp(8), dp(4), dp(8), dp(4));
-        card.addView(badgeView);
+        TextView badge = new TextView(this);
+        badge.setText(formatBadgeText(row.state));
+        badge.setTextColor(formatBadgeColor(row.state));
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        PixelUi.boldText(badge);
+        badge.setPadding(0, dp(2), 0, 0);
+        card.addView(badge);
 
-        // 터치 시 상세 팝업 표시
-        card.setClickable(true);
         card.setOnClickListener(v -> showDetailOverlay(row));
-
         return card;
     }
 
     private void renderPersonas() {
-        personasContainer.removeAllViews();
-        AiPersona[] personas = AiPersona.values();
-        boolean isWide = getResources().getConfiguration().screenWidthDp >= 720;
+        if (personasContainer.getChildCount() > 0) return;
 
-        if (isWide) {
-            for (int i = 0; i < personas.length; i += 2) {
-                LinearLayout rowLayout = new LinearLayout(this);
-                rowLayout.setOrientation(LinearLayout.HORIZONTAL);
-                rowLayout.setLayoutParams(new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-                View card1 = createPersonaCardView(personas[i]);
-                LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-                lp1.setMargins(0, 0, dp(6), dp(8));
-                rowLayout.addView(card1, lp1);
-
-                if (i + 1 < personas.length) {
-                    View card2 = createPersonaCardView(personas[i + 1]);
-                    LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-                    lp2.setMargins(dp(6), 0, 0, dp(8));
-                    rowLayout.addView(card2, lp2);
-                }
-                personasContainer.addView(rowLayout);
-            }
-        } else {
-            for (AiPersona p : personas) {
-                View card = createPersonaCardView(p);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, 0, dp(8));
-                personasContainer.addView(card, lp);
-            }
+        for (AiPersona persona : AiPersona.values()) {
+            personasContainer.addView(createPersonaCard(persona));
         }
     }
 
-    private View createPersonaCardView(AiPersona persona) {
+    private View createPersonaCard(AiPersona persona) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(10);
-        card.setPadding(pad, pad, pad, pad);
-        card.setMinimumHeight(dp(54));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        card.setLayoutParams(lp);
 
         Drawable bg = PixelUi.panel(getResources(), PixelUi.PanelTone.BLACK);
         if (bg != null) {
@@ -587,16 +588,30 @@ public final class AiCodexActivity extends AppCompatActivity
         } else {
             card.setBackgroundColor(0xFF14202A);
         }
+        int pad = dp(12);
+        card.setPadding(pad, pad, pad, pad);
 
-        // 페르소나 이름
+        // 이름 + 영문 식별자
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView nameView = new TextView(this);
         nameView.setText(persona.label);
-        nameView.setTextColor(0xFFECEFF1);
-        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        nameView.setTextColor(0xFFFFFFFF);
+        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         PixelUi.boldText(nameView);
-        card.addView(nameView);
+        top.addView(nameView);
 
-        // 성향 요약
+        TextView wireView = new TextView(this);
+        wireView.setText(String.format(Locale.ROOT, " (%s)", persona.name().toLowerCase(Locale.ROOT)));
+        wireView.setTextColor(0xFF8AA4BE);
+        wireView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        wireView.setPadding(dp(6), 0, 0, 0);
+        top.addView(wireView);
+        card.addView(top);
+
+        // 요약 설명
         TextView summaryView = new TextView(this);
         summaryView.setText(persona.summary);
         summaryView.setTextColor(0xFF8AA4BE);
@@ -622,6 +637,186 @@ public final class AiCodexActivity extends AppCompatActivity
             case BALANCED:
             default: return getString(R.string.ai_codex_greeting_balanced);
         }
+    }
+
+    // ==========================================
+    // 4-8b: 이 기기 AI 경기 전적 비동기 로드 및 렌더링
+    // ==========================================
+
+    private void loadStats() {
+        AiStatsStore.getInstance(this).loadSummary(new AiStatsStore.Callback<AiStatsAggregator.AiStatsSummary>() {
+            @Override
+            public void onResult(AiStatsAggregator.AiStatsSummary summary) {
+                if (!isStarted || isFinishing() || isDestroyed()) return;
+                renderStats(summary);
+            }
+
+            @Override
+            public void onError(Throwable error) {
+                if (!isStarted || isFinishing() || isDestroyed()) return;
+                emptyStatsView.setVisibility(View.VISIBLE);
+                emptyStatsView.setText(R.string.ai_codex_stats_error);
+                statsSummaryContainer.removeAllViews();
+                statsRowsContainer.removeAllViews();
+                renderSaveErrorBanner();
+            }
+        });
+    }
+
+    private void renderSaveErrorBanner() {
+        if (!AiStatsStore.getInstance(this).hasSaveError()) return;
+        TextView saveErrView = new TextView(this);
+        saveErrView.setText(R.string.ai_codex_stats_save_error);
+        saveErrView.setTextColor(0xFFFF8A80);
+        saveErrView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        saveErrView.setPadding(dp(8), dp(6), dp(8), dp(6));
+        saveErrView.setBackgroundColor(0x33FF5252);
+        saveErrView.setGravity(Gravity.CENTER);
+        saveErrView.setClickable(true);
+        saveErrView.setFocusable(true);
+        saveErrView.setOnClickListener(v -> {
+            AiStatsStore.getInstance(this).retryLastFailedSave();
+        });
+        LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        errLp.setMargins(0, 0, 0, dp(8));
+        saveErrView.setLayoutParams(errLp);
+        statsSummaryContainer.addView(saveErrView);
+    }
+
+    private void renderStats(AiStatsAggregator.AiStatsSummary summary) {
+        statsSummaryContainer.removeAllViews();
+        statsRowsContainer.removeAllViews();
+
+        renderSaveErrorBanner();
+
+        if (summary == null || summary.isEmpty()) {
+            emptyStatsView.setVisibility(View.VISIBLE);
+            emptyStatsView.setText(R.string.ai_codex_stats_empty);
+            return;
+        }
+
+        emptyStatsView.setVisibility(View.GONE);
+
+        // 1. 최다 지표 요약 카드
+        LinearLayout summaryCard = new LinearLayout(this);
+        summaryCard.setOrientation(LinearLayout.VERTICAL);
+        summaryCard.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Drawable bgGold = PixelUi.panel(getResources(), PixelUi.PanelTone.GOLD);
+        if (bgGold != null) summaryCard.setBackground(bgGold);
+        else summaryCard.setBackgroundColor(0xFF14202A);
+        int pad = dp(12);
+        summaryCard.setPadding(pad, pad, pad, pad);
+
+        TextView tvTotal = new TextView(this);
+        tvTotal.setText(getString(R.string.ai_codex_stats_total_matches, summary.totalMatches));
+        tvTotal.setTextColor(0xFFFFFFFF);
+        tvTotal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        PixelUi.boldText(tvTotal);
+        summaryCard.addView(tvTotal);
+
+        TextView tvTopBluffer = new TextView(this);
+        tvTopBluffer.setText(getString(R.string.ai_codex_stats_top_bluffer, summary.topBluffer));
+        tvTopBluffer.setTextColor(0xFFFFD54F);
+        tvTopBluffer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvTopBluffer.setPadding(0, dp(4), 0, 0);
+        summaryCard.addView(tvTopBluffer);
+
+        TextView tvTopChallenger = new TextView(this);
+        tvTopChallenger.setText(getString(R.string.ai_codex_stats_top_challenger, summary.topChallenger));
+        tvTopChallenger.setTextColor(0xFF80CBC4);
+        tvTopChallenger.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvTopChallenger.setPadding(0, dp(2), 0, 0);
+        summaryCard.addView(tvTopChallenger);
+
+        statsSummaryContainer.addView(summaryCard);
+
+        // 2. 모델별 통계 행 리스트
+        for (AiStatsAggregator.ModelStatRow row : summary.rows) {
+            View rowCard = createStatRowCard(row);
+            statsRowsContainer.addView(rowCard);
+        }
+    }
+
+    private View createStatRowCard(AiStatsAggregator.ModelStatRow row) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(8), 0, 0);
+        card.setLayoutParams(lp);
+
+        Drawable bg = PixelUi.panel(getResources(), PixelUi.PanelTone.BLACK);
+        if (bg != null) card.setBackground(bg);
+        else card.setBackgroundColor(0xFF14202A);
+        int pad = dp(12);
+        card.setPadding(pad, pad, pad, pad);
+
+        // 상단 행 (아이콘 + 모델명 + 참가 판수)
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        topRow.addView(AiBrandIcon.view(this, row.iconKey), new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+        TextView nameView = new TextView(this);
+        nameView.setText(row.modelLabel);
+        nameView.setTextColor(0xFFECEFF1);
+        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        nameView.setPadding(dp(8), 0, 0, 0);
+        PixelUi.boldText(nameView);
+        topRow.addView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        TextView matchesView = new TextView(this);
+        matchesView.setText(getString(R.string.ai_codex_stats_model_matches, row.matchCount));
+        matchesView.setTextColor(0xFFFFD54F);
+        matchesView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        PixelUi.boldText(matchesView);
+        topRow.addView(matchesView);
+
+        card.addView(topRow);
+
+        // 성공률 및 간파율
+        TextView bluffView = new TextView(this);
+        bluffView.setText(getString(R.string.ai_codex_stats_model_bluff,
+                row.bluffSuccessRate(), row.bluffSuccesses, row.bluffAttempts));
+        bluffView.setTextColor(0xFFCFD8DC);
+        bluffView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bluffView.setPadding(0, dp(4), 0, 0);
+        card.addView(bluffView);
+
+        TextView chalView = new TextView(this);
+        chalView.setText(getString(R.string.ai_codex_stats_model_challenge,
+                row.challengeHitRate(), row.challengeHits, row.challengeAttempts));
+        chalView.setTextColor(0xFFCFD8DC);
+        chalView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        chalView.setPadding(0, dp(2), 0, 0);
+        card.addView(chalView);
+
+        // 칭호 배지 리스트
+        if (!row.awards.isEmpty()) {
+            LinearLayout awardsLayout = new LinearLayout(this);
+            awardsLayout.setOrientation(LinearLayout.HORIZONTAL);
+            awardsLayout.setPadding(0, dp(6), 0, 0);
+
+            for (Map.Entry<String, Integer> entry : row.awards.entrySet()) {
+                TextView badge = new TextView(this);
+                badge.setText(String.format(Locale.ROOT, "%s x%d", entry.getKey(), entry.getValue()));
+                badge.setTextColor(0xFF80CBC4);
+                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                badge.setBackgroundColor(0xFF1E2832);
+
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.setMargins(0, 0, dp(4), 0);
+                awardsLayout.addView(badge, bLp);
+            }
+            card.addView(awardsLayout);
+        }
+
+        return card;
     }
 
     private void showDetailOverlay(AiCodexState.ModelRow row) {
@@ -704,8 +899,6 @@ public final class AiCodexActivity extends AppCompatActivity
         overlayContainer.setVisibility(View.GONE);
         overlayContainer.removeAllViews();
     }
-
-
 
     private String formatProviderDisplayName(String provider) {
         if (provider == null) return "";

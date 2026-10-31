@@ -4,4 +4,9 @@
     <exclude domain="sharedpref" path="vp_ai_wallet_prefs.xml" />
     <exclude domain="sharedpref" path="vp_session_credentials.xml" />
     <exclude domain="sharedpref" path="server.xml" />
+    <!-- 기기 전용 AI 전적 데이터베이스 백업 제외 (4-8b) -->
+    <exclude domain="database" path="vp_ai_stats.db" />
+    <exclude domain="database" path="vp_ai_stats.db-journal" />
+    <exclude domain="database" path="vp_ai_stats.db-wal" />
+    <exclude domain="database" path="vp_ai_stats.db-shm" />
 </full-backup-content>

@@ -110,21 +110,17 @@ public final class AiCodexState {
     }
 
     /**
-     * 현재 연결/지갑/카탈로그 상태와 직전 오류 플래그를 종합하여 동작 가능한 재시도 액션을 결정한다 (R1).
+     * 현재 연결/지갑/카탈로그 상태와 지갑 재시도 가능 여부를 종합하여 동작 가능한 재시도 액션을 결정한다.
      *
      * @param connected              서버 연결 여부
-     * @param walletAllowed          지갑 사용 허용 여부 (계정 로그인 필요 여부)
-     * @param walletReady            지갑 준비 완료 여부
+     * @param canRetryWallet         지갑 세션이 재시도 가능한 상태인지 여부 (session.canRetryWalletOpen())
      * @param catalogMissingOrFailed 카탈로그가 없거나 조회 실패했는지 여부
-     * @param walletOpenFailed       지갑 열기 요청이 서버 오류로 실패했는지 여부
      * @return 실행할 재시도 동작 (연결 끊김 중에는 NONE 반환)
      */
     public static RetryAction evaluateRetryAction(
             boolean connected,
-            boolean walletAllowed,
-            boolean walletReady,
-            boolean catalogMissingOrFailed,
-            boolean walletOpenFailed
+            boolean canRetryWallet,
+            boolean catalogMissingOrFailed
     ) {
         if (!connected) {
             // 자동 재접속 진행 중이므로 수동 재시도 버튼을 활성화하지 않는다.
@@ -132,7 +128,7 @@ public final class AiCodexState {
         }
 
         boolean needCatalog = catalogMissingOrFailed;
-        boolean needWallet = walletAllowed && (!walletReady && walletOpenFailed);
+        boolean needWallet = canRetryWallet;
 
         if (needCatalog && needWallet) {
             return RetryAction.BOTH;
@@ -145,7 +141,21 @@ public final class AiCodexState {
     }
 
     /**
-     * 현재 갱신된 Row 목록에서 이전에 선택된 모델 식별자에 해당하는 최신 ModelRow를 찾는다 (R2).
+     * 기존 호환용 재시도 판별 함수.
+     */
+    public static RetryAction evaluateRetryAction(
+            boolean connected,
+            boolean walletAllowed,
+            boolean walletReady,
+            boolean catalogMissingOrFailed,
+            boolean walletOpenFailed
+    ) {
+        boolean canRetryWallet = walletAllowed && (!walletReady && walletOpenFailed);
+        return evaluateRetryAction(connected, canRetryWallet, catalogMissingOrFailed);
+    }
+
+    /**
+     * 현재 갱신된 Row 목록에서 이전에 선택된 모델 식별자에 해당하는 최신 ModelRow를 찾는다.
      * 연결이 끊겼거나 카탈로그에서 모델이 제거된 경우 null을 반환하여 팝업을 닫도록 유도한다.
      *
      * @param currentRows 최신 계산된 표시용 ModelRow 목록

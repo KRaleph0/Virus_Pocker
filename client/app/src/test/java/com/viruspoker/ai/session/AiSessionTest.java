@@ -80,4 +80,40 @@ public class AiSessionTest {
         assertFalse(failed.isReady());
         assertFalse(failed.statusText().contains("FAKE_SECRET"));
     }
+
+    @Test public void canRetryWalletOpenReflectsFailureAndTransitions() {
+        // 1. 초기 미연결 상태
+        assertFalse(session.canRetryWalletOpen());
+
+        // 2. welcome() 호출 직후는 opening 중이므로 false
+        session.welcome();
+        assertFalse(session.canRetryWalletOpen());
+
+        // 3. 서버에서 ai_wallet_open 오류 수신 -> canRetryWalletOpen == true
+        session.receive(AiJson.parseObject("{\"type\":\"error\",\"request\":\"ai_wallet_open\"}"));
+        assertTrue(session.canRetryWalletOpen());
+
+        // 4. 재시도 전송 시도 -> 다시 opening 중이 되므로 false
+        session.synchronize();
+        assertFalse(session.canRetryWalletOpen());
+
+        // 5. 정상 ai_wallet 수신 -> ready == true -> canRetryWalletOpen == false
+        session.receive(AiJson.parseObject("{\"type\":\"ai_wallet\",\"wallet_id\":\"wallet1\"}"));
+        assertTrue(session.isReady());
+        assertFalse(session.canRetryWalletOpen());
+
+        // 6. 단절 시 false
+        session.disconnected();
+        assertFalse(session.canRetryWalletOpen());
+
+        // 7. 게스트 로그인 시 walletAllowed == false 이므로 false
+        session.welcome(false);
+        assertFalse(session.canRetryWalletOpen());
+    }
+
+    @Test public void canRetryWalletOpenReturnsTrueOnTransportSendFailure() {
+        AiSession sendFailed = new AiSession(wallet, json -> false);
+        sendFailed.welcome();
+        assertTrue(sendFailed.canRetryWalletOpen());
+    }
 }

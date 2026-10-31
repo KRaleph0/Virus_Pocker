@@ -28,4 +28,18 @@
     <string name="ai_codex_greeting_bluffer">오늘 판 재밌겠는데? 다들 긴장하세요.</string>
     <string name="ai_codex_greeting_detective">모든 패의 흐름을 기록하겠습니다.</string>
     <string name="ai_codex_greeting_trickster">누가 진짜고 누가 가짜일지 재밌게 섞어봐요!</string>
+
+    <!-- 기기 AI 전적 (4-8b) -->
+    <string name="ai_codex_section_stats">이 기기 AI 전적</string>
+    <string name="ai_codex_stats_notice">이 기기에서 확인한 AI 경기 결과입니다. 다른 기기와 동기화되지 않습니다.</string>
+    <string name="ai_codex_stats_empty">AI 경기를 플레이하거나 관전하면 기록이 쌓입니다.</string>
+    <string name="ai_codex_stats_loading">기기 전적을 불러오는 중…</string>
+    <string name="ai_codex_stats_error">전적 기록을 불러오지 못했습니다.</string>
+    <string name="ai_codex_stats_total_matches">총 경기 수: %1$d판</string>
+    <string name="ai_codex_stats_top_bluffer">블러핑 성공 최다: %1$s</string>
+    <string name="ai_codex_stats_top_challenger">거짓말 간파 최다: %1$s</string>
+    <string name="ai_codex_stats_model_matches">참가 경기: %1$d판</string>
+    <string name="ai_codex_stats_model_bluff">블러핑 성공률: %1$s (성공 %2$d / 시도 %3$d)</string>
+    <string name="ai_codex_stats_model_challenge">거짓말 간파율: %1$s (적중 %2$d / 시도 %3$d)</string>
+    <string name="ai_codex_stats_save_error">경기 전적 저장에 실패했습니다. (터치하여 재시도)</string>
 </resources>
