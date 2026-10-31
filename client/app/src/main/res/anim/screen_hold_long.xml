@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 화면 전환: 새 화면이 다 덮을 때까지 이전 화면을 불투명하게 둬 배경화면이 비치지 않게 한다 -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="400"
+    android:fromAlpha="1"
+    android:toAlpha="1" />

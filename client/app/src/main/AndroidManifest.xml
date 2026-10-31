@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".VirusPokerApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -24,12 +25,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- 시작 화면: 닉네임 변경, 방 만들기/코드 입장, 공개방 목록, 혼자 연습 -->
+        <!-- 시작 화면: 모드 선택 (온라인 / 혼자 하기 / 튜토리얼), 프로필·설정 -->
         <activity
             android:name=".menu.MainActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustPan" />
+        <!-- 온라인 모드: 방 만들기/코드 입장, 공개방 목록 -->
+        <activity
+            android:name=".menu.OnlineActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan" />
+        <!-- 혼자 하기 대기실: 봇 추가·제거, 익스플로잇 -->
+        <activity
+            android:name=".menu.SoloRoomActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
         <!-- 프로필: 닉네임 변경, 전적, 로그아웃 -->
         <activity
             android:name=".menu.ProfileActivity"

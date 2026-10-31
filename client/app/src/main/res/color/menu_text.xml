@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 시작 화면의 글자 메뉴: 누르는 동안 금색 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/hint" android:state_pressed="true" />
+    <item android:color="@color/text" />
+</selector>

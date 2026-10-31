@@ -6,6 +6,17 @@
         <!-- 픽셀 UI에 맞춘 한글 픽셀 폰트 (갈무리11) -->
         <item name="android:fontFamily">@font/galmuri</item>
         <item name="fontFamily">@font/galmuri</item>
+        <!-- 화면 전환: 시스템 기본(밀려나는 움직임) 대신 검은 화면을 거치는 페이드 -->
+        <item name="android:windowAnimationStyle">@style/ScreenTransition</item>
+        <!-- 화면을 그리기 전 시스템 시작 창(앱 아이콘)을 띄우지 않는다 -->
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
+    <style name="ScreenTransition" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_cover</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_hold_long</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_hold_short</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_hold_short</item>
     </style>
 
     <style name="ActionButton" parent="Widget.AppCompat.Button">

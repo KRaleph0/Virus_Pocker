@@ -40,6 +40,9 @@ import org.json.JSONObject;
  * AI 좌석은 서버의 소유자·방장 권한에 따라 편집하며 관전자는 정원에서 제외한다.
  */
 public class RoomActivity extends AppCompatActivity implements ServerConnection.Listener {
+    /** 혼자 하기에서 AI와 하려고 만든 비공개 방: 방 코드·공개 설정을 숨기고 제목을 "혼자 하기"로 표시한다. */
+    public static final String EXTRA_SOLO = "solo";
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ServerConnection conn;
     private TextView roomName;
@@ -61,6 +64,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private RoomInfo room;
     private long roomReceivedAt;
     private boolean gameLaunched;
+    private boolean solo;
 
     /** 끊긴 사람의 남은 대기 시간을 1초마다 다시 그린다. */
     private final Runnable countdown = new Runnable() {
@@ -114,6 +118,12 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         MenuUi.button(findViewById(R.id.btnAiSettings), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnLeave), PixelUi.Tone.RED);
 
+        solo = getIntent().getBooleanExtra(EXTRA_SOLO, false);
+        if (solo) {
+            roomCode.setVisibility(android.view.View.GONE);
+            btnPublic.setVisibility(android.view.View.GONE);
+            btnReveal.setVisibility(android.view.View.GONE);
+        }
         roomCode.setOnClickListener(v -> copyCode());
         btnPublic.setOnClickListener(v -> togglePublic());
         btnExploits.setOnClickListener(v -> toggleExploits());
@@ -207,7 +217,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         boolean host = room.host.equals(conn.myId());
         boolean online = conn.state() == ServerConnection.State.CONNECTED;
         boolean waiting = !room.playing && online;
-        roomName.setText(room.name);
+        roomName.setText(solo ? "혼자 하기" : room.name);
         roomCode.setText("코드 " + room.code);
         btnPublic.setText(room.isPublic ? "공개방" : "비공개방");
         btnPublic.setEnabled(host && waiting);

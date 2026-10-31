@@ -74,6 +74,8 @@ import java.util.Set;
 public class GameActivity extends AppCompatActivity implements GameListener, ServerConnection.Listener {
     /** true면 서버 게임(대기실에서 시작), 없으면 봇과 하는 로컬 연습. */
     public static final String EXTRA_ONLINE = "online";
+    public static final String EXTRA_SOLO_PLAYERS = "solo_players";
+    public static final String EXTRA_SOLO_EXPLOITS = "solo_exploits";
     /** 판 하나의 기록 보관 한도 (화면에는 최근 1줄, 로그 칸을 누르면 전체). */
     private static final int MAX_LOG_LINES = 300;
     /** 처리 못 한 장면이 이만큼 쌓이면 연출 없이 바로 그려 따라잡는다. */
@@ -225,7 +227,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (online) {
             startOnline();
         } else {
-            askPlayerCount();
+            safeArea.post(this::startSolo);  // 좌석을 배치할 수 있도록 화면 크기가 정해진 뒤에 시작
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -432,20 +434,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
     }
 
-    private void askPlayerCount() {
-        GameOverlay.Choice[] choices = new GameOverlay.Choice[5];
-        for (int n = 2; n <= 6; n++) {
-            int players = n;
-            choices[n - 2] = new GameOverlay.Choice(n + "인", PixelUi.Tone.WHITE, () -> askExploits(players));
-        }
-        overlay.show(GameOverlay.Banner.GREEN, "바이러스 포커", "인원 선택", "나 + 봇", false, choices);
-    }
-
-    private void askExploits(int numPlayers) {
-        overlay.show(GameOverlay.Banner.GREEN, "바이러스 포커", "익스플로잇 (특수카드)",
-                "격리소에 카드가 쌓이면 특수카드를 받아 자기 턴에 쓸 수 있습니다", false,
-                new GameOverlay.Choice("켜기", PixelUi.Tone.PURPLE, () -> startGame(numPlayers, true)),
-                new GameOverlay.Choice("끄기", PixelUi.Tone.WHITE, () -> startGame(numPlayers, false)));
+    /** 혼자 하기: 인원·익스플로잇은 대기실(SoloRoomActivity)에서 정해 온다. 다시 하기도 같은 설정. */
+    private void startSolo() {
+        startGame(getIntent().getIntExtra(EXTRA_SOLO_PLAYERS, 2), getIntent().getBooleanExtra(EXTRA_SOLO_EXPLOITS, true));
     }
 
     private void startGame(int numPlayers, boolean exploits) {
@@ -1208,8 +1199,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     choices.toArray(new GameOverlay.Choice[0]));
         } else {
             overlay.show(banner, who, null, EventText.lossReason(view.lossReason), false,
-                    new GameOverlay.Choice("다시 하기", PixelUi.Tone.BLUE, this::askPlayerCount),
-                    new GameOverlay.Choice("나가기", PixelUi.Tone.WHITE, this::finish));
+                    new GameOverlay.Choice("다시 하기", PixelUi.Tone.BLUE, this::startSolo),
+                    new GameOverlay.Choice("대기실로", PixelUi.Tone.WHITE, this::finish));
         }
     }
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 화면 전환: 닫히는 화면에 막이 다 덮일 때까지 창을 그대로 둔다 (ScreenCurtain) -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="160"
+    android:fromAlpha="1"
+    android:toAlpha="1" />
