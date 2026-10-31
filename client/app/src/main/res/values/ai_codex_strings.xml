@@ -14,8 +14,15 @@
     <string name="ai_codex_status_login_required">로그인 필요</string>
     <string name="ai_codex_status_wallet_pending">등록 정보 확인 중</string>
     <string name="ai_codex_status_needs_model">모델 확인 필요</string>
+    <string name="ai_codex_status_paid_plan_required">유료 플랜 필요</string>
+    <string name="ai_codex_status_preset_restricted">무료 프리셋 제한</string>
     <string name="ai_codex_status_needs_key">키 등록 필요</string>
     <string name="ai_codex_status_credential_error">연결 확인 필요</string>
+
+    <string name="ai_codex_detail_argon_notice">Argon은 Google AI Studio 유료 플랜이 필요합니다. 프로젝트의 결제 설정을 확인한 뒤 AI 설정에서 유료 프리셋을 선택해 주세요. 프리셋 선택만으로 Google 결제 설정이 바뀌지는 않습니다.</string>
+    <string name="ai_codex_detail_free_preset_notice">AI Studio 무료 프리셋에서는 Gemini 3.8 Flash만 사용할 수 있습니다. 실제 프로젝트의 이용 조건에 맞는 프리셋을 선택해 주세요.</string>
+    <string name="ai_codex_detail_model_notice">등록한 인증 정보에서 아직 확인되지 않은 모델입니다. AI 설정에서 연결 확인 또는 모델 직접 검증을 진행해 주세요. 모델별 접근 권한과 리전 설정이 필요할 수 있습니다.</string>
+    <string name="ai_codex_detail_notice_format">※ %1$s</string>
 
     <string name="ai_codex_section_models">지원 AI 모델</string>
     <string name="ai_codex_section_personas">플레이스타일 페르소나</string>

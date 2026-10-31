@@ -855,7 +855,10 @@ public final class AiCodexActivity extends AppCompatActivity
         TextView details = new TextView(this);
         details.setTextColor(0xFFB0BEC5);
         details.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        details.setPadding(0, dp(12), 0, dp(12));
+        boolean needsModelNotice = row.state == AiCodexState.AccessState.NEEDS_MODEL
+                || row.state == AiCodexState.AccessState.PAID_PLAN_REQUIRED
+                || row.state == AiCodexState.AccessState.PRESET_RESTRICTED;
+        details.setPadding(0, dp(12), 0, needsModelNotice ? dp(6) : dp(12));
         details.setLineSpacing(dp(3), 1.0f);
 
         String sb = "• 접속 방식: " + formatProviderDisplayName(row.model.provider) + "\n" +
@@ -865,6 +868,21 @@ public final class AiCodexActivity extends AppCompatActivity
                 "• 분류 티어: " + row.model.tier;
         details.setText(sb);
         box.addView(details);
+
+        if (needsModelNotice) {
+            TextView noticeView = new TextView(this);
+            noticeView.setTextColor(0xFFF1C40F);
+            noticeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            noticeView.setLineSpacing(dp(2), 1.0f);
+            noticeView.setPadding(0, 0, 0, dp(12));
+            PixelUi.boldText(noticeView);
+            String noticeText = getString(row.state == AiCodexState.AccessState.PAID_PLAN_REQUIRED
+                    ? R.string.ai_codex_detail_argon_notice
+                    : row.state == AiCodexState.AccessState.PRESET_RESTRICTED
+                    ? R.string.ai_codex_detail_free_preset_notice : R.string.ai_codex_detail_model_notice);
+            noticeView.setText(getString(R.string.ai_codex_detail_notice_format, noticeText));
+            box.addView(noticeView);
+        }
 
         // 하단 버튼들
         LinearLayout btnBar = new LinearLayout(this);
@@ -918,6 +936,8 @@ public final class AiCodexActivity extends AppCompatActivity
             case LOGIN_REQUIRED: return getString(R.string.ai_codex_status_login_required);
             case WALLET_PENDING: return getString(R.string.ai_codex_status_wallet_pending);
             case NEEDS_MODEL: return getString(R.string.ai_codex_status_needs_model);
+            case PAID_PLAN_REQUIRED: return getString(R.string.ai_codex_status_paid_plan_required);
+            case PRESET_RESTRICTED: return getString(R.string.ai_codex_status_preset_restricted);
             case CREDENTIAL_ERROR: return getString(R.string.ai_codex_status_credential_error);
             case NEEDS_KEY:
             default: return getString(R.string.ai_codex_status_needs_key);
@@ -931,7 +951,9 @@ public final class AiCodexActivity extends AppCompatActivity
             case CREDENTIAL_ERROR: return 0xFFE74C3C; // 빨강
             case LOGIN_REQUIRED: return 0xFF3498DB; // 파랑
             case WALLET_PENDING: return 0xFFF39C12; // 주황
-            case NEEDS_MODEL: return 0xFFF1C40F; // 노랑
+            case NEEDS_MODEL:
+            case PAID_PLAN_REQUIRED:
+            case PRESET_RESTRICTED: return 0xFFF1C40F; // 노랑
             case NEEDS_KEY:
             default: return 0xFF90A4AE; // 회색
         }

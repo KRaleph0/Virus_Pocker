@@ -28,6 +28,8 @@ public final class AiCodexState {
         WALLET_PENDING("등록 정보 확인 중"),
         AVAILABLE("사용 가능"),
         NEEDS_MODEL("모델 확인 필요"),
+        PAID_PLAN_REQUIRED("유료 플랜 필요"),
+        PRESET_RESTRICTED("무료 프리셋 제한"),
         CREDENTIAL_ERROR("연결 확인 필요"),
         NEEDS_KEY("키 등록 필요");
 
@@ -96,6 +98,10 @@ public final class AiCodexState {
 
         for (ModelInfo model : catalog.models) {
             if (model == null || model.key == null || model.key.trim().isEmpty()) {
+                continue;
+            }
+            // 도감에는 지원 목록의 모델만 전시하고 키 등록 중 탐색된 추가 모델은 제외한다.
+            if (model.isDynamic) {
                 continue;
             }
             if (!seenKeys.add(model.key)) {
@@ -209,7 +215,8 @@ public final class AiCodexState {
         boolean hasAnyOk = false;
 
         for (CredentialSummary c : sameProvider) {
-            boolean containsKey = c.modelKeys != null && c.modelKeys.contains(model.key);
+            boolean restricted = isFreePresetRestricted(model, c);
+            boolean containsKey = !restricted && c.modelKeys != null && c.modelKeys.contains(model.key);
             if (containsKey) {
                 hasMatchingKey = true;
                 if (c.isOk()) {
@@ -233,6 +240,14 @@ public final class AiCodexState {
 
         // 6. 같은 provider의 정상 인증은 있지만 해당 key가 없으면
         if (hasAnyOk) {
+            boolean allRestricted = true;
+            for (CredentialSummary c : sameProvider) {
+                if (c.isOk() && !isFreePresetRestricted(model, c)) allRestricted = false;
+            }
+            if (allRestricted) {
+                return "gemini/gemini-4-argon".equals(model.key)
+                        ? AccessState.PAID_PLAN_REQUIRED : AccessState.PRESET_RESTRICTED;
+            }
             return AccessState.NEEDS_MODEL;
         }
 
@@ -243,5 +258,10 @@ public final class AiCodexState {
 
         // 8. 나머지
         return AccessState.NEEDS_KEY;
+    }
+
+    private static boolean isFreePresetRestricted(ModelInfo model, CredentialSummary credential) {
+        return "gemini".equals(model.provider) && "gemini_free".equals(credential.limits.preset)
+                && !"gemini/gemini-3.8-flash".equals(model.key);
     }
 }

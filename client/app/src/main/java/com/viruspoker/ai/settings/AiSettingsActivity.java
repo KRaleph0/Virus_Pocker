@@ -20,6 +20,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -32,6 +34,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.viruspoker.ai.model.CredentialSummary;
+import com.viruspoker.R;
 import com.viruspoker.ai.model.ModelInfo;
 import com.viruspoker.ai.wallet.AiWalletManager;
 import com.viruspoker.game.PixelUi;
@@ -334,7 +337,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         secretRow.setGravity(Gravity.CENTER_VERTICAL);
 
         secretInput = new EditText(this);
-        secretInput.setHint("API 키 붙여넣기 (AIza…, sk-ant-…, sk-…) 또는 JSON 파일 선택");
+        secretInput.setHint("API 키 붙여넣기 (AQ.…, AIza…, sk-…) 또는 JSON 파일 선택");
         secretInput.setHintTextColor(COLOR_TEXT_DIM);
         secretInput.setTextColor(COLOR_TEXT);
         secretInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -440,6 +443,9 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         rebuildPresetChips();
         presetScroll.addView(presetChipGroup);
         card.addView(presetScroll, chipRowLp);
+        TextView presetNotice = makeText(getString(R.string.ai_settings_preset_notice), 12, COLOR_TEXT_DIM, false);
+        presetNotice.setPadding(0, dp(8), 0, 0);
+        card.addView(presetNotice);
 
         // 원탭 등록 버튼 행
         LinearLayout submitRow = new LinearLayout(this);
@@ -622,9 +628,6 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
                 if (i > 0) modelSb.append(", ");
                 ModelInfo m = models.get(i);
                 modelSb.append(m.label);
-                if (m.isDynamic) {
-                    modelSb.append("(검증됨)");
-                }
             }
         }
         TextView modelsTv = makeText(modelSb.toString(), 12, COLOR_HINT, false);
@@ -748,15 +751,46 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         perGameEdit.setText(String.valueOf(cred.limits.perGame));
         box.addView(perGameEdit);
 
+        final RadioGroup studioPlan = new RadioGroup(this);
+        final RadioButton freePlan = new RadioButton(this);
+        final RadioButton paidPlan = new RadioButton(this);
+        freePlan.setId(View.generateViewId());
+        paidPlan.setId(View.generateViewId());
+        if ("gemini".equals(cred.provider)) {
+            TextView planTitle = new TextView(this);
+            planTitle.setText(R.string.ai_settings_studio_plan);
+            planTitle.setPadding(0, dp(12), 0, dp(4));
+            box.addView(planTitle);
+            freePlan.setText(R.string.ai_settings_studio_free);
+            paidPlan.setText(R.string.ai_settings_studio_paid);
+            studioPlan.addView(freePlan);
+            studioPlan.addView(paidPlan);
+            studioPlan.check("gemini_paid".equals(cred.limits.preset) ? paidPlan.getId() : freePlan.getId());
+            studioPlan.setOnCheckedChangeListener((group, checkedId) -> {
+                boolean paid = checkedId == paidPlan.getId();
+                rpmEdit.setText(paid ? "60" : "10");
+                rpdEdit.setText(paid ? "2000" : "250");
+                perGameEdit.setText(paid ? "100" : "40");
+            });
+            box.addView(studioPlan);
+            TextView notice = new TextView(this);
+            notice.setText(R.string.ai_settings_preset_notice);
+            notice.setTextSize(12);
+            box.addView(notice);
+        }
+        ScrollView dialogScroll = new ScrollView(this);
+        dialogScroll.addView(box);
         new AlertDialog.Builder(this)
                 .setTitle("별칭 및 호출 한도 수정")
-                .setView(box)
+                .setView(dialogScroll)
                 .setPositiveButton("저장", (d, w) -> {
                     int rpm = parseIntSafe(rpmEdit.getText().toString(), cred.limits.rpm);
                     int rpd = parseIntSafe(rpdEdit.getText().toString(), cred.limits.rpd);
                     int perGame = parseIntSafe(perGameEdit.getText().toString(), cred.limits.perGame);
                     CredentialSummary.LimitsConfig newLimits = new CredentialSummary.LimitsConfig(
-                            "custom", rpm, rpd, perGame, cred.limits.resetUtcHour
+                            "gemini".equals(cred.provider)
+                                    ? (studioPlan.getCheckedRadioButtonId() == paidPlan.getId() ? "gemini_paid" : "gemini_free")
+                                    : "custom", rpm, rpd, perGame, cred.limits.resetUtcHour
                     );
                     controller.updateCredential(cred.id, aliasEdit.getText().toString(), newLimits);
                 })

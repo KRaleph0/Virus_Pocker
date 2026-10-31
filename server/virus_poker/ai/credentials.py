@@ -731,8 +731,8 @@ def detect_provider_from_secret(raw_secret: str | None) -> str | None:
         except Exception:
             pass
 
-    # 2. Google AI Studio (Gemini API Key: AIza...)
-    if text.startswith("AIza"):
+    # 2. Google AI Studio (Gemini API Key: AIza... 또는 최신 AQ....)
+    if text.startswith("AIza") or text.startswith("AQ."):
         return "gemini"
 
     # 3. Anthropic (Claude API Key: sk-ant-...)

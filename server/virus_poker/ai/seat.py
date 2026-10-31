@@ -13,6 +13,7 @@ from .catalog import (
 )
 from .credentials import CredentialSummary
 from .levels import ReasoningLevel
+from .model_policy import model_allowed
 
 
 class AiSeatStatus(str, Enum):
@@ -234,6 +235,8 @@ def validate_new_seat(
         raise ValueError("유효한 AI 인증 정보가 필요합니다.")
     if credential.last_status not in ("ok", "ready", ""):
         raise ValueError("사용할 수 없는 상태의 인증 정보입니다.")
+    if not model_allowed(credential.provider, credential.limits, model_key):
+        raise ValueError("AI Studio 무료 프리셋에서는 Gemini 3.8 Flash만 사용할 수 있습니다.")
 
     if isinstance(reasoning, ReasoningLevel):
         level = reasoning

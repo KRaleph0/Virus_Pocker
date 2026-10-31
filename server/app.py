@@ -74,8 +74,10 @@ def dispatch(out: Outbox) -> None:
             conn.queue.put_nowait(msg)
 
 
-def _create_accounts() -> AccountStore:
+def _create_accounts() -> AccountStore | None:
     """계정·전적 DB. 기본 위치는 서버 폴더의 data/accounts.db (git 제외), VP_DB_PATH로 바꿀 수 있다."""
+    if os.environ.get("VP_NO_ACCOUNTS", "").strip().lower() in ("1", "true", "yes"):
+        return None
     return AccountStore(os.environ.get("VP_DB_PATH") or Path(__file__).resolve().parent / "data" / "accounts.db")
 
 

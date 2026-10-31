@@ -139,6 +139,13 @@ public class AiSettingsControllerTest {
         assertEquals("gemini/gemini-3.8-flash", gemini.recommendedModelKey);
         assertEquals(10, gemini.recommendedLimits.rpm);
 
+        SecretPatternDetector.DetectionResult geminiAq =
+                SecretPatternDetector.detect("AQ.FakeGeminiKeyForUnitTesting12345678");
+        assertNotNull(geminiAq);
+        assertEquals("gemini", geminiAq.provider);
+        assertEquals("gemini/gemini-3.8-flash", geminiAq.recommendedModelKey);
+        assertEquals(10, geminiAq.recommendedLimits.rpm);
+
         String vertexJson = "{"
                 + "\"type\":\"service_account\","
                 + "\"project_id\":\"vp-demo-project\","

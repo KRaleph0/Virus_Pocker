@@ -85,8 +85,8 @@ public final class SecretPatternDetector {
             );
         }
 
-        // 3. Google AI Studio Gemini API 키 (AIza...)
-        if (trimmed.startsWith("AIza") && trimmed.length() >= 20) {
+        // 3. Google AI Studio Gemini API 키 (AQ... 또는 AIza...)
+        if ((trimmed.startsWith("AQ.") || trimmed.startsWith("AIza")) && trimmed.length() >= 20) {
             CredentialSummary.LimitsConfig limits = new CredentialSummary.LimitsConfig(
                     "gemini_free", 10, 250, 40, 8
             );

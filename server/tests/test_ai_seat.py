@@ -33,7 +33,8 @@ class TestAiSeat(unittest.TestCase):
                     "supports_reasoning": True,
                 },
             ],
-            limits={"preset": "gemini_free"},
+            # 동적 모델 사용 성공은 무료 Flash 전용 프리셋과 분리해 검증한다.
+            limits={"preset": "gemini_paid"},
         )
 
     def test_validate_new_seat_success_static_and_dynamic(self) -> None:
