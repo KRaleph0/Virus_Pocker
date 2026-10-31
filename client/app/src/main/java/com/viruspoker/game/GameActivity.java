@@ -210,6 +210,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             btnTalk.setText(R.string.spectator_menu);
             hintText.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
         }
+        View btnSettings = findViewById(R.id.btnGameSettings);
+        PixelUi.apply(btnSettings, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
+        btnSettings.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
+        btnSettings.setOnClickListener(v -> showSettings());
+        btnSettings.setVisibility(isSpectator() ? View.GONE : View.VISIBLE);  // 관전은 관전 메뉴가 있다
         applyPixelUi();
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
@@ -361,6 +366,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 "나가면 이 판이 끝날 때까지 AI가 내 자리를 대신 둡니다", true,
                 new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::leaveOnline),
                 new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null));
+    }
+
+    /** 인게임 설정(톱니). 혼자 하기는 판을 버려도 되므로 바로 나갈 수 있다. 온라인 나가기는 뒤로 가기 확인을 거친다. */
+    private void showSettings() {
+        List<GameOverlay.Choice> options = new ArrayList<>();
+        if (!online) options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::finish));
+        options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
+                options.toArray(new GameOverlay.Choice[0]));
     }
 
     private void leaveOnline() {

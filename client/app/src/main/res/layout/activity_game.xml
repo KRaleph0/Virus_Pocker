@@ -167,6 +167,18 @@
             style="@style/ActionButton"
             android:text="@string/ai_table_talk"
             android:layout_margin="4dp"
+            app:layout_constraintEnd_toStartOf="@id/btnGameSettings"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- 오른쪽 위: 설정(톱니). 혼자 하기는 여기서 나갈 수 있다 -->
+        <ImageButton
+            android:id="@+id/btnGameSettings"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_margin="4dp"
+            android:contentDescription="설정"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_pixel_gear"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
