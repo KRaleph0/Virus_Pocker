@@ -64,9 +64,15 @@ class ProviderRegistry:
         target = (provider_or_model_key or "").strip()
         spec = self.catalog.get(target)
         if spec is not None:
-            if spec.icon_key == "claude" or spec.provider == "anthropic":
+            # Vertex인 경우: Claude 계열만 anthropic으로 가고, 나머지는 모두 gemini(Vertex 통합 어댑터)로 라우팅한다.
+            # icon_key가 'gpt'여도 Vertex 모델이면 절대 OpenAI 직접 Provider로 가지 않는다.
+            if spec.endpoint == "vertex" or spec.provider == "vertex":
+                if spec.api_style == "anthropic_messages" or "claude" in spec.model_id.lower():
+                    return self.anthropic
+                return self.gemini
+            if spec.provider == "anthropic" or spec.endpoint == "anthropic":
                 return self.anthropic
-            if spec.icon_key == "gpt" or spec.provider == "openai":
+            if spec.provider == "openai" or spec.endpoint == "openai":
                 return self.openai
             return self.gemini
 
