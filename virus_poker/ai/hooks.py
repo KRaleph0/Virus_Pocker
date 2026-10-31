@@ -19,6 +19,7 @@ import secrets
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
 from ..game import Event, Game, IllegalAction
+from .model_policy import credential_limits, filter_model_keys, model_allowed
 
 if TYPE_CHECKING:
     from ..lobby import Lobby, Message, Outbox, Room, Session
@@ -550,7 +551,7 @@ class AiLobbyHooks(NullHooks):
                     "provider": c.provider,
                     "hint": c.public_meta.get("hint", "…****"),
                     "public_meta": dict(c.public_meta),
-                    "models": list(c.models),
+                    "models": filter_model_keys(c.provider, c.limits, list(c.models)),
                     "limits": dict(c.limits),
                     "usage_today": usage_today,
                     "status": c.last_status,
@@ -710,7 +711,7 @@ class AiLobbyHooks(NullHooks):
             validate_and_extract_meta,
         )
         from .errors import AiError
-        from .limits import LimitReached, resolve_limits
+        from .limits import LimitReached
         from .providers.discovery import recommend_quick_setup
 
         wallet = self._require_wallet(s.id)
@@ -736,7 +737,7 @@ class AiLobbyHooks(NullHooks):
 
         try:
             public_meta = validate_and_extract_meta(provider, raw_secret, meta_in)
-            limit_cfg = resolve_limits(msg.get("limits"), provider=provider)
+            limit_cfg = credential_limits(provider, msg.get("limits"))
         except (CredentialError, ValueError) as exc:
             raise ProtocolError(_sanitize_error_message(str(exc), raw_secret)) from None
 
@@ -747,6 +748,7 @@ class AiLobbyHooks(NullHooks):
                     secret=raw_secret.strip(),
                     meta=public_meta,
                 )
+                specs = [sp for sp in specs if model_allowed(provider, limit_cfg.to_dict(), sp.key)]
                 model_keys = [sp.key for sp in specs]
                 summary = self.credential_store.add(
                     wallet=wallet,
@@ -804,6 +806,14 @@ class AiLobbyHooks(NullHooks):
         if cred is None:
             raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
 
+        clean_model_id = model_id.strip()
+        if clean_model_id.startswith(cred.provider + "/"):
+            clean_model_id = clean_model_id[len(cred.provider) + 1:]
+        if clean_model_id.startswith("models/"):
+            clean_model_id = clean_model_id[len("models/"):]
+        if not model_allowed(cred.provider, cred.limits, f"{cred.provider}/{clean_model_id}"):
+            raise ProtocolError("AI Studio 무료 프리셋에서는 Gemini 3.8 Flash만 사용할 수 있습니다. 이용 프리셋을 확인해 주세요.")
+
         try:
             secret = self.credential_store.open_secret(wallet, cred.id)
         except CredentialError as exc:
@@ -832,7 +842,7 @@ class AiLobbyHooks(NullHooks):
                     secret=secret,
                     meta=meta,
                 )
-                updated_models = list(cred.models)
+                updated_models = filter_model_keys(cred.provider, cred.limits, list(cred.models))
                 if spec.key not in updated_models:
                     updated_models.append(spec.key)
                 self.credential_store.update(
@@ -862,7 +872,6 @@ class AiLobbyHooks(NullHooks):
     def _handle_update_credential(self, s: Session, msg: Message) -> Outbox:
         from ..lobby import ProtocolError
         from .credentials import CredentialError
-        from .limits import resolve_limits
 
         wallet = self._require_wallet(s.id)
         cred_id = msg.get("id") or msg.get("credential_id")
@@ -878,11 +887,21 @@ class AiLobbyHooks(NullHooks):
             raise ProtocolError("별칭은 문자열이어야 합니다")
 
         new_limits: dict[str, Any] | None = None
+        new_models: list[str] | None = None
         if "limits" in msg and msg["limits"] is not None:
             try:
-                cfg = resolve_limits(msg["limits"], provider=cred.provider)
+                cfg = credential_limits(cred.provider, msg["limits"], cred.limits)
                 new_limits = cfg.to_dict()
-                self.limiter.set_limits(cred.id, cfg, provider=cred.provider)
+                if cred.provider == "gemini":
+                    current_models = list(cred.models)
+                    if cfg.preset == "gemini_paid":
+                        current_models += [sp.key for sp in self.registry._static_models_for_provider("gemini")]
+                    new_models = filter_model_keys(cred.provider, new_limits, current_models)
+                    # 이미 배치한 좌석의 모델을 프리셋 변경으로 조용히 무효화하지 않는다.
+                    for seats in self._room_ai_seats.values():
+                        if any(seat.owner_wallet == wallet.wallet_id and seat.credential_id == cred.id
+                               and not model_allowed(cred.provider, new_limits, seat.model_key) for seat in seats):
+                            raise ProtocolError("현재 AI 좌석에서 사용하는 모델이 무료 프리셋에 포함되지 않습니다. 해당 좌석을 제거한 뒤 변경해 주세요.")
             except ValueError as exc:
                 raise ProtocolError(str(exc)) from None
 
@@ -892,10 +911,13 @@ class AiLobbyHooks(NullHooks):
                 credential_id=cred.id,
                 alias=alias,
                 limits=new_limits,
+                models=new_models,
             )
         except CredentialError as exc:
             raise ProtocolError(_sanitize_error_message(str(exc))) from None
 
+        if new_limits is not None:
+            self.limiter.set_limits(cred.id, new_limits, provider=cred.provider)
         return [self._wallet_msg(s.id, wallet)]
 
     def _handle_remove_credential(self, s: Session, msg: Message) -> Outbox:
@@ -967,7 +989,7 @@ class AiLobbyHooks(NullHooks):
                     secret=secret,
                     meta=cred.public_meta,
                 )
-                merged_models = list(dict.fromkeys([sp.key for sp in specs] + list(cred.models)))
+                merged_models = filter_model_keys(cred.provider, cred.limits, [sp.key for sp in specs] + list(cred.models))
                 self.credential_store.update(
                     wallet=wallet,
                     credential_id=cred.id,

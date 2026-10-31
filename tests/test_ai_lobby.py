@@ -638,6 +638,8 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         self.assertIn("지갑을 열어야", last(no_wallet_err, other, "error")["message"])
 
         # 2. 단건 모델 검증(probe_ai_model), 연결 확인(check_credential), 별칭/한도 수정(update_credential)
+        self.handle(host, {"type": "update_credential", "id": cred_id,
+                           "limits": {"preset": "gemini_paid"}})
         probe_out = self.handle(
             host,
             {"type": "probe_ai_model", "credential_id": cred_id, "model_id": "gemini-4.0-ultra-exp"},
