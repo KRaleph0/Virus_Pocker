@@ -61,9 +61,14 @@ _REASONING_ERROR_KEYWORDS = (
 )
 
 
-def is_vertex_openapi_model(model_id: str) -> bool:
-    """Vertex AI의 OpenAI 호환 서버리스 엔드포인트(/endpoints/openapi/chat/completions)를 사용하는 파트너 모델(예: xAI Grok, DeepSeek)인지 판별한다."""
-    mid = (model_id or "").strip().lower()
+def is_vertex_openapi_model(model_or_id: Any) -> bool:
+    """Vertex AI의 OpenAI 호환 서버리스 엔드포인트(/endpoints/openapi/chat/completions)를 사용하는 파트너 모델(Grok, DeepSeek, Llama, GPT OSS, GLM 등)인지 판별한다."""
+    if hasattr(model_or_id, "api_style"):
+        if model_or_id.api_style == "openai_chat_completions":
+            return True
+        if model_or_id.api_style == "gemini_generate_content":
+            return False
+    mid = (getattr(model_or_id, "model_id", None) or str(model_or_id or "")).strip().lower()
     if mid.startswith("vertex/"):
         mid = mid[len("vertex/") :]
     if mid.startswith("models/"):
@@ -73,6 +78,11 @@ def is_vertex_openapi_model(model_id: str) -> bool:
         or "grok" in mid
         or mid.startswith("deepseek-ai/")
         or "deepseek" in mid
+        or mid.startswith("meta/")
+        or "llama" in mid
+        or "gpt-oss" in mid
+        or mid.startswith("z-ai/")
+        or "glm" in mid
     )
 
 
@@ -460,6 +470,7 @@ class GeminiProvider:
         is_vertex: bool,
         meta: dict[str, Any] | None,
         timeout_s: float,
+        model_spec: Any | None = None,
     ) -> tuple[str, dict[str, str]]:
         clean_mid = model_id.strip()
         if clean_mid.startswith("models/"):
@@ -467,13 +478,18 @@ class GeminiProvider:
 
         if is_vertex:
             validate_vertex_model(clean_mid)
+            # meta 복사본을 만들어 요청별로 격리하며, 모델별 검증된 default_location이 있으면 반영
+            req_meta = dict(meta) if meta else {}
+            if "location" not in req_meta and model_spec and getattr(model_spec, "default_location", None):
+                req_meta["location"] = model_spec.default_location
+
             token, v_info = await self.vertex_auth.get_access_token(
                 secret,
-                meta=meta,
+                meta=req_meta,
                 timeout_s=min(timeout_s, 15.0),
             )
             base = vertex_base_url(v_info.location)
-            if is_vertex_openapi_model(clean_mid):
+            if is_vertex_openapi_model(model_spec or clean_mid):
                 url = (
                     f"{base}/v1/projects/{v_info.project_id}"
                     f"/locations/{v_info.location}/endpoints/openapi/chat/completions"
@@ -506,13 +522,14 @@ class GeminiProvider:
         meta: dict[str, Any] | None = None,
     ) -> ProviderResult:
         is_vertex = self._is_vertex_request(req, secret)
-        use_openapi = is_vertex and is_vertex_openapi_model(req.model.model_id)
+        use_openapi = is_vertex and is_vertex_openapi_model(req.model)
         url, headers = await self._prepare_url_and_headers(
             model_id=req.model.model_id,
             secret=secret,
             is_vertex=is_vertex,
             meta=meta,
             timeout_s=req.timeout_s,
+            model_spec=req.model,
         )
         payload = (
             build_vertex_openapi_payload(req, is_probe=False)
@@ -613,9 +630,9 @@ class GeminiProvider:
             clean_mid = clean_mid[len("models/") :]
 
         is_vertex = secret.strip().startswith("{")
-        use_openapi = is_vertex and is_vertex_openapi_model(clean_mid)
         provider_name = "vertex" if is_vertex else "gemini"
         spec = synthesize_dynamic_model(clean_mid, provider=provider_name)
+        use_openapi = is_vertex and is_vertex_openapi_model(spec)
 
         url, headers = await self._prepare_url_and_headers(
             model_id=clean_mid,
@@ -623,6 +640,7 @@ class GeminiProvider:
             is_vertex=is_vertex,
             meta=meta,
             timeout_s=20.0,
+            model_spec=spec,
         )
 
         probe_req = ProviderRequest(
