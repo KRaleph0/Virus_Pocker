@@ -12,11 +12,13 @@
 """
 from __future__ import annotations
 
+from copy import deepcopy
+import logging
 from typing import Any
 
 import httpx
 
-from ..catalog import clean_model_label, synthesize_dynamic_model
+from ..catalog import ModelCatalog, clean_model_label, load_catalog, synthesize_dynamic_model
 from ..errors import AiError, AiErrorKind
 from ..levels import ReasoningLevel
 from .base import DiscoveredModel, ProviderRequest, ProviderResult
@@ -25,6 +27,7 @@ from .vertex_auth import VertexAuthManager, vertex_base_url, validate_vertex_mod
 AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com"
 DEFAULT_MAX_OUTPUT_TOKENS = 2048
 PROBE_MAX_OUTPUT_TOKENS = 512
+_AI_LOG = logging.getLogger("virus_poker.ai.provider")
 
 # AI Studio models.list에서 제외할 비텍스트·구버전·특수 목적 키워드
 _EXCLUDED_GEMINI_SUBSTRINGS = (
@@ -118,6 +121,9 @@ def build_vertex_openapi_payload(
         "messages": messages,
         "max_tokens": PROBE_MAX_OUTPUT_TOKENS if is_probe else DEFAULT_MAX_OUTPUT_TOKENS,
     }
+    if is_probe and req.model.default_location and req.model.supports_reasoning:
+        # 사고 토큰으로 인해 짧은 확인 응답이 잘리지 않도록 게임 호출과 같은 상한을 쓴다.
+        payload["max_tokens"] = DEFAULT_MAX_OUTPUT_TOKENS
     if not is_probe:
         payload["response_format"] = {"type": "json_object"}
 
@@ -129,12 +135,11 @@ def build_vertex_openapi_payload(
     if reasoning_val and reasoning_val != "none" and req.model.supports_reasoning:
         spec_reasoning = req.model.reasoning if isinstance(req.model.reasoning, dict) else {}
         level_cfg = spec_reasoning.get(reasoning_val, {})
-        effort = (
-            level_cfg.get("reasoning_effort")
-            if isinstance(level_cfg, dict) and level_cfg.get("reasoning_effort")
-            else reasoning_val
-        )
-        payload["reasoning_effort"] = str(effort)
+        # 모델이 명시한 옵션만 전송한다. 사고 모드와 추론 강도는 서로 다른 기능이다.
+        if isinstance(level_cfg, dict):
+            for key in ("reasoning_effort", "chat_template_kwargs"):
+                if key in level_cfg:
+                    payload[key] = deepcopy(level_cfg[key])
 
     return payload
 
@@ -370,13 +375,18 @@ def parse_vertex_openapi_response(
         )
 
     msg = first.get("message") if isinstance(first.get("message"), dict) else {}
-    text = str(msg.get("content") or "").strip()
-    if not text:
+    content = msg.get("content")
+    text = content.strip() if isinstance(content, str) else ""
+    # 일부 MaaS 응답은 사고 내용을 content 앞에 넣는다. 행동 JSON에 섞이지 않게 제거한다.
+    if "</think>" in text:
+        text = text.rsplit("</think>", 1)[1].strip()
+    elif text.startswith("<think>"):
+        text = ""
+    if finish_reason not in ("stop", ""):
         if finish_reason == "length":
-            raise AiError(
-                AiErrorKind.OUTPUT,
-                "모델 응답이 출력 토큰 한도(length)로 인해 잘렸습니다.",
-            )
+            raise AiError(AiErrorKind.OUTPUT, "모델 응답이 출력 토큰 한도(length)로 인해 잘렸습니다.")
+        raise AiError(AiErrorKind.OUTPUT, "Vertex AI 모델의 최종 응답이 정상 종료되지 않았습니다.")
+    if not text:
         raise AiError(AiErrorKind.OUTPUT, "Vertex OpenAPI 응답에 텍스트 내용이 없습니다.")
 
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
@@ -400,11 +410,13 @@ class GeminiProvider:
         vertex_auth: VertexAuthManager | None = None,
         http_client: httpx.AsyncClient | None = None,
         meta_by_credential: dict[str, dict[str, Any]] | None = None,
+        catalog: ModelCatalog | None = None,
     ) -> None:
         self.ai_studio_base_url = ai_studio_base_url.rstrip("/")
         self.vertex_auth = vertex_auth if vertex_auth is not None else VertexAuthManager(http_client=http_client)
         self._http_client = http_client
         self._meta_by_credential = meta_by_credential or {}
+        self.catalog = catalog if catalog is not None else load_catalog()
 
     @staticmethod
     def _is_vertex_request(req: ProviderRequest, secret: str) -> bool:
@@ -433,12 +445,12 @@ class GeminiProvider:
         except httpx.TimeoutException as exc:
             raise AiError(
                 AiErrorKind.TEMPORARY,
-                "Gemini API 요청 시간이 초과되었습니다.",
+                "AI API 요청 시간이 초과되었습니다.",
             ) from exc
         except httpx.HTTPError as exc:
             raise AiError(
                 AiErrorKind.TEMPORARY,
-                "Gemini API 네트워크 연결 중 일시 오류가 발생했습니다.",
+                "AI API 네트워크 연결 중 일시 오류가 발생했습니다.",
             ) from exc
 
     async def _get_json(
@@ -478,9 +490,9 @@ class GeminiProvider:
 
         if is_vertex:
             validate_vertex_model(clean_mid)
-            # meta 복사본을 만들어 요청별로 격리하며, 모델별 검증된 default_location이 있으면 반영
+            # 지갑 메타데이터는 보존하고 지원 모델의 호출 리전을 우선한다.
             req_meta = dict(meta) if meta else {}
-            if "location" not in req_meta and model_spec and getattr(model_spec, "default_location", None):
+            if model_spec and getattr(model_spec, "default_location", None):
                 req_meta["location"] = model_spec.default_location
 
             token, v_info = await self.vertex_auth.get_access_token(
@@ -537,8 +549,19 @@ class GeminiProvider:
             else build_gemini_payload(req, is_probe=False)
         )
         resp = await self._post_json(url, headers, payload, timeout_s=req.timeout_s)
-        if resp.status_code != 200:
-            raise classify_gemini_http_error(resp.status_code, resp.text)
+        if resp.status_code == 200:
+            _AI_LOG.info(
+                "AI HTTP response provider=%s model=%s status=200",
+                "vertex" if is_vertex else "gemini", req.model.model_id,
+            )
+        else:
+            _AI_LOG.warning(
+                "AI HTTP error provider=%s model=%s status=%d",
+                "vertex" if is_vertex else "gemini", req.model.model_id, resp.status_code,
+            )
+            if is_vertex and resp.status_code == 401:
+                self.vertex_auth.invalidate(secret)
+            raise self._classify_error(resp, is_vertex)
 
         try:
             data = resp.json()
@@ -631,7 +654,11 @@ class GeminiProvider:
 
         is_vertex = secret.strip().startswith("{")
         provider_name = "vertex" if is_vertex else "gemini"
-        spec = synthesize_dynamic_model(clean_mid, provider=provider_name)
+        spec = next((m for m in self.catalog.all()
+                     if m.endpoint == provider_name and (m.model_id == clean_mid or m.key == f"{provider_name}/{clean_mid}")), None)
+        if spec is None:
+            spec = synthesize_dynamic_model(clean_mid, provider=provider_name)
+        clean_mid = spec.model_id
         use_openapi = is_vertex and is_vertex_openapi_model(spec)
 
         url, headers = await self._prepare_url_and_headers(
@@ -645,7 +672,7 @@ class GeminiProvider:
 
         probe_req = ProviderRequest(
             model=spec,
-            reasoning=ReasoningLevel.LOW,
+            reasoning=ReasoningLevel.MEDIUM if is_vertex else ReasoningLevel.LOW,
             system="You are a readiness probe.",
             user="Reply with OK.",
             timeout_s=20.0,
@@ -657,9 +684,20 @@ class GeminiProvider:
         )
         resp = await self._post_json(url, headers, payload, timeout_s=20.0)
 
-        supports_reasoning = True
-        if resp.status_code != 200:
-            err = classify_gemini_http_error(resp.status_code, resp.text)
+        supports_reasoning = spec.supports_reasoning
+        if resp.status_code == 200:
+            _AI_LOG.info(
+                "AI HTTP response provider=%s model=%s status=200 probe=True",
+                "vertex" if is_vertex else "gemini", clean_mid,
+            )
+        else:
+            _AI_LOG.warning(
+                "AI HTTP error provider=%s model=%s status=%d",
+                "vertex" if is_vertex else "gemini", clean_mid, resp.status_code,
+            )
+            if is_vertex and resp.status_code == 401:
+                self.vertex_auth.invalidate(secret)
+            err = self._classify_error(resp, is_vertex)
             if err.is_reasoning_param_error:
                 # 추론 파라미터 미지원 모델인 경우 추론 설정을 제거하고 1회 재검증
                 fallback_req = ProviderRequest(
@@ -676,7 +714,7 @@ class GeminiProvider:
                 )
                 resp = await self._post_json(url, headers, fallback_payload, timeout_s=20.0)
                 if resp.status_code != 200:
-                    raise classify_gemini_http_error(resp.status_code, resp.text)
+                    raise self._classify_error(resp, is_vertex)
                 supports_reasoning = False
             else:
                 raise err
@@ -692,6 +730,23 @@ class GeminiProvider:
             parse_gemini_response(data, clean_mid, require_stop_reason=True)
         return DiscoveredModel(
             model_id=clean_mid,
-            display_name=clean_model_label(clean_mid),
+            display_name=spec.label if not spec.is_dynamic else clean_model_label(clean_mid),
             supports_reasoning=supports_reasoning,
         )
+
+    @staticmethod
+    def _classify_error(resp: httpx.Response, is_vertex: bool) -> AiError:
+        """공급자 응답 본문이나 자격증명을 노출하지 않고 MaaS 오류를 안내한다."""
+        error = classify_gemini_http_error(resp.status_code, resp.text)
+        if not is_vertex:
+            return error
+        messages = {
+            400: "Vertex AI 요청 옵션이 모델과 호환되지 않습니다(HTTP 400).",
+            401: "Vertex AI 인증이 만료되었거나 거부되었습니다. 다시 연결해 주세요(HTTP 401).",
+            403: "Vertex AI 모델 사용 설정 또는 서비스 계정 권한을 확인해 주세요(HTTP 403).",
+            404: "Vertex AI 모델 ID·리전 또는 모델 제공 여부를 확인해 주세요(HTTP 404).",
+            429: "Vertex AI 호출 한도 또는 가용 처리량을 초과했습니다(HTTP 429).",
+        }
+        return AiError(error.kind, messages.get(resp.status_code,
+                       f"Vertex AI 호출에 실패했습니다(HTTP {resp.status_code})."),
+                       is_reasoning_param_error=error.is_reasoning_param_error)

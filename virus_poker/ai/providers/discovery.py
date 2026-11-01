@@ -46,7 +46,7 @@ class ProviderRegistry:
         self.gemini = (
             gemini_provider
             if gemini_provider is not None
-            else GeminiProvider(vertex_auth=self.vertex_auth, http_client=http_client)
+            else GeminiProvider(vertex_auth=self.vertex_auth, http_client=http_client, catalog=self.catalog)
         )
         self.openai = (
             openai_provider
@@ -175,6 +175,12 @@ class ProviderRegistry:
             adapter = self.provider_for(prov)
 
         probed = await adapter.probe_model(clean_mid, secret, meta=meta)
+
+        # 내부 키가 API 모델명과 다른 기존 카탈로그 항목도 동일 모델로 유지한다.
+        for existing in self._static_models_for_provider(prov):
+            if existing.model_id == probed.model_id:
+                existing.supports_reasoning = probed.supports_reasoning
+                return existing
 
         candidate_keys = [f"{prov}/{probed.model_id}"]
         if probed.model_id.lower().startswith("xai/"):
