@@ -8,6 +8,7 @@ import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import com.viruspoker.ai.model.AiSeatInfo;
 import com.viruspoker.game.PixelUi;
@@ -34,20 +35,41 @@ public final class SeatProfileView extends LinearLayout {
         // 말풍선이 프로필 위로 삐져나와 그려지도록 자르지 않는다.
         setClipChildren(false);
         setClipToPadding(false);
-        // 최대 두 줄의 대사/상태 말풍선. 위 여백을 음수로 줘 프로필 위쪽 바깥에 겹치고 높이는 차지하지 않는다.
+        // 좌석 폭보다 넓게 줄바꿈한다. 별도 측정·배치로 본문 전체를 표시하고 좌석 크기는 유지한다.
         bubble = text(11, 0xFFECEFF1, false);
         bubble.setGravity(Gravity.CENTER);
-        bubble.setMaxLines(2);
-        bubble.setEllipsize(TextUtils.TruncateAt.END);
         bubble.setIncludeFontPadding(false);
         bubble.setPadding(dp(6), dp(6), dp(6), dp(6));
         PixelUi.apply(bubble, PixelUi.panel(getResources(), PixelUi.PanelTone.BLUE));
         bubble.setVisibility(INVISIBLE);
         bubble.setElevation(dp(16));
-        LayoutParams bubbleLp = new LayoutParams(-1, dp(40));
-        bubbleLp.topMargin = -dp(42);
-        bubbleLp.bottomMargin = dp(2);
-        addView(bubble, bubbleLp);
+        FrameLayout bubbleLayer = new FrameLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // 좌석 높이에 포함하지 않는 독립 레이어로 측정 결과가 본문 배치에 섞이지 않게 한다.
+                setMeasuredDimension(MeasureSpec.getSize(widthSpec), 0);
+                android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                float tableWidth = Math.min(metrics.widthPixels, metrics.heightPixels * 16f / 9f);
+                // 6인 테이블의 상단 세 좌석 간격을 고려해 작은 화면에서는 폭을 줄인다.
+                int width = Math.max(dp(112), Math.min(dp(176), (int) (tableWidth / 4)));
+                // 좁은 테이블에서도 상단 세 말풍선 사이 간격과 본문 읽기 크기를 함께 확보한다.
+                float textSize = width < dp(168) ? 10f : 11f;
+                if (Math.abs(bubble.getTextSize() - textSize * metrics.scaledDensity) > 0.5f) {
+                    bubble.setTextSize(textSize);
+                }
+                bubble.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            }
+
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                int x = (getWidth() - bubble.getMeasuredWidth()) / 2;
+                bubble.layout(x, -bubble.getMeasuredHeight() - dp(2),
+                        x + bubble.getMeasuredWidth(), -dp(2));
+            }
+        };
+        bubbleLayer.setClipChildren(false);
+        bubbleLayer.setClipToPadding(false);
+        bubbleLayer.addView(bubble, new FrameLayout.LayoutParams(-2, -2));
+        addView(bubbleLayer, new LayoutParams(-1, 0));
         LinearLayout identity = new LinearLayout(context);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         avatar = text(11, 0xFFFFD54F, true);
@@ -85,7 +107,10 @@ public final class SeatProfileView extends LinearLayout {
         subtitle.setVisibility(sub.isEmpty() ? GONE : VISIBLE);
         if (sub.isEmpty()) sub = "플레이어";
         String line = speech.isEmpty() ? hint : speech;
-        bubble.setText(line);
+        if (!line.contentEquals(bubble.getText())) {
+            bubble.setText(line);
+            requestLayout();
+        }
         bubble.setVisibility(line.isEmpty() ? INVISIBLE : VISIBLE);
         bubble.setTextColor(speech.isEmpty() ? 0xFFFFD54F : 0xFFECEFF1);
         setContentDescription(displayName + ", " + sub + (hint.isEmpty() ? "" : ", " + hint)

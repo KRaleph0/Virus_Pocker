@@ -14,7 +14,7 @@ import java.util.Map;
 
 /** 공개 좌석 프로필과 일시적 대사만 관리한다. 손패·관전자 속마음은 저장하지 않는다. */
 public final class InGamePresentation {
-    public static final long TALK_DURATION_MS = 4500;
+    public static final long TALK_DURATION_MS = 8000;
     private List<SeatInfo> seats = Collections.emptyList();
     private final Map<Integer, AiSeatInfo.ThinkingHint> hints = new HashMap<>();
     private final Map<Integer, Speech> speeches = new HashMap<>();
@@ -22,7 +22,12 @@ public final class InGamePresentation {
     private static final class Speech {
         final String text;
         final long expiresAt;
-        Speech(String text, long now) { this.text = text; expiresAt = now + TALK_DURATION_MS; }
+        Speech(String text, long now) {
+            this.text = text;
+            // 긴 대사에는 읽기 시간을 더 주되, 이전 턴 대사가 오래 남지는 않게 한다.
+            expiresAt = now + Math.min(12000, Math.max(TALK_DURATION_MS,
+                    3000L + text.codePointCount(0, text.length()) * 120L));
+        }
     }
 
     public void setSeats(List<SeatInfo> incoming) {

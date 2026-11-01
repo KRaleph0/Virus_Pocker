@@ -64,7 +64,16 @@ public class InGamePresentationTest {
         p.onEvent(event("TALK", "{\"player\":1,\"text\":\"새 대사\"}"), 200);
         p.setSeats(seats("READY"));
         assertEquals("새 대사", p.speech(1, 4600));
-        assertEquals("", p.speech(1, 4700));
+        assertEquals("새 대사", p.speech(1, 8199));
+        assertEquals("", p.speech(1, 8200));
+    }
+
+    @Test public void longSpeechGetsReadingTimeButExpiresWithinTwelveSeconds() throws Exception {
+        InGamePresentation p = presentation();
+        String text = String.join("", Collections.nCopies(80, "가"));
+        p.onEvent(event("TALK", "{\"player\":1,\"text\":\"" + text + "\"}"), 0);
+        assertEquals(text, p.speech(1, 11999));
+        assertEquals("", p.speech(1, 12000));
     }
 
     @Test public void disconnectAndNewSeatIdentityDoNotReplayOldSpeech() throws Exception {

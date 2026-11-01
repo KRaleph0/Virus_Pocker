@@ -774,16 +774,18 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void renderProfiles() {
         if (view == null || myProfile == null) return;
         boolean connected = !online || ServerConnection.get(this).state() == ServerConnection.State.CONNECTED;
-        boolean live = connected && foreground && view.phase != Phase.GAME_OVER && !busy();
+        // 공개 대사는 카드 연출 중에도 읽을 수 있게 유지한다. 다음 턴 힌트와 입력만 연출이 끝나야 켠다.
+        boolean speechVisible = connected && foreground && view.phase != Phase.GAME_OVER;
+        boolean live = speechVisible && !busy();
         long now = SystemClock.elapsedRealtime();
         for (Map.Entry<Integer, OpponentView> entry : seats.entrySet()) {
             int id = entry.getKey();
-            entry.getValue().bindProfile(nameOf(id), seatInfo(id), live ? presentation.speech(id, now) : "",
+            entry.getValue().bindProfile(nameOf(id), seatInfo(id), speechVisible ? presentation.speech(id, now) : "",
                     live ? presentation.hint(id) : "", live && presentation.thinking(id));
         }
         SeatInfo mine = seatInfo(view.you);
         myProfile.bind(isSpectator() ? nameOf(view.you) + " · 관전" : mine == null ? "나" : mine.nickname + " · 나", mine,
-                live ? presentation.speech(view.you, now) : "",
+                speechVisible ? presentation.speech(view.you, now) : "",
                 isSpectator() && live ? presentation.hint(view.you) : "",
                 isSpectator() && live && presentation.thinking(view.you));
         btnTalk.setEnabled(isSpectator() || (online && live && now - lastTalkAt >= 1500));

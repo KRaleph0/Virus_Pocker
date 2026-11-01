@@ -9,6 +9,8 @@
 | Claude | [Simple Icons 15.0.0](https://cdn.jsdelivr.net/npm/simple-icons@15.0.0/icons/claude.svg), 경로를 Android 벡터로 변환 |
 | GPT | [Simple Icons 15.0.0 OpenAI](https://cdn.jsdelivr.net/npm/simple-icons@15.0.0/icons/openai.svg), 경로를 Android 벡터로 변환 |
 | Grok | [Lobe Icons 원본](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/grok.svg), 경로를 Android 벡터로 변환, `Lobe-Icons-MIT.txt` 포함 |
+| GLM | 개발사 Z.ai 표시: [Lobe Icons Z.ai](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/zai.svg), Android 벡터로 변환, `Lobe-Icons-MIT.txt` 포함 |
+| Llama | 개발사 Meta 표시: [Lobe Icons Meta](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/meta.svg), Android 벡터로 변환, `Lobe-Icons-MIT.txt` 포함 |
 | generic | 프로젝트 기본 로봇 벡터 |
 
 Simple Icons는 [CC0-1.0](https://github.com/simple-icons/simple-icons/blob/15.0.0/LICENSE.md)으로 제공된다. 아이콘의 저작권 라이선스와 상표권은 별개다. OpenAI 표시는 [브랜드 지침](https://openai.com/brand/)을 따른다. 원본 경로는 유지하며 단색 로고는 어두운 배경에 맞는 색상으로 표시한다. 유료 Pixel UI 원본과 생성 리소스는 기존 로컬 빌드 경로를 사용하고 이 목록에 포함하지 않는다.

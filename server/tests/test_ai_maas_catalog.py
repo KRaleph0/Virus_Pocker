@@ -70,7 +70,7 @@ class MaasCatalogTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(model.verified_at)
             self.assertTrue(model.to_dict()["availability_note"])
             self.assertTrue(model.to_dict()["reasoning_note"])
-        self.assertEqual([m.icon_key for m in self.models], ["gpt", "deepseek", "generic", "generic", "generic"])
+        self.assertEqual([m.icon_key for m in self.models], ["gpt", "deepseek", "glm", "llama", "llama"])
 
     def test_medium_parameters_are_model_specific_and_immutable(self):
         for model in self.models:
