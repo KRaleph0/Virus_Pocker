@@ -19,8 +19,8 @@ import org.json.JSONObject;
 
 /**
  * 모드 선택(시작 화면).
- * - 위: 게임 이름·연결 상태, 프로필 칩(닉네임·계정·전적 — 누르면 프로필 화면), 설정(톱니 — AI 연결 설정 등).
- * - 본문: 왼쪽 글자 메뉴 — 온라인(공개방·방 생성·코드 입장) / 혼자 하기(봇 대기실) / 튜토리얼. 오른쪽은 비워 둔다.
+ * - 위: 게임 이름·연결 상태, 프로필 칩(닉네임·계정·전적 — 누르면 프로필 화면), 설정(톱니).
+ * - 본문: 왼쪽 게임하기 / 튜토리얼 / AI 등록 · 도감.
  * 계정 선택(구글 로그인 / 게스트)은 타이틀 화면에서 하고, 뒤로 가면 타이틀로 돌아간다.
  */
 public class MainActivity extends AppCompatActivity implements ServerConnection.Listener {
@@ -51,9 +51,9 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         PixelUi.boldText(avatar);
         PixelUi.apply(findViewById(R.id.profileChip), PixelUi.seat(getResources(), PixelUi.SeatTone.NORMAL));
 
-        menuItem(R.id.modeOnline, v -> startActivity(new Intent(this, OnlineActivity.class)));
-        menuItem(R.id.modeSolo, v -> startActivity(new Intent(this, SoloRoomActivity.class)));
+        menuItem(R.id.modePlay, v -> showPlayMenu());
         menuItem(R.id.modeTutorial, v -> say("튜토리얼은 준비 중입니다"));
+        menuItem(R.id.modeAi, v -> showAiMenu());
 
         findViewById(R.id.profileChip).setOnClickListener(v -> startActivity(new Intent(this, ProfileActivity.class)));
         findViewById(R.id.btnSettings).setOnClickListener(v -> showSettings());
@@ -149,13 +149,31 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
 
     // ---- 동작 ----
 
-    /** 설정(톱니): 지금은 AI 연결 설정. 소리·진동 등은 여기에 더한다. */
+    /** 온라인과 혼자 하기의 공통 진입. 기존 화면별 흐름은 유지한다. */
+    private void showPlayMenu() {
+        overlay.show(GameOverlay.Theme.PLAY, GameOverlay.Banner.NONE, null, getString(R.string.main_menu_play),
+                getString(R.string.main_menu_play_description), true,
+                new GameOverlay.Choice(getString(R.string.main_menu_solo), PixelUi.Tone.PURPLE,
+                        () -> startActivity(new Intent(this, SoloRoomActivity.class))),
+                new GameOverlay.Choice(getString(R.string.main_menu_online), PixelUi.Tone.BLUE,
+                        () -> startActivity(new Intent(this, OnlineActivity.class))),
+                new GameOverlay.Choice(getString(R.string.ai_menu_close), PixelUi.Tone.WHITE, null));
+    }
+
+    /** 메인 AI 메뉴: 지갑과 도감은 기존 연결·계정 상태를 공유한다. */
+    private void showAiMenu() {
+        overlay.show(GameOverlay.Theme.AI, GameOverlay.Banner.NONE, null, getString(R.string.ai_menu_title),
+                getString(R.string.ai_menu_description), true,
+                new GameOverlay.Choice(getString(R.string.ai_menu_wallet), PixelUi.Tone.GOLD,
+                        () -> startActivity(new Intent(this, AiSettingsActivity.class))),
+                new GameOverlay.Choice(getString(R.string.ai_menu_codex), PixelUi.Tone.TEAL,
+                        () -> startActivity(new Intent(this, AiCodexActivity.class))),
+                new GameOverlay.Choice(getString(R.string.ai_menu_close), PixelUi.Tone.WHITE, null));
+    }
+
+    /** 설정(톱니): 소리·진동 등 게임 환경 설정. */
     private void showSettings() {
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
-                new GameOverlay.Choice("AI 연결 설정", PixelUi.Tone.BLUE,
-                        () -> startActivity(new Intent(this, AiSettingsActivity.class))),
-                new GameOverlay.Choice("도감", PixelUi.Tone.PURPLE,
-                        () -> startActivity(new Intent(this, AiCodexActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
     }
 

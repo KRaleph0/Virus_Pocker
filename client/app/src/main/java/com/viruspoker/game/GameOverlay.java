@@ -38,6 +38,23 @@ public class GameOverlay extends FrameLayout {
     /** 배너 색. */
     public enum Banner { NONE, RED, GREEN }
 
+    /** 기존 안내창은 DEFAULT, 메인 메뉴만 용도별 테마를 명시한다. */
+    public enum Theme {
+        DEFAULT(PixelUi.PanelTone.GOLD, 0xFFFFD54F, 0xFF37474F),
+        PLAY(PixelUi.PanelTone.MUTED_BLUE, 0xFF83CDE1, 0xFF5BA9C3),
+        AI(PixelUi.PanelTone.GOLD, 0xFFFFD54F, 0xFFD6A649);
+
+        final PixelUi.PanelTone panelTone;
+        final int titleColor;
+        final int borderColor;
+
+        Theme(PixelUi.PanelTone panelTone, int titleColor, int borderColor) {
+            this.panelTone = panelTone;
+            this.titleColor = titleColor;
+            this.borderColor = borderColor;
+        }
+    }
+
     private final LinearLayout panel;
     private final TextView banner;
     private final TextView title;
@@ -64,13 +81,6 @@ public class GameOverlay extends FrameLayout {
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
         panel.setClickable(true);  // 패널 안을 눌러도 닫히지 않게
         panel.setPadding(dp(22), dp(18), dp(22), dp(18));
-        if (!PixelUi.apply(panel, PixelUi.panel(getResources(), PixelUi.PanelTone.GOLD))) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(PixelUi.PANEL_FILL);
-            bg.setCornerRadius(dp(14));
-            bg.setStroke(dp(1), 0xFF37474F);
-            panel.setBackground(bg);
-        }
         LayoutParams plp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(panel, plp);
 
@@ -81,6 +91,7 @@ public class GameOverlay extends FrameLayout {
 
         title = text(context, 17, 0xFFFFD54F, true);
         panel.addView(title, wrap(0, dp(6)));
+        applyTheme(Theme.DEFAULT);
 
         body = text(context, 14, 0xFFECEFF1, false);
         body.setGravity(Gravity.CENTER);
@@ -113,6 +124,13 @@ public class GameOverlay extends FrameLayout {
      */
     public void show(Banner bannerTone, String bannerText, String titleText, String bodyText,
                      boolean dismissOnOutside, Choice... choices) {
+        show(Theme.DEFAULT, bannerTone, bannerText, titleText, bodyText, dismissOnOutside, choices);
+    }
+
+    /** 테마는 매번 새로 적용하여 같은 안내창의 다음 호출에 색이 남지 않게 한다. */
+    public void show(Theme theme, Banner bannerTone, String bannerText, String titleText, String bodyText,
+                     boolean dismissOnOutside, Choice... choices) {
+        applyTheme(theme);
         this.dismissOnOutside = dismissOnOutside;
         setPart(title, titleText);
         setPart(body, bodyText);
@@ -141,6 +159,10 @@ public class GameOverlay extends FrameLayout {
             PixelUi.boldText(b);
             b.setMinWidth(dp(84));
             b.setMinimumWidth(dp(84));
+            if (theme != Theme.DEFAULT) {
+                b.setMinHeight(dp(48));
+                b.setMinimumHeight(dp(48));
+            }
             b.setPadding(dp(16), dp(6), dp(16), dp(8));
             b.setStateListAnimator(null);
             PixelUi.apply(b, PixelUi.button(getResources(), c.tone));
@@ -177,6 +199,17 @@ public class GameOverlay extends FrameLayout {
 
     public boolean isShowing() {
         return getVisibility() == VISIBLE;
+    }
+
+    private void applyTheme(Theme theme) {
+        title.setTextColor(theme.titleColor);
+        if (!PixelUi.apply(panel, PixelUi.panel(getResources(), theme.panelTone))) {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(PixelUi.PANEL_FILL);
+            bg.setCornerRadius(dp(14));
+            bg.setStroke(dp(1), theme.borderColor);
+            panel.setBackground(bg);
+        }
     }
 
     private static void setPart(TextView tv, String text) {

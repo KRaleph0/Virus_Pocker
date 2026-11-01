@@ -68,6 +68,11 @@ public final class PixelFrame {
     }
 
     public void draw(Canvas canvas, RectF bounds, int scale) {
+        draw(canvas, bounds, scale, PAINT);
+    }
+
+    /** 캐시된 원본은 공유하되 색상은 호출한 Drawable의 Paint에만 적용한다. */
+    void draw(Canvas canvas, RectF bounds, int scale, Paint paint) {
         if (!isAvailable()) return;
         int w = bitmap.getWidth(), h = bitmap.getHeight();
         float l = left * scale, t = top * scale, r = right * scale, b = bottom * scale;
@@ -80,7 +85,7 @@ public final class PixelFrame {
                 src.set(sx[j], sy[i], sx[j + 1], sy[i + 1]);
                 dst.set(dx[j], dy[i], dx[j + 1], dy[i + 1]);
                 if (src.width() > 0 && src.height() > 0 && dst.width() > 0 && dst.height() > 0) {
-                    canvas.drawBitmap(bitmap, src, dst, PAINT);
+                    canvas.drawBitmap(bitmap, src, dst, paint);
                 }
             }
         }

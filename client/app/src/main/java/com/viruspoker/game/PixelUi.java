@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -24,10 +26,10 @@ import com.viruspoker.R;
  */
 public final class PixelUi {
     /** 버튼 색. */
-    public enum Tone { BLUE, RED, PURPLE, WHITE }
+    public enum Tone { BLUE, RED, PURPLE, WHITE, GOLD, TEAL }
 
     /** 디지털 패널 색. */
-    public enum PanelTone { BLACK, BLUE, GOLD }
+    public enum PanelTone { BLACK, BLUE, GOLD, MUTED_BLUE }
 
     /** 좌석 상태. */
     public enum SeatTone { NORMAL, ACTIVE, TARGET, HOLDING }
@@ -61,9 +63,18 @@ public final class PixelUi {
 
     /** 디지털 패널 (48x48, 모서리 장식 12픽셀). 안쪽은 바탕색으로 채운다. */
     public static Drawable panel(Resources res, PanelTone tone) {
-        int id = tone == PanelTone.BLUE ? R.drawable.pixel_panel_digital_blue
+        int id = tone == PanelTone.BLUE || tone == PanelTone.MUTED_BLUE ? R.drawable.pixel_panel_digital_blue
                 : tone == PanelTone.GOLD ? R.drawable.pixel_panel_digital_gold : R.drawable.pixel_panel_digital;
-        return drawable(res, PixelFrame.of(res, id, 12, 12, 12, 12), 3, PANEL_FILL);
+        Drawable bg = drawable(res, PixelFrame.of(res, id, 12, 12, 12, 12), 3, PANEL_FILL);
+        if (bg != null && tone == PanelTone.MUTED_BLUE) {
+            ColorMatrix colors = new ColorMatrix();
+            colors.setSaturation(0.7f);
+            ColorMatrix brightness = new ColorMatrix();
+            brightness.setScale(0.85f, 0.85f, 0.85f, 1f);
+            colors.postConcat(brightness);
+            bg.setColorFilter(new ColorMatrixColorFilter(colors));
+        }
+        return bg;
     }
 
     /** 상대 좌석 테두리 (48x48 PanelOutlined, 둥근 모서리 6픽셀). */
@@ -84,6 +95,8 @@ public final class PixelUi {
         switch (tone) {
             case RED: normal = R.drawable.pixel_btn_red; pressed = R.drawable.pixel_btn_red_pressed; break;
             case PURPLE: normal = R.drawable.pixel_btn_purple; pressed = R.drawable.pixel_btn_purple_pressed; break;
+            case GOLD:
+            case TEAL:
             case WHITE: normal = R.drawable.pixel_btn_white; pressed = R.drawable.pixel_btn_white_pressed; break;
             default: normal = R.drawable.pixel_btn_blue; pressed = R.drawable.pixel_btn_blue_pressed; break;
         }
@@ -91,11 +104,29 @@ public final class PixelUi {
         Drawable down = drawable(res, PixelFrame.of(res, pressed, 6, 6, 6, 6), 0, 0);
         Drawable off = drawable(res, PixelFrame.of(res, R.drawable.pixel_btn_disabled, 6, 6, 6, 6), 0, 0);
         if (up == null || down == null || off == null) return null;
+        if (tone == Tone.GOLD || tone == Tone.TEAL) {
+            ColorFilter palette = borderPalette(tone == Tone.GOLD ? 0xFFB9955B : 0xFF30B5A5);
+            up.setColorFilter(palette);
+            down.setColorFilter(palette);
+        }
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{-android.R.attr.state_enabled}, off);
         states.addState(new int[]{android.R.attr.state_pressed}, down);
         states.addState(new int[]{}, up);
         return states;
+    }
+
+    /** 검정은 0으로 보존하고 밝은 테두리만 지정 색으로 변환한다. 투명도와 명암은 유지한다. */
+    private static ColorFilter borderPalette(int color) {
+        float r = ((color >> 16) & 255) / 255f;
+        float g = ((color >> 8) & 255) / 255f;
+        float b = (color & 255) / 255f;
+        return new ColorMatrixColorFilter(new float[]{
+                .213f * r, .715f * r, .072f * r, 0, 0,
+                .213f * g, .715f * g, .072f * g, 0, 0,
+                .213f * b, .715f * b, .072f * b, 0, 0,
+                0, 0, 0, 1, 0
+        });
     }
 
     /** 창 본문 (PanelLarge 48x48: 둥근 회색 테두리 2픽셀, 안쪽 검정). */
@@ -138,6 +169,7 @@ public final class PixelUi {
         private final int scale;
         private final int fillInset;
         private final Paint fill = new Paint();
+        private final Paint sprite = new Paint();
         private final RectF rect = new RectF();
 
         FrameDrawable(PixelFrame frame, int scale, int fillInset, int fillColor) {
@@ -145,6 +177,9 @@ public final class PixelUi {
             this.scale = scale;
             this.fillInset = fillInset;
             fill.setColor(fillColor);
+            sprite.setFilterBitmap(false);
+            sprite.setAntiAlias(false);
+            sprite.setDither(false);
         }
 
         @Override
@@ -156,7 +191,7 @@ public final class PixelUi {
                 canvas.drawRect(rect, fill);
             }
             rect.set(b);
-            frame.draw(canvas, rect, scale);
+            frame.draw(canvas, rect, scale, sprite);
         }
 
         @Override
@@ -165,6 +200,8 @@ public final class PixelUi {
 
         @Override
         public void setColorFilter(ColorFilter colorFilter) {
+            sprite.setColorFilter(colorFilter);
+            invalidateSelf();
         }
 
         @Override

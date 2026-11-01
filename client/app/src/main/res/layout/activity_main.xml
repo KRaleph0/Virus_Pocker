@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 로비(시작 화면): 위 — 연결 상태 / 프로필 칩(누르면 프로필) · 설정(톱니),
-     본문 — 왼쪽 글자 메뉴: 온라인 / 혼자 하기 / 튜토리얼. 16:9 안전영역. 로그인은 타이틀에서 -->
+     본문 — 왼쪽 게임하기 / 튜토리얼 / AI 등록 · 도감. 16:9 안전영역. 로그인은 타이틀에서 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -105,7 +105,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 본문: 왼쪽 글자 메뉴. 오른쪽은 여백으로 비워 둔다 -->
+        <!-- 본문: 왼쪽 게임 모드 -->
         <LinearLayout
             android:id="@+id/modeMenu"
             android:layout_width="wrap_content"
@@ -118,7 +118,7 @@
             app:layout_constraintTop_toBottomOf="@id/profileChip">
 
             <TextView
-                android:id="@+id/modeOnline"
+                android:id="@+id/modePlay"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:clickable="true"
@@ -126,20 +126,7 @@
                 android:paddingTop="8dp"
                 android:paddingEnd="32dp"
                 android:paddingBottom="8dp"
-                android:text="온라인"
-                android:textColor="@color/menu_text"
-                android:textSize="30sp" />
-            <TextView
-                android:id="@+id/modeSolo"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingTop="8dp"
-                android:paddingEnd="32dp"
-                android:paddingBottom="8dp"
-                android:text="혼자 하기"
+                android:text="@string/main_menu_play"
                 android:textColor="@color/menu_text"
                 android:textSize="30sp" />
             <TextView
@@ -152,7 +139,20 @@
                 android:paddingTop="8dp"
                 android:paddingEnd="32dp"
                 android:paddingBottom="8dp"
-                android:text="튜토리얼"
+                android:text="@string/main_menu_tutorial"
+                android:textColor="@color/menu_text"
+                android:textSize="30sp" />
+            <TextView
+                android:id="@+id/modeAi"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingTop="8dp"
+                android:paddingEnd="32dp"
+                android:paddingBottom="8dp"
+                android:text="@string/ai_menu_entry"
                 android:textColor="@color/menu_text"
                 android:textSize="30sp" />
         </LinearLayout>
