@@ -213,6 +213,9 @@ async def run_probe_workflow(
 
     # 2. 단건 모델 검증 (probe 또는 all)
     spec: ModelSpec | None = registry.catalog.get(full_key)
+    if spec is None:
+        spec = next((m for m in registry.catalog.all()
+                     if m.endpoint == prov and m.model_id == target_model), None)
     if mode in ("probe", "all") or spec is None:
         print(f"\n[2] 단건 모델 직접 검증(Probe) 실행 중: {full_key} ...")
         t0 = time.perf_counter()

@@ -1,4 +1,5 @@
 <resources>
+    <string name="ai_codex_status_connected">연결됨</string>
     <string name="app_name">바이러스 포커</string>
     <string name="trust">진짜</string>
     <string name="doubt">가짜</string>

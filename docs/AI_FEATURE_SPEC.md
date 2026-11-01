@@ -554,7 +554,7 @@ class CredentialStore(Protocol):
 
 ### 12.1 정적 카탈로그 (`models.json`)
 
-우리가 직접 파라미터와 성능을 검증한 추천 모델 목록 (`gemini/gemini-3.8-flash`, `vertex/gemini-4-argon`, `vertex/gemini-3.8-flash`, `vertex/grok-4.7`, `vertex/deepseek-v4.1-flash-1017`, `vertex/claude-fable-5-1`, `vertex/claude-opus-5-5`, `vertex/claude-sonnet-5-5`, `vertex/claude-haiku-5-5`, `anthropic/claude-fable-5-1`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-5-5`, `openai/gpt-6.1-sol`, `openai/gpt-6-astra`, `openai/gpt-6-luna` 등).
+앱에서 지원하는 모델의 표시 정보와 호출 설정 목록이다. 카탈로그 등재와 실제 프로젝트의 호출 성공은 별개이며, 미검증 모델의 `verified_at`은 `null`로 둔다. 서비스 계정 토큰 발급 성공만으로 개별 모델의 권한·가용성을 검증했다고 표시하지 않는다.
 
 ```json
 {
@@ -575,6 +575,24 @@ class CredentialStore(Protocol):
   "doc_url": "https://..."
 }
 ```
+
+#### Vertex MaaS 모델 설정
+
+| 표시 이름 | API 모델 ID | 호출 리전 | 기본 추론 매핑 |
+|---|---|---|---|
+| GPT OSS 120B | `openai/gpt-oss-120b-maas` | `global` | `reasoning_effort: medium` |
+| DeepSeek V4.1 Flash | `deepseek-ai/deepseek-v4.1-flash-maas` | `global` | 공급자 기본값, 버전별 조절 옵션 추가 확인 필요 |
+| GLM 5.2 | `zai-org/glm-5.2-maas` | `global` | `chat_template_kwargs.enable_thinking: true`, 강도 단계 없음 |
+| Llama 4 Scout | `meta/llama-4-scout-17b-16e-instruct-maas` | `us-east5` | 추론 옵션 미전송 |
+| Llama 4 Maverick | `meta/llama-4-maverick-17b-128e-instruct-maas` | `us-east5` | 추론 옵션 미전송 |
+
+- 위 모델은 `provider/endpoint=vertex`, `api_style=openai_chat_completions`를 사용한다. 브랜드 아이콘은 라우팅과 독립적이며, GLM·Llama는 기존 `generic` 아이콘을 사용한다.
+- `default_location`이 지정된 지원 모델은 지갑의 기본 리전보다 모델 설정을 우선한다. 하나의 서비스 계정으로 글로벌 모델과 Llama를 함께 사용할 수 있다. 지정되지 않은 모델은 기존 리전 입력을 따른다.
+- DeepSeek 내부 키 `vertex/deepseek-v4.1-flash-1017`은 기존 지갑·전적 참조 호환을 위해 유지한다. 실제 API에는 날짜 없는 위 ID를 전송한다.
+- 단건 검증과 게임 호출은 동일한 카탈로그 설정을 사용한다. GPT OSS·GLM 등 사고 모델의 단건 검증 출력 상한은 사고 토큰을 포함해 2,048이며, 정상 종료된 최종 `content`만 유효하다. `reasoning_content`와 `think` 블록은 게임 행동이나 관전 대사로 사용하지 않는다.
+- `reasoning_note`, `availability_note`는 `ai_models.models[]` 및 단건 검증의 모델 객체에 추가되는 선택적 문자열이다. 구형 서버 응답에서는 빈 문자열로 처리하며 도감 상세에서 추론 차이와 호출 권한 확인 필요성을 안내한다.
+- 프리뷰 제공 기간과 프로젝트의 모델 사용 권한은 실제 단건 호출로 별도 확인한다. 도감의 선택 가능 상태나 인증 연결 상태는 실제 게임 턴 성공을 뜻하지 않는다.
+- 근거: [Google MaaS 추론 옵션](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/capabilities/thinking), [DeepSeek V4.1 Flash](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/deepseek/deepseek-v41-flash), [GLM 5.2](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/zaiorg/glm-52), [Llama 4 Scout](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/llama/llama4-scout).
 
 ### 12.2 동적 감지 및 Direct Probe 모델 사양 합성 (`DynamicModelSpec`)
 

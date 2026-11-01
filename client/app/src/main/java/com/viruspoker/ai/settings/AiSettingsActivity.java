@@ -17,6 +17,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -47,6 +49,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.ArrayList;
 
 /**
  * 설정 &gt; AI 연결 화면 액티비티 (4-3 단계).
@@ -620,7 +623,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
         // 2행: 사용 가능 모델 목록
         List<ModelInfo> models = cred.resolveModels(currentCatalog);
-        StringBuilder modelSb = new StringBuilder("사용 가능 모델 (" + models.size() + "개): ");
+        StringBuilder modelSb = new StringBuilder(("vertex".equals(cred.provider) ? "연결된 모델 (" : "사용 가능 모델 (")
+                + models.size() + "개): ");
         if (models.isEmpty()) {
             modelSb.append("없음 ([모델 직접 검증]으로 추가 가능)");
         } else {
@@ -636,6 +640,10 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         );
         mLp.topMargin = dp(6);
         card.addView(modelsTv, mLp);
+        if ("vertex".equals(cred.provider)) {
+            card.addView(makeText("인증 연결과 모델 호출 권한은 별개입니다. 사용할 모델을 직접 검증해 주세요.",
+                    12, COLOR_HINT, false));
+        }
 
         // 3행: 오늘 사용량 및 한도 설정
         String usageLine = "오늘 호출: " + cred.usageToday.dailyCalls
@@ -687,19 +695,47 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         box.setPadding(pad, pad, pad, pad);
 
         TextView guide = makeText(
-                "카탈로그 외 신규 모델이나 Vertex AI 파트너 모델 ID를 입력하면 1회 단건 호출로 응답 및 추론 호환 여부를 검증한 뒤 사용 가능 목록에 추가합니다.\n"
-                        + "• 예시: xai/grok-4.7, deepseek-ai/deepseek-v4.1-flash-1017-maas, gemini-4-argon, claude-fable-5-1, gpt-6-astra",
+                "모델을 선택하거나 ID를 입력해 실제 응답을 확인합니다. 호출 요금이 발생할 수 있으며, 추론 옵션이 호환되지 않으면 한 번 더 호출할 수 있습니다.\n"
+                        + "Vertex 지원 모델은 모델에 맞는 리전이 자동 적용됩니다.",
                 12, COLOR_TEXT_DIM, false
         );
         box.addView(guide);
 
         final EditText modelIdInput = new EditText(this);
-        modelIdInput.setHint("모델 ID 입력 (예: xai/grok-4.7, claude-fable-5-1, gpt-6-astra)");
+        modelIdInput.setHint("모델 ID 입력 (예: openai/gpt-oss-120b-maas)");
         modelIdInput.setSingleLine(true);
         box.addView(modelIdInput);
 
+        // 정적 지원 모델을 골라 검증할 수 있게 하되 직접 입력도 유지한다.
+        if (currentCatalog != null) {
+            final List<ModelInfo> probeModels = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            labels.add("지원 모델 선택 (또는 직접 입력)");
+            for (ModelInfo model : currentCatalog.models) {
+                if (!model.isDynamic && cred.provider.equals(model.provider)) {
+                    probeModels.add(model);
+                    labels.add(model.label);
+                }
+            }
+            Spinner picker = new Spinner(this);
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                    android.R.layout.simple_spinner_item, labels);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            picker.setAdapter(adapter);
+            picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                    if (position > 0) modelIdInput.setText(probeModels.get(position - 1).key);
+                }
+
+                @Override
+                public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+            });
+            box.addView(picker);
+        }
+
         final EditText locInput = new EditText(this);
-        locInput.setHint("리전 (선택, 기본 global)");
+        locInput.setHint("지원 목록 외 모델의 리전 (기본 global)");
         locInput.setSingleLine(true);
         String currentLoc = cred.publicMeta.get("location");
         if (currentLoc != null) {
@@ -709,9 +745,11 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             box.addView(locInput);
         }
 
+        ScrollView probeScroll = new ScrollView(this);
+        probeScroll.addView(box);
         new AlertDialog.Builder(this)
                 .setTitle("단건 모델 직접 검증 (" + cred.alias + ")")
-                .setView(box)
+                .setView(probeScroll)
                 .setPositiveButton("검증 및 추가", (d, w) -> {
                     String mid = modelIdInput.getText() != null ? modelIdInput.getText().toString() : "";
                     String loc = locInput.getText() != null ? locInput.getText().toString() : "";

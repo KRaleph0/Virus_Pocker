@@ -555,7 +555,7 @@ public final class AiCodexActivity extends AppCompatActivity
 
         // 상태 배지
         TextView badge = new TextView(this);
-        badge.setText(formatBadgeText(row.state));
+        badge.setText(formatModelBadgeText(row));
         badge.setTextColor(formatBadgeColor(row.state));
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         PixelUi.boldText(badge);
@@ -863,9 +863,13 @@ public final class AiCodexActivity extends AppCompatActivity
 
         String sb = "• 접속 방식: " + formatProviderDisplayName(row.model.provider) + "\n" +
                 "• 모델 식별자: " + row.model.key + "\n" +
-                "• 현재 상태: " + formatBadgeText(row.state) + "\n" +
-                "• 추론(Reasoning): " + (row.model.supportsReasoning ? "지원" : "기본") + "\n" +
+                "• 현재 상태: " + formatModelBadgeText(row) + "\n" +
+                "• 추론: " + (!row.model.reasoningNote.isEmpty() ? row.model.reasoningNote
+                        : row.model.supportsReasoning ? "지원" : "기본") + "\n" +
                 "• 분류 티어: " + row.model.tier;
+        if (!row.model.availabilityNote.isEmpty()) {
+            sb += "\n\n" + row.model.availabilityNote;
+        }
         details.setText(sb);
         box.addView(details);
 
@@ -906,9 +910,13 @@ public final class AiCodexActivity extends AppCompatActivity
 
         box.addView(btnBar);
 
+        ScrollView detailScroll = new ScrollView(this);
+        detailScroll.setFillViewport(false);
+        detailScroll.addView(box);
         FrameLayout.LayoutParams boxLp = new FrameLayout.LayoutParams(
                 dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        overlayContainer.addView(box, boxLp);
+        boxLp.setMargins(dp(16), dp(16), dp(16), dp(16));
+        overlayContainer.addView(detailScroll, boxLp);
         overlayContainer.setVisibility(View.VISIBLE);
     }
 
@@ -942,6 +950,13 @@ public final class AiCodexActivity extends AppCompatActivity
             case NEEDS_KEY:
             default: return getString(R.string.ai_codex_status_needs_key);
         }
+    }
+
+    private String formatModelBadgeText(AiCodexState.ModelRow row) {
+        if ("vertex".equals(row.model.provider) && row.state == AiCodexState.AccessState.AVAILABLE) {
+            return getString(R.string.ai_codex_status_connected);
+        }
+        return formatBadgeText(row.state);
     }
 
     private int formatBadgeColor(AiCodexState.AccessState state) {

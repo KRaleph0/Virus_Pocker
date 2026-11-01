@@ -37,6 +37,8 @@ class ModelSpec:
     is_dynamic: bool = False
     api_style: str = "gemini_generate_content"
     default_location: str | None = None
+    reasoning_note: str = ""
+    availability_note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +49,8 @@ class ModelSpec:
             "supports_reasoning": self.supports_reasoning,
             "is_dynamic": self.is_dynamic,
             "tier": self.tier,
+            "reasoning_note": self.reasoning_note,
+            "availability_note": self.availability_note,
         }
 
 
@@ -149,6 +153,8 @@ def load_catalog(path: str | Path | None = None) -> ModelCatalog:
                 is_dynamic=False,
                 api_style=api_style,
                 default_location=item.get("default_location"),
+                reasoning_note=item.get("reasoning_note", ""),
+                availability_note=item.get("availability_note", ""),
             )
         )
 
@@ -168,6 +174,8 @@ def clean_model_label(model_id: str) -> str:
         name = name[len("openai/"):]
     elif name.lower().startswith("z-ai/"):
         name = name[len("z-ai/"):]
+    elif name.lower().startswith("zai-org/"):
+        name = name[len("zai-org/"):]
     if name.lower().endswith("-maas"):
         name = name[:-5]
 

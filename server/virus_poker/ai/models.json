@@ -159,13 +159,15 @@
     "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models"
   },
   {
-    "key": "vertex/deepseek-v4.1-flash-1017",
+    "key": "vertex/openai/gpt-oss-120b-maas",
     "provider": "vertex",
     "endpoint": "vertex",
-    "model_id": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
-    "label": "DeepSeek 4.1 Flash (1017)",
-    "icon_key": "deepseek",
+    "model_id": "openai/gpt-oss-120b-maas",
+    "label": "GPT OSS 120B",
+    "icon_key": "gpt",
     "tier": "standard",
+    "api_style": "openai_chat_completions",
+    "default_location": "global",
     "reasoning": {
       "low": {
         "reasoning_effort": "low"
@@ -177,13 +179,132 @@
         "reasoning_effort": "high"
       }
     },
+    "supports_reasoning": true,
+    "reasoning_note": "중간(medium) 추론을 사용합니다.",
+    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
+    "timeout_s": {
+      "low": 25,
+      "medium": 75,
+      "high": 40
+    },
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/openai/gpt-oss-120b"
+  },
+  {
+    "key": "vertex/deepseek-v4.1-flash-1017",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "deepseek-ai/deepseek-v4.1-flash-maas",
+    "label": "DeepSeek V4.1 Flash",
+    "icon_key": "deepseek",
+    "tier": "standard",
+    "api_style": "openai_chat_completions",
+    "default_location": "global",
+    "reasoning": {
+      "low": {},
+      "medium": {},
+      "high": {}
+    },
+    "supports_reasoning": true,
+    "reasoning_note": "공급자 기본 추론을 사용합니다. 이 버전의 추론 조절 옵션은 확인 중입니다.",
+    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
     "timeout_s": {
       "low": 25,
       "medium": 35,
       "high": 40
     },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models"
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/deepseek/deepseek-v41-flash"
+  },
+  {
+    "key": "vertex/zai-org/glm-5.2-maas",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "zai-org/glm-5.2-maas",
+    "label": "GLM 5.2",
+    "icon_key": "generic",
+    "tier": "standard",
+    "api_style": "openai_chat_completions",
+    "default_location": "global",
+    "reasoning": {
+      "low": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      },
+      "medium": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      },
+      "high": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    "supports_reasoning": true,
+    "reasoning_note": "사고 모드를 사용합니다. 중간(medium) 단계의 별도 조절은 지원하지 않습니다.",
+    "availability_note": "프리뷰 모델로 제공 여부가 바뀔 수 있습니다. 사용 전 모델 직접 검증을 진행해 주세요. 서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/zaiorg/glm-52"
+  },
+  {
+    "key": "vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "meta/llama-4-scout-17b-16e-instruct-maas",
+    "label": "Llama 4 Scout",
+    "icon_key": "generic",
+    "tier": "standard",
+    "api_style": "openai_chat_completions",
+    "default_location": "us-east5",
+    "reasoning": {
+      "low": {},
+      "medium": {},
+      "high": {}
+    },
+    "supports_reasoning": false,
+    "reasoning_note": "기본 응답 모드를 사용합니다. 추론 수준 조절 옵션은 전송하지 않습니다.",
+    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/llama/llama4-scout"
+  },
+  {
+    "key": "vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "meta/llama-4-maverick-17b-128e-instruct-maas",
+    "label": "Llama 4 Maverick",
+    "icon_key": "generic",
+    "tier": "standard",
+    "api_style": "openai_chat_completions",
+    "default_location": "us-east5",
+    "reasoning": {
+      "low": {},
+      "medium": {},
+      "high": {}
+    },
+    "supports_reasoning": false,
+    "reasoning_note": "기본 응답 모드를 사용합니다. 추론 수준 조절 옵션은 전송하지 않습니다.",
+    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/llama/llama4-maverick"
   },
   {
     "key": "vertex/claude-fable-5-1",

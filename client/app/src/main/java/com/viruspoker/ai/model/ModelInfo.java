@@ -18,6 +18,8 @@ public final class ModelInfo {
     public final boolean supportsReasoning;
     public final boolean isDynamic;
     public final String tier;
+    public final String reasoningNote;
+    public final String availabilityNote;
 
     public ModelInfo(
             String key,
@@ -28,6 +30,12 @@ public final class ModelInfo {
             boolean isDynamic,
             String tier
     ) {
+        this(key, label, provider, iconKey, supportsReasoning, isDynamic, tier, "", "");
+    }
+
+    public ModelInfo(String key, String label, String provider, String iconKey,
+                     boolean supportsReasoning, boolean isDynamic, String tier,
+                     String reasoningNote, String availabilityNote) {
         this.key = key != null ? key : "";
         this.label = label != null && !label.isEmpty() ? label : this.key;
         this.provider = provider != null ? provider : "";
@@ -35,6 +43,8 @@ public final class ModelInfo {
         this.supportsReasoning = supportsReasoning;
         this.isDynamic = isDynamic;
         this.tier = tier != null && !tier.isEmpty() ? tier : "flagship";
+        this.reasoningNote = reasoningNote != null ? reasoningNote : "";
+        this.availabilityNote = availabilityNote != null ? availabilityNote : "";
     }
 
     /** JSON 객체 맵으로부터 {@link ModelInfo}를 생성한다. */
@@ -49,7 +59,8 @@ public final class ModelInfo {
         boolean supportsReasoning = AiJson.bool(map, "supports_reasoning", false);
         boolean isDynamic = AiJson.bool(map, "is_dynamic", false);
         String tier = AiJson.str(map, "tier", "flagship");
-        return new ModelInfo(key, label, provider, iconKey, supportsReasoning, isDynamic, tier);
+        return new ModelInfo(key, label, provider, iconKey, supportsReasoning, isDynamic, tier,
+                AiJson.str(map, "reasoning_note", ""), AiJson.str(map, "availability_note", ""));
     }
 
     /** 단일 모델 JSON 문자열을 파싱한다. */
@@ -99,12 +110,15 @@ public final class ModelInfo {
                 && Objects.equals(label, that.label)
                 && Objects.equals(provider, that.provider)
                 && Objects.equals(iconKey, that.iconKey)
-                && Objects.equals(tier, that.tier);
+                && Objects.equals(tier, that.tier)
+                && Objects.equals(reasoningNote, that.reasoningNote)
+                && Objects.equals(availabilityNote, that.availabilityNote);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(key, label, provider, iconKey, supportsReasoning, isDynamic, tier);
+        return Objects.hash(key, label, provider, iconKey, supportsReasoning, isDynamic, tier,
+                reasoningNote, availabilityNote);
     }
 
     /**
