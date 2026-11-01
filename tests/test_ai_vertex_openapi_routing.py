@@ -47,7 +47,7 @@ class VertexOpenApiRoutingTest(unittest.IsolatedAsyncioTestCase):
         """동적 모델 합성 시 provider와 model_id에 따라 api_style과 icon_key가 올바르게 설정된다."""
         spec_llama = synthesize_dynamic_model("meta/llama-4-maverick", provider="vertex")
         self.assertEqual(spec_llama.api_style, "openai_chat_completions")
-        self.assertEqual(spec_llama.icon_key, "generic")
+        self.assertEqual(spec_llama.icon_key, "llama")
 
         spec_gpt_oss = synthesize_dynamic_model("openai/gpt-oss-120b", provider="vertex")
         self.assertEqual(spec_gpt_oss.api_style, "openai_chat_completions")

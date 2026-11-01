@@ -11,7 +11,7 @@ from .levels import ReasoningLevel
 
 VALID_PROVIDERS = {"openai", "anthropic", "gemini", "vertex"}
 VALID_ENDPOINTS = {"openai", "anthropic", "gemini", "vertex"}
-VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "deepseek", "generic"}
+VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "deepseek", "glm", "llama", "generic"}
 VALID_API_STYLES = {
     "gemini_generate_content",
     "openai_chat_completions",
@@ -220,6 +220,10 @@ def determine_icon_key(model_id: str, provider: str) -> str:
         return "grok"
     if "deepseek" in mid or mid.startswith("deepseek-ai/"):
         return "deepseek"
+    if "glm" in mid or mid.startswith("zai-org/"):
+        return "glm"
+    if "llama" in mid or mid.startswith("meta/"):
+        return "llama"
     if "gemini" in mid or (p == "gemini" and "gpt" not in mid):
         return "gemini"
     if "claude" in mid or p == "anthropic":
