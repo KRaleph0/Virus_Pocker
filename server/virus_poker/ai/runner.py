@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import inspect
+import logging
+import os
 import random
 import time
 from typing import Any, Awaitable, Callable
@@ -31,6 +33,7 @@ from .levels import ReasoningLevel
 from .limits import Allowed, LimitConfig, LimitReached, UsageLimiter
 from .parse import ParseError, parse_action
 from .prompt import build_prompt
+from .prompt_compact import build_compact_prompt
 from .providers.base import Provider, ProviderRequest, ProviderResult
 from .seat import AiPersona, AiSeat, AiSeatStatus
 
@@ -39,6 +42,10 @@ DEFAULT_DEADLINE_S = 45.0
 SAFETY_MARGIN_S = 3.0
 MAX_CONSECUTIVE_FAILURES = 3
 MAX_EVENT_HISTORY = 60
+# 남은 턴 시간이 매우 짧을 때에는 실패한 HTTP 요청을 즉시 재발급하지 않는다.
+# 제한된 시간이면 이번 턴만 규칙 봇이 처리하고 다음 턴에서 다시 LLM을 시도한다.
+MIN_TEMPORARY_RETRY_BUDGET_S = 12.0
+_AI_LOG = logging.getLogger("virus_poker.ai.runner")
 
 
 def compute_thinking_hint(
@@ -641,6 +648,13 @@ class AiRunner:
         if ai_sid:
             self._emit_status_hint(ai_sid, st, view)
         if isinstance(decision, LimitReached):
+            _AI_LOG.warning(
+                "AI internal limit reached model=%s credential_id=%s kind=%s message=%s",
+                st.model_spec.model_id,
+                st.seat.credential_id,
+                decision.kind,
+                decision.message,
+            )
             err = AiError(
                 AiErrorKind.LIMIT,
                 decision.message or "호출 한도에 도달했습니다.",
@@ -665,6 +679,19 @@ class AiRunner:
         start_time: float,
         deadline: float,
     ) -> tuple[dict[str, Any], AiActionNotice]:
+        reasoning_str = (
+            reasoning_snapshot.value
+            if hasattr(reasoning_snapshot, "value")
+            else str(reasoning_snapshot)
+        )
+        _AI_LOG.info(
+            "AI request start model=%s reasoning=%s ai_id=%s nickname=%s game_id=%s",
+            st.model_spec.model_id,
+            reasoning_str,
+            st.seat.ai_id,
+            st.seat.nickname,
+            st.game_id,
+        )
         await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
 
         secret = self._resolve_secret(st.seat)
@@ -673,7 +700,19 @@ class AiRunner:
         except Exception:
             provider = self._provider_for(st.model_spec.endpoint)
         names_list = self._seat_names_list(st, view)
-        prompt_parts = build_prompt(view, st.history, names_list, persona=persona_snapshot)
+        # Prompt mode can be rolled back without code changes. Medium reasoning remains unchanged.
+        prompt_mode = os.getenv("VP_AI_PROMPT_MODE", "compact").strip().lower()
+        if prompt_mode == "legacy":
+            prompt_parts = build_prompt(view, st.history, names_list, persona=persona_snapshot)
+        else:
+            prompt_mode = "compact"
+            prompt_parts = build_compact_prompt(view, st.history, names_list, persona=persona_snapshot)
+        # Only lengths are logged; never record prompts, keys or model responses.
+        _AI_LOG.info(
+            "AI prompt model=%s mode=%s system_chars=%d user_chars=%d",
+            st.model_spec.model_id, prompt_mode,
+            len(prompt_parts.system), len(prompt_parts.user),
+        )
 
         use_reasoning = bool(st.model_spec.supports_reasoning and st.seat.supports_reasoning)
         req_reasoning: ReasoningLevel | str = reasoning_snapshot if use_reasoning else "none"
@@ -714,6 +753,14 @@ class AiRunner:
         elapsed_ms = max(0, int((self._clock() - start_time) * 1000))
         st.stats.calls += 1
         st.stats.total_latency_ms += elapsed_ms
+        _AI_LOG.info(
+            "AI request success model=%s reasoning=%s latency_ms=%d input_tokens=%d output_tokens=%d",
+            st.model_spec.model_id,
+            reasoning_str,
+            elapsed_ms,
+            result.input_tokens,
+            result.output_tokens,
+        )
 
         notice = AiActionNotice(
             reasoning_changed=reasoning_changed,
@@ -747,6 +794,10 @@ class AiRunner:
                 timeout=max(0.05, timeout_s),
             )
         except asyncio.TimeoutError as exc:
+            _AI_LOG.warning(
+                "AI provider timeout model=%s timeout_s=%.1f",
+                model_spec.model_id, timeout_s,
+            )
             raise AiError(AiErrorKind.TEMPORARY, "AI 응답 시간이 초과되었습니다.") from exc
 
     async def _invoke_with_fallback_and_retry(
@@ -797,9 +848,18 @@ class AiRunner:
                 st.seat.supports_reasoning = False
                 return fallback_result
 
-            # 2) 일시 오류(TEMPORARY)인 경우 남은 시간 안에서 1회 재시도
-            if err.policy.retry_allowed and self._clock() + 0.5 < deadline:
-                await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
+            # 2) TEMPORARY의 자동 재시도는 턴 예산이 충분할 때에만 수행한다.
+            # 35초 타임아웃 뒤 7초만 남은 상황에서 재시도하면 실패 호출과 비용만 늘어난다.
+            if err.policy.retry_allowed and self._clock() + MIN_TEMPORARY_RETRY_BUDGET_S < deadline:
+                try:
+                    await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
+                except AiError as limit_error:
+                    if (limit_error.kind is AiErrorKind.LIMIT
+                            and getattr(limit_error, "_limit_subkind", None) == "rpm"):
+                        # 재시도만 분당 한도에 걸린 경우 원래의 TEMPORARY 오류를 유지한다.
+                        # 첫 요청의 시간초과를 일일/판당 영구 LIMIT로 오인하지 않도록 한다.
+                        raise err from limit_error
+                    raise  # rpd/per_game 등 실제 hard limit은 그대로 유지한다.
                 rem2 = max(0.1, deadline - self._clock())
                 return await self._invoke_once(
                     provider=provider,
@@ -833,6 +893,18 @@ class AiRunner:
                 st.consecutive_failures >= MAX_CONSECUTIVE_FAILURES
             )
             notify_owner = err.policy.notify_owner or permanent
+
+        elapsed_ms = max(0, int((self._clock() - start_time) * 1000))
+        # 비밀 키·프롬프트·응답 내용은 기록하지 않고, 분류와 모델 ID만 남긴다.
+        _AI_LOG.warning(
+            "AI turn failed model=%s kind=%s limit_subkind=%s consecutive_failures=%d permanent_bot=%s elapsed_ms=%d fallback=rule_bot",
+            st.model_spec.model_id,
+            err.kind.value,
+            limit_subkind,
+            st.consecutive_failures,
+            permanent,
+            elapsed_ms,
+        )
 
         if permanent:
             st.seat.status = AiSeatStatus.FALLBACK

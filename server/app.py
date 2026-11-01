@@ -99,7 +99,19 @@ def _create_default_lobby() -> Lobby:
 
             master_key = load_master_key_from_env()
             if master_key is not None:
-                hooks = AiLobbyHooks(master_key=master_key, async_dispatch=dispatch)
+                # 라이브 QA 환경에서는 외부 MaaS 추론의 긴 tail latency를 허용할 수 있다.
+                # 로비 AI_TIMEOUT과 Runner deadline은 항상 같은 값이어야 한다.
+                try:
+                    ai_deadline_s = float(os.environ.get("VP_AI_DEADLINE_S", "45"))
+                except ValueError:
+                    ai_deadline_s = 45.0
+                if not 5.0 <= ai_deadline_s <= 120.0:
+                    raise ValueError("VP_AI_DEADLINE_S는 5~120초여야 합니다.")
+                hooks = AiLobbyHooks(
+                    master_key=master_key,
+                    ai_deadline_s=ai_deadline_s,
+                    async_dispatch=dispatch,
+                )
                 inst = Lobby(hooks=hooks, accounts=accounts)
                 hooks.build_runner()
                 return inst
