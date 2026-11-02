@@ -208,6 +208,35 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             else if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
         if (isSpectator()) {
             btnTalk.setText(R.string.spectator_menu);
+            // 관전 속마음은 본문 전체를 줄바꿈한다. 긴 내용은 스크롤해 테이블을 밀어 올리지 않는다.
+            hintText.setMaxLines(Integer.MAX_VALUE);
+            hintText.setEllipsize(null);
+            hintText.setTextSize(12);
+            hintText.setIncludeFontPadding(false);
+            android.view.ViewGroup hintParent = (android.view.ViewGroup) hintText.getParent();
+            int hintIndex = hintParent.indexOfChild(hintText);
+            hintParent.removeView(hintText);
+            android.widget.ScrollView thoughtScroll = new android.widget.ScrollView(this) {
+                @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                    super.onSizeChanged(w, h, oldw, oldh);
+                    // 좌석 말풍선용 부모의 clipChildren=false와 별개로 스크롤 본문 영역을 지킨다.
+                    setClipBounds(new android.graphics.Rect(0, 0, w, h));
+                }
+                @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                    int limit = hintText.getLineHeight() * 2 + hintText.getCompoundPaddingTop()
+                            + hintText.getCompoundPaddingBottom();
+                    super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST));
+                    android.text.Layout textLayout = hintText.getLayout();
+                    if (textLayout != null && textLayout.getLineCount() > 2) {
+                        int twoLines = textLayout.getLineTop(2) + hintText.getCompoundPaddingTop()
+                                + hintText.getCompoundPaddingBottom();
+                        setMeasuredDimension(getMeasuredWidth(), Math.min(getMeasuredHeight(), twoLines));
+                    }
+                }
+            };
+            thoughtScroll.setScrollbarFadingEnabled(false);
+            thoughtScroll.addView(hintText, new android.widget.FrameLayout.LayoutParams(-1, -2));
+            hintParent.addView(thoughtScroll, hintIndex, new android.widget.LinearLayout.LayoutParams(-1, -2));
             hintText.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
         }
         View btnSettings = findViewById(R.id.btnGameSettings);
@@ -762,7 +791,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         renderMe(v);
         renderHand(v);
         renderExploit(v);
-        hintText.setText(hint(v));
+        String nextHint = hint(v);
+        if (!nextHint.contentEquals(hintText.getText())) {
+            hintText.setText(nextHint);
+            if (hintText.getParent() instanceof android.widget.ScrollView) {
+                ((android.widget.ScrollView) hintText.getParent()).scrollTo(0, 0);
+            }
+        }
         logText.setText(log.isEmpty() ? "기록" : log.peekLast().trim());
         renderProfiles();
     }
@@ -852,6 +887,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         if (me.distinctKinds() == Virus.values().length - 1) warnings.add("7종 — 하이랜더 주의!");
         myWarning.setText(String.join("  ", warnings));
+        // 관전은 긴 속마음 공간을 확보한다. 실제 위험 경고가 있으면 다시 표시한다.
+        if (isSpectator()) myWarning.setVisibility(warnings.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void renderHand(GameView v) {
