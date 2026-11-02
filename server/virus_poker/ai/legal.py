@@ -82,7 +82,7 @@ def legal_actions(view: dict[str, Any]) -> LegalActions:
 
         # 익스플로잇 사용 가능 여부 확인
         exploit = view.get("exploit")
-        if exploit:
+        if exploit and not view.get("exploit_used", False):
             kind_str = exploit.get("kind")
             my_player = next((p for p in view.get("players", []) if p["id"] == you), None)
             my_quarantine = my_player.get("quarantine", []) if my_player else []

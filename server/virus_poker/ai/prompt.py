@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..cards import COPIES_PER_VIRUS, Virus
+from .exploit_rules import EXPLOIT_RULES
 from .legal import LegalActions, legal_actions
 
 # 인간 플레이어 기본 대사 프리셋 8종
@@ -112,13 +113,8 @@ SYSTEM_PROMPT_TEMPLATE = """당신은 블러핑 심리전 보드게임 '바이�
 3. [RESPOND 단계] 전달받은 플레이어는:
    - 신뢰(declare says_true=true) 또는 의심(declare says_true=false)을 선택해 카드를 열어 판정합니다. 판정이 틀린 사람(거짓말을 들킨 발신자 또는 잘못 의심/신뢰한 수신자)이 해당 카드를 격리소(quarantine)에 먹습니다.
    - 또는 우회 가능(can_pass=true)하고 아직 카드를 보지 않은 다른 상대가 있다면, 우회 1단계(peek)를 선택해 카드를 몰래 확인한 뒤 우회 2단계(pass)에서 다른 사람에게 새 주장을 붙여 넘길 수 있습니다.
-4. [익스플로잇 특수카드 6종 (보유 시 내 PLAY 차례에 use_exploit으로 사용 가능)]
-   - FORCE_QUIT(강제종료): 대상 플레이어의 격리소 카드 1장을 게임에서 영구 제거
-   - CAPTCHA(캡차): 이번 턴 전달 카드를 수신자가 우회(peek/pass)하지 못하고 즉시 declare만 하도록 강제
-   - HOTFIX(핫픽스): 내 격리소 카드 1장을 내 손패로 회수
-   - SYSTEM_RESTORE(시스템복원): 내 격리소 카드 1장과 내 손패 카드 1장을 맞교환
-   - P2P_SHARE(P2P공유): 내 격리소 카드 1장을 다른 플레이어의 격리소로 강제 이동
-   - FIREWALL(방화벽): 다음번 내가 격리소에 카드를 먹게 될 때 1회 무효화(소멸)
+4. [익스플로잇 특수카드 6종 (보유 시 내 PLAY 차례에 use_exploit으로 1턴에 1장 사용 가능)]
+{exploit_rules}
 5. 패배 조건:
    - 한 종류의 바이러스를 4장 모은 경우 (SAME_VIRUS 패배)
    - 8종류의 바이러스를 1장씩 모두 모은 경우 (HIGHLANDER 패배)
@@ -135,7 +131,9 @@ SYSTEM_PROMPT_TEMPLATE = """당신은 블러핑 심리전 보드게임 '바이�
 {"action": "pass", "target": 3, "claim": "WANNACRY", "preset_id": "TAUNT", "reason": "확인해 보니 위험한 카드다. 격리소가 꽉 찬 3번에게 WANNACRY로 속여 넘긴다"}
 {"action": "use_exploit", "target": 1, "card_id": 5}
 {"action": "choose_exploit", "keep_id": 101}
-"""
+""".replace("{exploit_rules}", "\n".join(
+    f"   - {kind}: {effect}" for kind, effect in EXPLOIT_RULES.items()
+))
 
 
 def format_seat_name(seat: int, seat_names: list[str]) -> str:
@@ -249,6 +247,8 @@ def build_prompt(
             legal_lines.append(f"1. use_exploit: {ex.kind}{extra_desc}")
     if legal.choose_exploit:
         legal_lines.append(f"1. choose_exploit: 남길 카드 keep_id 후보 {legal.choose_exploit}")
+        for card in view.get("pending_exploit") or []:
+            legal_lines.append(f"   ID:{card['id']} {card['kind']}: {EXPLOIT_RULES.get(card['kind'], '')}")
 
     if not legal_lines:
         legal_lines.append("(현재 행동할 수 있는 차례가 아닙니다)")

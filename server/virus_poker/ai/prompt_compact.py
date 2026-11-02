@@ -1,4 +1,4 @@
-"""턴 단위 경량 LLM 프롬프트. 기존 prompt.build_prompt(legacy)는 변경하지 않는다.
+"""턴 단위 경량 LLM 프롬프트. 특수카드 설명은 기본 프롬프트와 공유한다.
 
 - 게임 서버의 view(pid)만 읽는다. 숨겨진 다른 사람 손패나 미공개 카드 노출 금지.
 - 검증은 legal_actions/parse_action이 수행한다. 프롬프트는 모델의 시행착오를 줄이는 안내다.
@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from ..cards import COPIES_PER_VIRUS, Virus
+from .exploit_rules import EXPLOIT_RULES
 from .legal import legal_actions
 from .prompt import EMOTE_PRESETS, PromptParts
 
@@ -20,15 +21,6 @@ _PERSONA_HINTS = {
     "bluffer": "승부사: 과감한 블러핑과 심리전, 위험한 상대를 적극 공략",
     "detective": "탐정: 공개 카드 수와 상대 패턴을 세어 거짓 주장을 간파",
     "trickster": "교란꾼: 규칙 안에서 예측하기 어려운 선택과 변칙적인 대사",
-}
-
-_EXPLOIT_RULES = {
-    "FORCE_QUIT": "상대 격리소 카드 1장 영구 제거",
-    "CAPTCHA": "다음 수신자의 우회(peek/pass) 금지",
-    "HOTFIX": "내 격리소 카드 1장을 내 손패로 회수",
-    "SYSTEM_RESTORE": "내 격리소 카드 1장과 손패 1장 교환",
-    "P2P_SHARE": "내 격리소 카드 1장을 다른 사람 격리소로 이동",
-    "FIREWALL": "다음 격리소 수납 1회 방어",
 }
 
 _SYSTEM = (
@@ -140,9 +132,16 @@ def build_compact_prompt(
         payload["recent_public_events"] = events
     if isinstance(view.get("exploit"), dict) and legal.exploits:
         kind = str(view["exploit"].get("kind") or "")
-        payload["my_exploit"] = {"kind": kind, "effect": _EXPLOIT_RULES.get(kind, "현재 행동 목록 확인")}
+        payload["my_exploit"] = {"kind": kind, "effect": EXPLOIT_RULES.get(kind, "현재 행동 목록 확인")}
+        if kind == "HOTFIX":
+            # 이동할 카드의 ID와 종류를 함께 제공한다. 내 공개 격리소만 사용한다.
+            own = next(p for p in view["players"] if p["id"] == view["you"])
+            payload["my_quarantine_id_virus"] = [[c["id"], c["virus"]] for c in own["quarantine"]]
     if legal.choose_exploit:
-        payload["pending_exploits"] = view.get("pending_exploit")
+        payload["pending_exploits"] = [
+            {**card, "effect": EXPLOIT_RULES.get(card["kind"], "현재 행동 목록 확인")}
+            for card in view.get("pending_exploit") or []
+        ]
     payload["legal_actions"] = allowed
 
     persona_hint = _PERSONA_HINTS.get(key, _PERSONA_HINTS["balanced"])
