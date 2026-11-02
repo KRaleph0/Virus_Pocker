@@ -80,7 +80,7 @@ class TestCompactPrompt(unittest.TestCase):
         player.exploit = ExploitCard(id=99,kind=Exploit.FIREWALL)
         p = build_compact_prompt(self.game.view(self.active))
         self.assertIn('FIREWALL', p.user)
-        self.assertIn('다음 격리소', p.user)
+        self.assertIn('발신자 손패로 반송', p.user)
         self.assertNotIn('FORCE_QUIT', p.user)
         self.assertIn('"use_exploit"', p.user)
 
