@@ -1,5 +1,7 @@
 package com.viruspoker.game;
 
+import android.animation.ObjectAnimator;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -103,6 +105,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     };
 
     private ConstraintLayout safeArea;
+    /** 내 프로필 위 "내 차례" 표시: 내 차례면 금색, 받은 카드에 응답할 차례면 주황. 천천히 숨 쉬듯 깜빡인다. */
+    private TextView myTurnBadge;
+    private final GradientDrawable myTurnBg = new GradientDrawable();
+    private ObjectAnimator myTurnPulse;
     private TextView statusText;
     private TextView transferLabel;
     private CardView transferCard;
@@ -182,6 +188,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         enterFullscreen();
 
         safeArea = findViewById(R.id.safeArea);
+        myTurnBadge = findViewById(R.id.myTurnBadge);
+        myTurnBg.setCornerRadius(dp(3));
+        myTurnBadge.setBackground(myTurnBg);
+        PixelUi.boldText(myTurnBadge);
         statusText = findViewById(R.id.statusText);
         transferLabel = findViewById(R.id.transferLabel);
         transferCard = findViewById(R.id.transferCard);
@@ -417,6 +427,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     protected void onDestroy() {
+        if (myTurnPulse != null) myTurnPulse.cancel();
         if (online) ServerConnection.get(this).removeListener(this);
         if (client != null) client.close();
         scheduler.cancelAll();
@@ -476,8 +487,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         PixelUi.apply(findViewById(R.id.btnDoubt), PixelUi.button(getResources(), PixelUi.Tone.RED));
         PixelUi.apply(btnPass, PixelUi.button(getResources(), PixelUi.Tone.PURPLE));
         if (PixelUi.apply(logText, PixelUi.panel(getResources(), PixelUi.PanelTone.BLACK))) {
-            int pad = (int) dp(10);
-            logText.setPadding(pad, (int) dp(7), pad, (int) dp(7));
+            int pad = (int) dp(7);
+            logText.setPadding(pad, (int) dp(4), pad, (int) dp(4));
         }
     }
 
@@ -878,8 +889,32 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
     }
 
+    /** text가 null이면 숨긴다. */
+    private void showTurnBadge(String text, int color) {
+        if (text == null) {
+            if (myTurnPulse != null) myTurnPulse.cancel();
+            myTurnPulse = null;
+            myTurnBadge.setVisibility(View.GONE);
+            return;
+        }
+        myTurnBadge.setText(text);
+        myTurnBg.setColor(color);
+        if (myTurnBadge.getVisibility() != View.VISIBLE) {
+            myTurnBadge.setVisibility(View.VISIBLE);
+            myTurnBadge.setAlpha(1f);
+            myTurnPulse = ObjectAnimator.ofFloat(myTurnBadge, View.ALPHA, 1f, 0.55f);
+            myTurnPulse.setDuration(700);
+            myTurnPulse.setRepeatMode(ObjectAnimator.REVERSE);
+            myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
+            myTurnPulse.start();
+        }
+    }
+
     private void renderMe(GameView v) {
         GameView.PlayerView me = v.me();
+        if (!isSpectator() && v.canPlay()) showTurnBadge("▶ 내 차례", GameColors.TURN);
+        else if (!isSpectator() && v.canRespond()) showTurnBadge("▶ 응답할 차례", GameColors.HOLDING);
+        else showTurnBadge(null, 0);
         SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount);
         FirewallBadge.append(this, info, me, myInfo.getTextSize());
         myInfo.setText(info.append(" · 격리소"));
@@ -989,6 +1024,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                             fx.floatText(at, ok ? "적중!" : "빗나감!", color, 60), fx.pulse(seatView(p), color)));
                     break;
                 }
+                case "TURN_STARTED":
+                    // 내 차례가 오면 짧게 크게 알린다
+                    if (!isSpectator() && e.i("player") == view.you && f.view.phase != Phase.GAME_OVER) {
+                        post.add(fx.banner("내 차례", null, GameColors.TURN, 450));
+                    }
+                    break;
                 case "HOTFIX_MOVED":
                     hotfixFrom = e.i("sender");
                     break;
@@ -1322,6 +1363,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             line = "재연결 중… · " + line;  // 다시 붙으면 서버가 최신 상태를 보내 준다
         }
         statusText.setText(line);
+        // 내 차례면 상태 줄도 금색으로
+        boolean mine = !isSpectator() && view.active == view.you && view.phase != Phase.GAME_OVER;
+        statusText.setTextColor(mine ? GameColors.TURN : getColor(R.color.text_dim));
+        statusText.setTypeface(mine ? PixelUi.bold(this) : null);
     }
 
     // ---- 유틸 ----
