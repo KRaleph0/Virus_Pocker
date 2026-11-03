@@ -92,7 +92,7 @@ public class OpponentView extends LinearLayout {
         // 손패 수 뒤에 익스플로잇 보유(종류는 비공개)·방화벽 설치를 붙인다 — 둘 다 공개 정보
         SpannableStringBuilder sb = new SpannableStringBuilder("손패 " + p.handCount + status);
         if (p.hasExploit) tag(sb, "EX", 0xFFB388FF);
-        if (p.firewall) tag(sb, "방화벽", 0xFF69F0AE);
+        FirewallBadge.append(getContext(), sb, p, info.getTextSize());
         info.setText(sb);
         danger.setLevel(DangerMeter.levelOf(p));
         QuarantineChips.bind(chips, p, 16);

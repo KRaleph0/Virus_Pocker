@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.SpannableStringBuilder;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
@@ -879,7 +880,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void renderMe(GameView v) {
         GameView.PlayerView me = v.me();
-        myInfo.setText((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount + (me.firewall ? " · 방화벽 설치됨" : "") + " · 격리소");
+        SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount);
+        FirewallBadge.append(this, info, me, myInfo.getTextSize());
+        myInfo.setText(info.append(" · 격리소"));
         QuarantineChips.bind(myQuarantine, me, 22);
         myDanger.setLevel(DangerMeter.levelOf(me));
 
@@ -1227,7 +1230,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         GameView.PlayerView p = view.player(id);
         StringBuilder sb = new StringBuilder("손패 ").append(p.handCount).append("장");
         if (p.hasExploit) sb.append(" · 익스플로잇 1장");
-        if (p.firewall) sb.append(" · 방화벽 설치됨");
+        sb.append(FirewallBadge.describe(p));
         sb.append("\n\n격리소\n");
         if (p.quarantine.isEmpty()) sb.append("  (비어 있음)");
         for (Virus virus : Virus.values()) {

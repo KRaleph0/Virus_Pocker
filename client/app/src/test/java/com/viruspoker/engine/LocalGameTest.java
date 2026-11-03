@@ -241,6 +241,7 @@ public class LocalGameTest {
         g.giveExploit(a, Exploit.FIREWALL);
         g.useExploit(a, -1, -1);
         assertTrue(g.view(b).player(a).firewall);
+        assertEquals(3, g.view(b).player(a).firewallTurns);  // 설치한 턴에는 전체 턴 수
         // a가 거짓 주장 → b가 "진짜"(빗나감) → b가 먹고 b의 턴
         Card first = g.view(a).hand.get(0);
         g.play(a, first.id, b, other(first.virus));

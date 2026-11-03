@@ -251,6 +251,7 @@ class Game:
                     "quarantine": [card_json(c) for c in p.quarantine],
                     "has_exploit": p.exploit is not None,
                     "firewall": p.firewall_until is not None,
+                    "firewall_turns": self._firewall_turns_left(p),
                 }
                 for p in self.players
             ],
@@ -270,6 +271,12 @@ class Game:
             "loser": self.loser,
             "loss_reason": self.loss_reason,
         }
+
+    def _firewall_turns_left(self, p) -> int:
+        """방화벽이 앞으로 지켜 주는 턴 수 (설치한 턴에는 전체 턴 수, 없으면 0)."""
+        if p.firewall_until is None:
+            return 0
+        return min(p.firewall_until - self.turn + 1, self.rules.firewall_turns)
 
     # ---- 진행 ----
 

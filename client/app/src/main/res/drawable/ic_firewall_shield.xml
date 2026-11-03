@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 방화벽 설치 표시 (픽셀 방패). 자리 정보 줄에서 남은 턴 숫자 앞에 붙는다 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="18dp"
+    android:viewportWidth="8"
+    android:viewportHeight="9">
+    <path
+        android:fillColor="#FF4FC3F7"
+        android:pathData="M1,0h6v1h-6zM0,1h8v1h-8zM0,2h2v1h-2zM6,2h2v1h-2zM0,3h2v1h-2zM6,3h2v1h-2zM0,4h2v1h-2zM6,4h2v1h-2zM1,5h2v1h-2zM5,5h2v1h-2zM1,6h2v1h-2zM5,6h2v1h-2zM2,7h4v1h-4zM3,8h2v1h-2z" />
+    <path
+        android:fillColor="#FF0B3A55"
+        android:pathData="M2,2h4v1h-4zM2,3h4v1h-4zM2,4h4v1h-4zM3,5h2v1h-2zM3,6h2v1h-2z" />
+</vector>

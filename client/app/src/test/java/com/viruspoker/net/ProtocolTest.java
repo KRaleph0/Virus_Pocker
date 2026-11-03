@@ -160,7 +160,11 @@ public class ProtocolTest {
         assertEquals(List.of(Exploit.FIREWALL), v.exploits.banned);
         assertTrue(v.player(1).hasExploit);
         assertTrue(v.player(1).firewall);
+        assertEquals(-1, v.player(1).firewallTurns);  // 남은 턴을 안 보내는 서버
+        assertEquals(0, v.player(0).firewallTurns);
         assertNull(v.exploits.pending);
+        view.getJSONArray("players").getJSONObject(1).put("firewall_turns", 2);
+        assertEquals(2, Protocol.gameView(view).player(1).firewallTurns);
 
         view.put("phase", "CHOOSE_EXPLOIT").put("pending_exploit",
                 new org.json.JSONArray("[{\"id\":3,\"kind\":\"HOTFIX\"},{\"id\":8,\"kind\":\"P2P_SHARE\"}]"));

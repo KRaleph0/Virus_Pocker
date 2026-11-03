@@ -87,7 +87,8 @@ public final class Protocol {
         for (int i = 0; i < ps.length(); i++) {
             JSONObject p = ps.getJSONObject(i);
             players.add(new GameView.PlayerView(p.getInt("id"), p.getInt("hand_count"), cards(p.optJSONArray("quarantine")),
-                    p.optBoolean("has_exploit"), p.optBoolean("firewall")));
+                    p.optBoolean("has_exploit"), p.optBoolean("firewall"),
+                    p.optBoolean("firewall") ? p.optInt("firewall_turns", -1) : 0));
         }
         GameView.TransferView transfer = null;
         JSONObject t = v.optJSONObject("transfer");

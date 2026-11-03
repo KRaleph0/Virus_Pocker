@@ -310,6 +310,12 @@ public final class LocalGame {
         return phase;
     }
 
+    /** 방화벽이 앞으로 지켜 주는 턴 수 (설치한 턴에는 전체 턴 수, 없으면 0). 서버 game.py와 같은 계산. */
+    private int firewallTurnsLeft(Player p) {
+        if (p.firewallUntil == null) return 0;
+        return Math.min(p.firewallUntil - turn + 1, rules.firewallTurns);
+    }
+
     /** pid에게 보여도 되는 정보만 담은 상태. */
     public GameView view(int pid) {
         Player me = players.get(pid);
@@ -317,7 +323,7 @@ public final class LocalGame {
         for (Player p : players) {
             pv.add(new GameView.PlayerView(p.id, p.hand.size(),
                     Collections.unmodifiableList(new ArrayList<>(p.quarantine)),
-                    p.exploit != null, p.firewallUntil != null));
+                    p.exploit != null, p.firewallUntil != null, firewallTurnsLeft(p)));
         }
         Transfer t = transfer;
         GameView.TransferView tv = null;
