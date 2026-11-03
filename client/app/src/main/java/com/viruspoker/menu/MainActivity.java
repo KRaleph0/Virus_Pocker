@@ -174,6 +174,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     /** 설정(톱니): 소리·진동 등 게임 환경 설정. */
     private void showSettings() {
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
+                new GameOverlay.Choice("크레딧", PixelUi.Tone.BLUE,
+                        () -> startActivity(new Intent(this, CreditsActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
     }
 
