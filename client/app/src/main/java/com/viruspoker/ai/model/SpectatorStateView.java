@@ -56,7 +56,7 @@ public final class SpectatorStateView {
         this.seatNicknames = Collections.unmodifiableList(new ArrayList<>(seatNicknames));
         List<PlayerSpectatorView> visiblePlayers = new ArrayList<>();
         for (PlayerSpectatorView p : players) visiblePlayers.add(new PlayerSpectatorView(p.id, p.handCount,
-                p.quarantine, reveal ? p.hand : Collections.emptyList(), p.hasExploit, p.firewall));
+                p.quarantine, reveal ? p.hand : Collections.emptyList(), p.hasExploit, p.firewall, p.firewallTurns));
         this.players = Collections.unmodifiableList(visiblePlayers);
         this.transfer = transfer == null || reveal ? transfer : new TransferSpectatorView(transfer.sender,
                 transfer.receiver, transfer.claim, transfer.canPass, transfer.seenBy, null, null, null, null);
@@ -176,6 +176,8 @@ public final class SpectatorStateView {
         public final List<Card> hand;
         public final boolean hasExploit;
         public final boolean firewall;
+        /** 방화벽이 앞으로 지켜 주는 턴 수. 서버가 안 보내면 -1. */
+        public final int firewallTurns;
 
         public PlayerSpectatorView(int id, int handCount, List<Card> quarantine, List<Card> hand) {
             this(id, handCount, quarantine, hand, false, false);
@@ -183,12 +185,18 @@ public final class SpectatorStateView {
 
         public PlayerSpectatorView(int id, int handCount, List<Card> quarantine, List<Card> hand,
                 boolean hasExploit, boolean firewall) {
+            this(id, handCount, quarantine, hand, hasExploit, firewall, firewall ? -1 : 0);
+        }
+
+        public PlayerSpectatorView(int id, int handCount, List<Card> quarantine, List<Card> hand,
+                boolean hasExploit, boolean firewall, int firewallTurns) {
             this.id = id;
             this.handCount = handCount;
             this.quarantine = quarantine != null ? Collections.unmodifiableList(new ArrayList<>(quarantine)) : Collections.emptyList();
             this.hand = hand != null ? Collections.unmodifiableList(new ArrayList<>(hand)) : Collections.emptyList();
             this.hasExploit = hasExploit;
             this.firewall = firewall;
+            this.firewallTurns = firewallTurns;
         }
 
         public static PlayerSpectatorView fromMap(Map<String, Object> map) {
@@ -196,8 +204,10 @@ public final class SpectatorStateView {
             int handCount = AiJson.intVal(map, "hand_count", 0);
             List<Card> quarantine = parseCardList(map, "quarantine");
             List<Card> hand = parseCardList(map, "hand");
+            boolean firewall = AiJson.bool(map, "firewall", false);
             return new PlayerSpectatorView(id, handCount, quarantine, hand,
-                    AiJson.bool(map, "has_exploit", false), AiJson.bool(map, "firewall", false));
+                    AiJson.bool(map, "has_exploit", false), firewall,
+                    firewall ? AiJson.intVal(map, "firewall_turns", -1) : 0);
         }
     }
 

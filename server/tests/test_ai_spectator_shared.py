@@ -15,6 +15,14 @@ class TestSharedSpectator(unittest.TestCase):
             self.assertNotIn("hand", player)
             self.assertNotIn("exploit", player)
 
+    def test_firewall_turns_left_public(self):
+        game = Game(3, rules=Rules())
+        game.players[1].firewall_until = game.turn + game.rules.firewall_turns
+        view = spectator_view(game, reveal=False)
+        self.assertTrue(view["players"][1]["firewall"])
+        self.assertEqual(game.rules.firewall_turns, view["players"][1]["firewall_turns"])
+        self.assertEqual(0, view["players"][0]["firewall_turns"])
+
     def test_disabled_exploits_keep_empty_rotation(self):
         game = Game(3, rules=Rules(exploits_enabled=False))
         view = spectator_view(game, reveal=True)

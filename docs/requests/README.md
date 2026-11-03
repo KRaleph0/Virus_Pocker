@@ -14,3 +14,4 @@ AI 참가자 기능을 진행하면서 게임·로비·클라이언트 쪽에 �
 | 004 | Android AI 좌석·지갑·관전 연결 | semplicevita | semplicevita, KRaleph0 | 진행 중 (4-4 구현·검증) |
 | 005 | 인게임 좌석 크기 축소·용어 변경에 따른 AI 화면 수정 (수정 완료 알림) | KRaleph0 | semplicevita | 완료 (확인 요청) |
 | 011 | 메인 화면 AI 메뉴 진입 분리 | semplicevita | semplicevita, KRaleph0 | 완료 (로컬 검증) |
+| 012 | AI 관전 화면 방화벽 남은 턴 표시 (수정 확인 요청) | KRaleph0 | semplicevita | 요청 |

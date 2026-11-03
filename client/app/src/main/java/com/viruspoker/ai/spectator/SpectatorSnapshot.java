@@ -45,7 +45,8 @@ public final class SpectatorSnapshot {
         int focus = followed >= 0 && followed < state.players.size() ? followed : 0;
         List<GameView.PlayerView> players = new ArrayList<>();
         for (SpectatorStateView.PlayerSpectatorView p : state.players) {
-            players.add(new GameView.PlayerView(p.id, p.handCount, p.quarantine, p.hasExploit, p.firewall));
+            players.add(new GameView.PlayerView(p.id, p.handCount, p.quarantine, p.hasExploit, p.firewall,
+                    p.firewallTurns));
         }
         SpectatorStateView.TransferSpectatorView t = state.transfer;
         GameView.TransferView transfer = t == null ? null : new GameView.TransferView(t.sender, t.receiver,

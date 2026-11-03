@@ -47,6 +47,7 @@ def spectator_view(
             "quarantine": [card_json(c) for c in p.quarantine],
             "has_exploit": p.exploit is not None,
             "firewall": p.firewall_until is not None,
+            "firewall_turns": game.firewall_turns_left(p),
         }
         if reveal:
             p_info["hand"] = [card_json(c) for c in p.hand]
