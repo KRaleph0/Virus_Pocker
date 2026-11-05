@@ -11,7 +11,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.viruspoker.R;
 import com.viruspoker.ai.codex.AiCodexActivity;
 import com.viruspoker.ai.settings.AiSettingsActivity;
+import com.viruspoker.game.CardView;
 import com.viruspoker.game.GameOverlay;
+import com.viruspoker.game.SettingToggle;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
 
@@ -178,6 +180,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                 new GameOverlay.Choice("크레딧", PixelUi.Tone.BLUE,
                         () -> startActivity(new Intent(this, CreditsActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this),
+                on -> CardView.setAnimated(this, on)));
     }
 
     /** 화면 크기 (작게 / 보통 / 크게): 고르면 바로 다시 그려 보여 준다. 지금 값은 ● 표시. */

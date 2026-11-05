@@ -61,6 +61,8 @@ public class GameOverlay extends FrameLayout {
     private final TextView body;
     private final ScrollView bodyScroll;
     private final LinearLayout buttons;
+    /** 본문과 버튼 사이에 넣는 설정 줄 (토글 등). show할 때마다 비운다. */
+    private final LinearLayout rows;
     private boolean dismissOnOutside;
 
     public GameOverlay(Context context) {
@@ -111,6 +113,14 @@ public class GameOverlay extends FrameLayout {
         bodyScroll.addView(body);
         panel.addView(bodyScroll, wrap(0, dp(12)));
 
+        rows = new LinearLayout(context);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setVisibility(GONE);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(12);
+        panel.addView(rows, rlp);
+
         buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.CENTER);
@@ -131,6 +141,9 @@ public class GameOverlay extends FrameLayout {
     public void show(Theme theme, Banner bannerTone, String bannerText, String titleText, String bodyText,
                      boolean dismissOnOutside, Choice... choices) {
         applyTheme(theme);
+        rows.removeAllViews();
+        rows.setVisibility(GONE);
+        panel.setMinimumWidth(0);
         this.dismissOnOutside = dismissOnOutside;
         setPart(title, titleText);
         setPart(body, bodyText);
@@ -191,6 +204,14 @@ public class GameOverlay extends FrameLayout {
                 new Choice("닫기", PixelUi.Tone.WHITE, null));
         body.setGravity(Gravity.START);
         bodyScroll.post(() -> bodyScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    /** 방금 띄운 안내창의 본문 아래에 설정 줄을 하나 더한다 (show 다음에 부른다). */
+    public void addRow(View row) {
+        rows.addView(row);
+        rows.setVisibility(VISIBLE);
+        // 설정 창은 가로로 넉넉하게 — 나중에 소리 크기 막대 같은 긴 줄도 들어갈 수 있게
+        panel.setMinimumWidth(Math.min(dp(480), getResources().getDisplayMetrics().widthPixels - dp(32)));
     }
 
     public void hide() {

@@ -418,6 +418,18 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
+        overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this), on -> {
+            CardView.setAnimated(this, on);
+            redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게
+        }));
+    }
+
+    private static void redrawAll(View v) {
+        v.invalidate();
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) redrawAll(g.getChildAt(i));
+        }
     }
 
     private void leaveOnline() {
