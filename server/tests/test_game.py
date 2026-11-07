@@ -265,11 +265,14 @@ class ExploitTest(unittest.TestCase):
         g = make(hands=[[V.CIH] * 2, [V.MEMZ] * 2, [V.MEMZ] * 2], exploits=True)
         give_exploit(g, 0, Exploit.FIREWALL)
         g.use_exploit(0)  # 1턴에 설치
-        for _ in range(3):  # 2, 3, 4턴
+        self.assertEqual(g.view(1)["players"][0]["firewall_turns"], 3)
+        for left in (3, 2, 1):  # 2, 3, 4턴
             g._start_turn(1)
             self.assertIsNotNone(g.players[0].firewall_until)
+            self.assertEqual(g.view(1)["players"][0]["firewall_turns"], left)
         g._start_turn(1)  # 5턴
         self.assertIsNone(g.players[0].firewall_until)
+        self.assertEqual(g.view(1)["players"][0]["firewall_turns"], 0)
 
     def test_hotfix_moves_quarantine_card(self):
         g = make(hands=[[V.CIH] * 2, [V.MEMZ], [V.MEMZ]], exploits=True)

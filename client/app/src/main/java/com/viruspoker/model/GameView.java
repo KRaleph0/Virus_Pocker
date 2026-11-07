@@ -101,17 +101,25 @@ public final class GameView {
         public final boolean hasExploit;
         /** 방화벽 설치됨. */
         public final boolean firewall;
+        /** 방화벽이 앞으로 지켜 주는 턴 수. 모르면(남은 턴을 안 보내는 서버·관전 화면) -1. */
+        public final int firewallTurns;
 
         public PlayerView(int id, int handCount, List<Card> quarantine) {
             this(id, handCount, quarantine, false, false);
         }
 
         public PlayerView(int id, int handCount, List<Card> quarantine, boolean hasExploit, boolean firewall) {
+            this(id, handCount, quarantine, hasExploit, firewall, firewall ? -1 : 0);
+        }
+
+        public PlayerView(int id, int handCount, List<Card> quarantine, boolean hasExploit, boolean firewall,
+                          int firewallTurns) {
             this.id = id;
             this.handCount = handCount;
             this.quarantine = quarantine;
             this.hasExploit = hasExploit;
             this.firewall = firewall;
+            this.firewallTurns = firewallTurns;
         }
 
         public int countOf(Virus virus) {

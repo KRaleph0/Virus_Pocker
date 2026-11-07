@@ -5,21 +5,30 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.viruspoker.model.Card;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -36,6 +45,8 @@ public final class TableFx {
 
     private final FrameLayout layer;
     private final List<Animator> running = new ArrayList<>();
+    /** 이펙트 시트 (팩 없이 빌드해 빈 이미지면 null). 처음 쓸 때 끊기지 않게 preload()로 미리 읽는다. */
+    private final Map<FxSprite, Bitmap> spriteSheets = new EnumMap<>(FxSprite.class);
     private int generation;  // cancel() 뒤에 늦게 끝난 애니메이션의 콜백을 무시하기 위한 번호
 
     public TableFx(FrameLayout layer) {
@@ -233,6 +244,11 @@ public final class TableFx {
 
     /** 뷰 위로 짧은 문구가 떠오르며 사라진다 ("+1 WannaCry (2/4)"). */
     public Step floatText(View anchor, String text, int color) {
+        return floatText(anchor, text, color, 0);
+    }
+
+    /** @param clearDp 뷰 가운데에서 이만큼 위는 비워 두고 그 위에 띄운다 (그 자리에 이펙트가 터질 때) */
+    public Step floatText(View anchor, String text, int color, float clearDp) {
         return done -> {
             if (anchor == null || !laidOut(anchor)) {
                 done.run();
@@ -246,7 +262,7 @@ public final class TableFx {
             float[] c = centerOf(anchor);
             float x = Math.max(0, Math.min(layer.getWidth() - tv.getMeasuredWidth(), c[0] - tv.getMeasuredWidth() / 2f));
             tv.setX(x);
-            float y = Math.max(0, c[1] - anchor.getHeight() / 2f - tv.getMeasuredHeight());
+            float y = Math.max(0, c[1] - Math.max(anchor.getHeight() / 2f, dp(clearDp)) - tv.getMeasuredHeight());
             tv.setY(y);
             ObjectAnimator up = ObjectAnimator.ofFloat(tv, View.TRANSLATION_Y, y, y - dp(22));
             ObjectAnimator fade = ObjectAnimator.ofFloat(tv, View.ALPHA, 0f, 1f, 1f, 1f, 0f);
@@ -307,6 +323,149 @@ public final class TableFx {
         };
     }
 
+    // ---- 익스플로잇 ----
+
+    /**
+     * P2P공유: 모든 손패(뒷면 카드)가 가운데로 모였다가, 가운데에서 섞인 뒤 다시 각자에게 나뉘어 날아간다.
+     * 내 손패(myHand)는 모이는 동안 사라졌다가 다 나눠진 뒤 다시 보인다 (새 손패는 그다음 화면 갱신에서 그려진다).
+     */
+    public Step shuffleHands(List<View> holders, View myHand) {
+        return done -> {
+            List<View> from = new ArrayList<>();
+            for (View v : holders) if (v != null && laidOut(v)) from.add(v);
+            if (from.isEmpty()) {
+                done.run();
+                return;
+            }
+            float cx = layer.getWidth() / 2f;
+            float cy = layer.getHeight() * 0.42f;
+            int perHolder = 3;
+            List<CardView> pile = new ArrayList<>();
+            List<Animator> gather = new ArrayList<>();
+            int k = 0;
+            for (View v : from) {
+                float[] a = centerOf(v);
+                for (int j = 0; j < perHolder; j++, k++) {
+                    CardView card = ghost(null);
+                    pile.add(card);
+                    gather.add(move(card, a[0], a[1], cx + (k % 3 - 1) * dp(2), cy - k * dp(0.6f), 0.7f, 1f,
+                            420, k * 35L));
+                }
+            }
+            if (myHand != null && laidOut(myHand)) {
+                gather.add(ObjectAnimator.ofFloat(myHand, View.ALPHA, myHand.getAlpha(), 0f).setDuration(250));
+            }
+            AnimatorSet in = new AnimatorSet();
+            in.playTogether(gather);
+
+            // 가운데에서 두 더미로 갈라졌다 엇갈려 합치기를 3번 (리플 셔플)
+            List<Animator> riffle = new ArrayList<>();
+            float spread = dp(34);
+            for (int i = 0; i < pile.size(); i++) {
+                CardView card = pile.get(i);
+                float side = i % 2 == 0 ? -1 : 1;
+                ObjectAnimator x = ObjectAnimator.ofFloat(card, View.TRANSLATION_X, 0f, side * spread, 0f,
+                        -side * spread * 0.6f, 0f, side * spread * 0.8f, 0f);
+                ObjectAnimator r = ObjectAnimator.ofFloat(card, View.ROTATION, 0f, side * 10f, 0f,
+                        -side * 8f, 0f, side * 6f, 0f);
+                x.setStartDelay(i * 8L);
+                r.setStartDelay(i * 8L);
+                riffle.add(x);
+                riffle.add(r);
+            }
+            AnimatorSet mix = new AnimatorSet();
+            mix.playTogether(riffle);
+            mix.setDuration(900);
+
+            // 다시 나눠 주기: 한 장씩 돌아가며
+            List<Animator> deal = new ArrayList<>();
+            for (int i = 0; i < pile.size(); i++) {
+                CardView card = pile.get(i);
+                float[] b = centerOf(from.get(i % from.size()));
+                deal.add(move(card, cx, cy, b[0], b[1], 1f, 0.7f, 360, i * 45L));
+            }
+            if (myHand != null) {
+                ObjectAnimator back = ObjectAnimator.ofFloat(myHand, View.ALPHA, 0f, 1f).setDuration(250);
+                back.setStartDelay(pile.size() * 45L + 200);
+                deal.add(back);
+            }
+            AnimatorSet out = new AnimatorSet();
+            out.playTogether(deal);
+
+            AnimatorSet all = new AnimatorSet();
+            all.playSequentially(in, mix, out);
+            play(all, () -> {
+                for (CardView c : pile) layer.removeView(c);
+                if (myHand != null) myHand.setAlpha(1f);
+                done.run();
+            });
+        };
+    }
+
+    /** 강제종료: 쓴 사람 자리에서 "턴" 표시가 떨어져 나와 고른 상대 자리로 날아간다. */
+    public Step passTurn(View from, View to, int color) {
+        return done -> {
+            if (from == null || to == null || !laidOut(from) || !laidOut(to)) {
+                done.run();
+                return;
+            }
+            TextView token = label("▶ 턴", 16, 0xFF0B1014);
+            token.setPadding((int) dp(10), (int) dp(4), (int) dp(10), (int) dp(6));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(color);
+            bg.setCornerRadius(dp(6));
+            token.setBackground(bg);
+            token.setElevation(dp(12));
+            layer.addView(token, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT));
+            token.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            float hw = token.getMeasuredWidth() / 2f;
+            float hh = token.getMeasuredHeight() / 2f;
+            float[] a = centerOf(from);
+            float[] b = centerOf(to);
+            float lift = dp(50);
+            ValueAnimator path = ValueAnimator.ofFloat(0f, 1f).setDuration(650);
+            path.setInterpolator(new AccelerateDecelerateInterpolator());
+            path.addUpdateListener(v -> {
+                float t = (float) v.getAnimatedValue();
+                token.setX(a[0] + (b[0] - a[0]) * t - hw);
+                token.setY(a[1] + (b[1] - a[1]) * t - hh - lift * 4 * t * (1 - t));
+            });
+            ObjectAnimator pop = ObjectAnimator.ofFloat(token, View.ALPHA, 0f, 1f).setDuration(150);
+            ObjectAnimator fade = ObjectAnimator.ofFloat(token, View.ALPHA, 1f, 0f).setDuration(200);
+            fade.setStartDelay(150);
+            AnimatorSet all = new AnimatorSet();
+            all.playSequentially(pop, path, fade);
+            play(all, () -> {
+                layer.removeView(token);
+                done.run();
+            });
+        };
+    }
+
+    /** 카드 뷰를 (x0,y0)→(x1,y1)로 옮기는 애니메이터 (가운데 좌표 기준). */
+    private Animator move(CardView card, float x0, float y0, float x1, float y1, float s0, float s1,
+                          long ms, long delay) {
+        float w = card.getLayoutParams().width;
+        float h = card.getLayoutParams().height;
+        card.setX(x0 - w / 2f);
+        card.setY(y0 - h / 2f);
+        card.setScaleX(s0);
+        card.setScaleY(s0);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f).setDuration(ms);
+        a.setStartDelay(delay);
+        a.setInterpolator(new AccelerateDecelerateInterpolator());
+        a.addUpdateListener(v -> {
+            float t = (float) v.getAnimatedValue();
+            card.setX(x0 + (x1 - x0) * t - w / 2f);
+            card.setY(y0 + (y1 - y0) * t - h / 2f);
+            float s = s0 + (s1 - s0) * t;
+            card.setScaleX(s);
+            card.setScaleY(s);
+        });
+        return a;
+    }
+
     // ---- 보조 ----
 
     private CardView ghost(Card face) {
@@ -352,6 +511,125 @@ public final class TableFx {
         tv.setTextColor(color);
         tv.setTypeface(PixelUi.bold(layer.getContext()));
         return tv;
+    }
+
+    // ---- 이펙트 스프라이트 ----
+
+    /**
+     * 뷰 가운데에서 스프라이트 애니메이션을 한 번 재생한다 (픽셀이 뭉개지지 않게 확대).
+     * @param wait true면 다 재생한 뒤 다음 단계로, false면 바로 다음 단계로 넘어가고 이펙트는 위에서 계속 돈다
+     */
+    public Step sprite(View at, FxSprite fx, float sizeDp, boolean wait) {
+        return sprite(at, fx, sizeDp, wait, false);
+    }
+
+    /**
+     * @param behind true면 이펙트를 뷰 뒤에 깐다: 재생하는 동안 뷰의 모습을 이펙트 위에 한 장 더 올려
+     *               카드가 가려지지 않게 한다 (그동안 카드는 움직이지 않는다고 본다)
+     */
+    public Step sprite(View at, FxSprite fx, float sizeDp, boolean wait, boolean behind) {
+        return done -> {
+            Bitmap sheet = sheetOf(fx);
+            if (at == null || !laidOut(at) || sheet == null) {
+                done.run();
+                return;
+            }
+            SpriteView sv = new SpriteView(layer, sheet, fx);
+            int size = (int) dp(sizeDp);
+            float[] c = centerOf(at);
+            layer.addView(sv, new FrameLayout.LayoutParams(size, size));
+            sv.setX(c[0] - size / 2f);
+            sv.setY(c[1] - size / 2f);
+            ImageView cover = behind ? snapshot(at, c) : null;
+            ValueAnimator a = ValueAnimator.ofInt(0, sv.frames - 1);
+            a.setDuration(fx.frameMs * sv.frames);
+            a.setInterpolator(new LinearInterpolator());
+            a.addUpdateListener(v -> sv.setFrame((int) v.getAnimatedValue()));
+            play(a, () -> {
+                layer.removeView(sv);
+                if (cover != null) layer.removeView(cover);
+                if (wait) done.run();
+            });
+            if (!wait) done.run();
+        };
+    }
+
+    /** 스프라이트시트에서 지금 프레임만 잘라 뷰 크기에 맞춰 그린다 (픽셀 그대로 확대, 레이아웃 갱신 없음). */
+    private static final class SpriteView extends View {
+        private final Bitmap sheet;
+        private final FxSprite fx;
+        private final int cols;
+        final int frames;
+        private final Paint paint = new Paint();
+        private final Rect src = new Rect();
+        private final Rect dst = new Rect();
+        private int frame;
+
+        SpriteView(View parent, Bitmap sheet, FxSprite fx) {
+            super(parent.getContext());
+            this.sheet = sheet;
+            this.fx = fx;
+            cols = sheet.getWidth() / fx.frameWidth;
+            frames = Math.min(fx.frames, cols * (sheet.getHeight() / fx.frameHeight));
+            paint.setFilterBitmap(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void setFrame(int f) {
+            if (f == frame) return;
+            frame = f;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int x = (frame % cols) * fx.frameWidth;
+            int y = (frame / cols) * fx.frameHeight;
+            src.set(x, y, x + fx.frameWidth, y + fx.frameHeight);
+            // 가로세로 비율을 지켜 가운데에
+            float scale = Math.min(getWidth() / (float) fx.frameWidth, getHeight() / (float) fx.frameHeight);
+            int w = Math.round(fx.frameWidth * scale);
+            int h = Math.round(fx.frameHeight * scale);
+            int left = (getWidth() - w) / 2;
+            int top = (getHeight() - h) / 2;
+            dst.set(left, top, left + w, top + h);
+            canvas.drawBitmap(sheet, src, dst, paint);
+        }
+    }
+
+    /** 뷰의 지금 모습을 같은 자리·크기·기울기로 레이어 맨 위에 올린다. */
+    private ImageView snapshot(View v, float[] center) {
+        Bitmap bmp = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(bmp));
+        ImageView cover = new ImageView(layer.getContext());
+        cover.setImageBitmap(bmp);
+        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        layer.addView(cover, new FrameLayout.LayoutParams(v.getWidth(), v.getHeight()));
+        cover.setX(center[0] - v.getWidth() / 2f);
+        cover.setY(center[1] - v.getHeight() / 2f);
+        cover.setScaleX(v.getScaleX());
+        cover.setScaleY(v.getScaleY());
+        cover.setRotation(v.getRotation());
+        return cover;
+    }
+
+    /** 게임 화면을 열 때 이펙트 시트를 백그라운드에서 미리 읽어 둔다 (처음 터질 때 끊김 방지). */
+    public void preload() {
+        new Thread(() -> {
+            for (FxSprite fx : FxSprite.values()) sheetOf(fx);
+        }, "fx-preload").start();
+    }
+
+    private synchronized Bitmap sheetOf(FxSprite fx) {
+        if (spriteSheets.containsKey(fx)) return spriteSheets.get(fx);
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inScaled = false;
+        Bitmap sheet = BitmapFactory.decodeResource(layer.getResources(), fx.res, opts);
+        if (sheet != null && (sheet.getWidth() < fx.frameWidth || sheet.getHeight() < fx.frameHeight)) {
+            sheet = null;  // 팩 없이 빌드해 1x1 빈 이미지
+        }
+        spriteSheets.put(fx, sheet);
+        return sheet;
     }
 
     private void play(Animator a, Runnable end) {

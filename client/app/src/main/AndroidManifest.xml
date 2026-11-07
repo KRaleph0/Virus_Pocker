@@ -48,6 +48,11 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustPan" />
+        <!-- 크레딧: 사용한 외부 에셋 -->
+        <activity
+            android:name=".menu.CreditsActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
         <!-- AI 인증 정보·지갑 설정 -->
         <activity
             android:name=".ai.settings.AiSettingsActivity"

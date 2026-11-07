@@ -1,9 +1,12 @@
 package com.viruspoker.game;
 
+import android.animation.ObjectAnimator;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.SpannableStringBuilder;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
@@ -85,6 +88,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private static final int GOOD_COLOR = 0xFF69F0AE;
     private static final int BAD_COLOR = 0xFFFF5252;
     private static final int EXPLOIT_COLOR = 0xFFB388FF;
+    /** 적중 글자: 이펙트(사이버 청록)와 같은 색. */
+    private static final int HIT_COLOR = 0xFF4FC3F7;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Scheduler scheduler = new Scheduler() {
@@ -100,6 +105,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     };
 
     private ConstraintLayout safeArea;
+    /** 내 프로필 위 "내 차례" 표시: 내 차례면 금색, 받은 카드에 응답할 차례면 주황. 천천히 숨 쉬듯 깜빡인다. */
+    private TextView myTurnBadge;
+    private final GradientDrawable myTurnBg = new GradientDrawable();
+    private ObjectAnimator myTurnPulse;
     private TextView statusText;
     private TextView transferLabel;
     private CardView transferCard;
@@ -179,6 +188,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         enterFullscreen();
 
         safeArea = findViewById(R.id.safeArea);
+        myTurnBadge = findViewById(R.id.myTurnBadge);
+        myTurnBg.setCornerRadius(dp(3));
+        myTurnBadge.setBackground(myTurnBg);
+        PixelUi.boldText(myTurnBadge);
         statusText = findViewById(R.id.statusText);
         transferLabel = findViewById(R.id.transferLabel);
         transferCard = findViewById(R.id.transferCard);
@@ -192,6 +205,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         myWarning = findViewById(R.id.myWarning);
         myDanger = findViewById(R.id.myDanger);
         fx = new TableFx(findViewById(R.id.fxLayer));
+        fx.preload();
         handView = findViewById(R.id.handView);
         handView.setOnCardTap(this::onHandCardClick);
         claimPicker = findViewById(R.id.claimPicker);
@@ -404,6 +418,18 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
+        overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this), on -> {
+            CardView.setAnimated(this, on);
+            redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게
+        }));
+    }
+
+    private static void redrawAll(View v) {
+        v.invalidate();
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) redrawAll(g.getChildAt(i));
+        }
     }
 
     private void leaveOnline() {
@@ -413,6 +439,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     protected void onDestroy() {
+        if (myTurnPulse != null) myTurnPulse.cancel();
         if (online) ServerConnection.get(this).removeListener(this);
         if (client != null) client.close();
         scheduler.cancelAll();
@@ -472,8 +499,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         PixelUi.apply(findViewById(R.id.btnDoubt), PixelUi.button(getResources(), PixelUi.Tone.RED));
         PixelUi.apply(btnPass, PixelUi.button(getResources(), PixelUi.Tone.PURPLE));
         if (PixelUi.apply(logText, PixelUi.panel(getResources(), PixelUi.PanelTone.BLACK))) {
-            int pad = (int) dp(10);
-            logText.setPadding(pad, (int) dp(7), pad, (int) dp(7));
+            int pad = (int) dp(7);
+            logText.setPadding(pad, (int) dp(4), pad, (int) dp(4));
         }
     }
 
@@ -874,9 +901,35 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
     }
 
+    /** text가 null이면 숨긴다. */
+    private void showTurnBadge(String text, int color) {
+        if (text == null) {
+            if (myTurnPulse != null) myTurnPulse.cancel();
+            myTurnPulse = null;
+            myTurnBadge.setVisibility(View.GONE);
+            return;
+        }
+        myTurnBadge.setText(text);
+        myTurnBg.setColor(color);
+        if (myTurnBadge.getVisibility() != View.VISIBLE) {
+            myTurnBadge.setVisibility(View.VISIBLE);
+            myTurnBadge.setAlpha(1f);
+            myTurnPulse = ObjectAnimator.ofFloat(myTurnBadge, View.ALPHA, 1f, 0.55f);
+            myTurnPulse.setDuration(700);
+            myTurnPulse.setRepeatMode(ObjectAnimator.REVERSE);
+            myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
+            myTurnPulse.start();
+        }
+    }
+
     private void renderMe(GameView v) {
         GameView.PlayerView me = v.me();
-        myInfo.setText((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount + (me.firewall ? " · 방화벽 설치됨" : "") + " · 격리소");
+        if (!isSpectator() && v.canPlay()) showTurnBadge("▶ 내 차례", GameColors.TURN);
+        else if (!isSpectator() && v.canRespond()) showTurnBadge("▶ 응답할 차례", GameColors.HOLDING);
+        else showTurnBadge(null, 0);
+        SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount);
+        FirewallBadge.append(this, info, me, myInfo.getTextSize());
+        myInfo.setText(info.append(" · 격리소"));
         QuarantineChips.bind(myQuarantine, me, 22);
         myDanger.setLevel(DangerMeter.levelOf(me));
 
@@ -939,7 +992,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /**
      * 장면의 이벤트로 연출을 짠다. pre는 새 상태를 그리기 전(아직 결과를 숨긴 채), post는 그린 뒤.
      * 1. 카드 이동: 보낸 사람·받는 사람 강조 + 카드가 좌석 사이를 날아감 (방화벽이면 공개 후 반송)
-     * 2. 공개와 결과: 가운데 카드가 뒤집히고 누구의 판단이 맞았는지 크게 표시
+     * 2. 공개와 결과: 가운데 카드가 뒤집히고 카드 위에 적중/빗나감 이펙트와 짧은 글자
      * 3. 결과 귀속: 카드가 먹는 사람 격리소로 날아가고, 위험도 막대가 차오르며 "+1 종류 (n/4)" 표시
      */
     private void planFx(Frame f, List<TableFx.Step> pre, List<TableFx.Step> post) {
@@ -960,8 +1013,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                         // 방화벽: 받는 자리에서 카드가 공개되고 낸 사람에게 되돌아간다
                         CardView[] held = new CardView[1];
                         pre.add(fx.flipAt(seatView(r), next.card("card"), 250, c -> held[0] = c));
-                        pre.add(fx.banner(nameOf(r) + " 방화벽 차단!", "카드를 공개하고 " + nameOf(s) + "에게 반송",
-                                GOOD_COLOR, 700));
+                        pre.add(TableFx.together(done -> fx.sprite(held[0], FxSprite.FIREWALL, 120, false, true).run(done),
+                                fx.banner(nameOf(r) + " 방화벽 차단!", "카드를 공개하고 " + nameOf(s) + "에게 반송",
+                                        GOOD_COLOR, 700)));
                         pre.add(fx.flyGhost(held, seatView(s), 0.85f, 450));
                         i++;
                     } else {
@@ -973,21 +1027,21 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     int p = e.i("player");
                     boolean ok = e.b("correct");
                     Card card = e.card("card");
-                    int eater = -1;
-                    for (int k = i + 1; k < es.size(); k++) {
-                        if (es.get(k).kind.equals("CARD_QUARANTINED")) {
-                            eater = es.get(k).i("player");
-                            break;
-                        }
-                    }
-                    if (transferCard.getVisibility() == View.VISIBLE) pre.add(fx.flip(transferCard, card));
-                    String sub = nameOf(p) + (e.b("says_true") ? " \"진짜\" 선언" : " \"가짜\" 선언") + " · 실제 " + card.virus.displayName
-                            + (eater >= 0 ? "\n→ " + nameOf(eater) + "의 격리소로" : "");
-                    int color = ok ? GOOD_COLOR : BAD_COLOR;
-                    pre.add(TableFx.together(fx.banner(ok ? "적중!" : "빗나감!", sub, color, 1000),
-                            fx.pulse(seatView(p), color)));
+                    boolean centered = transferCard.getVisibility() == View.VISIBLE;
+                    if (centered) pre.add(fx.flip(transferCard, card));
+                    // 큰 안내창 대신 카드 위 이펙트와 짧은 글자. 누가 무엇을 선언했는지는 진행 기록에 남는다.
+                    View at = centered ? transferCard : seatView(p);
+                    int color = ok ? HIT_COLOR : BAD_COLOR;
+                    pre.add(TableFx.together(fx.sprite(at, ok ? FxSprite.HIT : FxSprite.MISS, 140, false, centered),
+                            fx.floatText(at, ok ? "적중!" : "빗나감!", color, 60), fx.pulse(seatView(p), color)));
                     break;
                 }
+                case "TURN_STARTED":
+                    // 내 차례가 오면 짧게 크게 알린다
+                    if (!isSpectator() && e.i("player") == view.you && f.view.phase != Phase.GAME_OVER) {
+                        post.add(fx.banner("내 차례", null, GameColors.TURN, 450));
+                    }
+                    break;
                 case "HOTFIX_MOVED":
                     hotfixFrom = e.i("sender");
                     break;
@@ -1006,13 +1060,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     int color = DangerMeter.colorOf(DangerMeter.levelOf(after));
                     // 문구는 격리소 바로 위에 (내 것은 프로필이 아니라 내 격리소 줄 위)
                     View label = q == view.you ? quarantineView(q) : seatView(q);
-                    post.add(TableFx.together(fx.pulse(seatView(q), color),
+                    post.add(TableFx.together(fx.sprite(quarantineView(q), FxSprite.INFECT, 100, false),
+                            fx.pulse(seatView(q), color),
                             fx.floatText(label, "+1 " + card.virus.shortName + " (" + count + "/"
                                     + LocalGame.SAME_VIRUS_LIMIT + ")", color)));
                     boolean nearSame = count >= LocalGame.SAME_VIRUS_LIMIT - 1;
                     boolean nearHighlander = after.distinctKinds() >= Virus.values().length - 1;
                     if (f.view.phase != Phase.GAME_OVER && (nearSame || nearHighlander)) {
-                        post.add(TableFx.together(fx.shake(seatView(q)), fx.floatText(label,
+                        post.add(TableFx.together(fx.sprite(quarantineView(q), FxSprite.DANGER, 64, false),
+                                fx.shake(seatView(q)), fx.floatText(label,
                                 nearSame ? "위험! " + card.virus.shortName + " " + count + "장" : "위험! 하이랜더 직전",
                                 BAD_COLOR)));
                     }
@@ -1021,15 +1077,62 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 case "EXPLOIT_USED": {
                     ExploitCard ex = (ExploitCard) e.data.get("exploit");
                     if (ex != null) {
-                        pre.add(TableFx.together(fx.banner("◆ " + ex.kind.displayName, nameOf(e.i("player")) + " 사용",
-                                EXPLOIT_COLOR, 600), fx.pulse(seatView(e.i("player")), EXPLOIT_COLOR)));
+                        int user = e.i("player");
+                        View exploitAt = user == view.you ? exploitCard : seatView(user);
+                        // 무슨 효과인지 알 수 있게 안내창에 설명 한 줄을 붙이고, 효과마다 따로 연출한다 (아래 각 이벤트)
+                        pre.add(TableFx.together(fx.sprite(exploitAt, FxSprite.EXPLOIT, 120, false, exploitAt == exploitCard),
+                                fx.banner("◆ " + ex.kind.displayName,
+                                        nameOf(user) + " 사용\n" + ex.kind.description.replace("\n", " "),
+                                        EXPLOIT_COLOR, 1300), fx.pulse(seatView(user), EXPLOIT_COLOR)));
+                        if (ex.kind == Exploit.FORCE_QUIT) {
+                            int next = nextTurnPlayer(es, i);
+                            if (next >= 0) {
+                                pre.add(TableFx.together(fx.shake(seatView(user)),
+                                        fx.passTurn(seatView(user), seatView(next), ex.kind.color)));
+                                pre.add(fx.pulse(seatView(next), ex.kind.color));
+                            }
+                        } else if (ex.kind == Exploit.CAPTCHA) {
+                            pre.add(TableFx.together(fx.pulse(seatView(user), ex.kind.color),
+                                    fx.floatText(seatView(user), "다음 카드 넘기기 불가", ex.kind.color)));
+                        }
                     }
+                    break;
+                }
+                case "P2P_SHARED": {
+                    List<View> holders = new ArrayList<>(seats.values());
+                    if (!isSpectator()) holders.add(handView);
+                    pre.add(fx.shuffleHands(holders, isSpectator() ? null : handView));
+                    break;
+                }
+                case "SYSTEM_RESTORED": {
+                    int p = e.i("player");
+                    View to = p == view.you ? handView : seatView(p);
+                    pre.add(TableFx.together(fx.flyCard(quarantineView(p), to, e.card("card"), 1f, 600),
+                            fx.floatText(quarantineView(p), "격리소 → 손패", Exploit.SYSTEM_RESTORE.color)));
+                    break;
+                }
+                case "FIREWALL_INSTALLED": {
+                    int p = e.i("player");
+                    pre.add(TableFx.together(fx.sprite(seatView(p), FxSprite.FIREWALL, 130, false),
+                            fx.floatText(seatView(p), "방화벽 설치", Exploit.FIREWALL.color)));
                     break;
                 }
                 default:
                     break;
             }
         }
+        // 판이 끝나면 결과 안내창을 띄우기 전에 패배한 사람의 격리소가 폭발한다
+        if (f.view.phase == Phase.GAME_OVER && f.view.loser != null) {
+            post.add(fx.sprite(quarantineView(f.view.loser), FxSprite.LOSE, 180, true));
+        }
+    }
+
+    /** i번째 이벤트 뒤에 오는 첫 TURN_STARTED의 차례 (강제종료로 턴을 받은 사람). 없으면 -1. */
+    private static int nextTurnPlayer(List<GameEvent> es, int i) {
+        for (int k = i + 1; k < es.size(); k++) {
+            if (es.get(k).kind.equals("TURN_STARTED")) return es.get(k).i("player");
+        }
+        return -1;
     }
 
     /** 플레이어 자리 (나는 왼쪽 아래 프로필). */
@@ -1180,7 +1283,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         GameView.PlayerView p = view.player(id);
         StringBuilder sb = new StringBuilder("손패 ").append(p.handCount).append("장");
         if (p.hasExploit) sb.append(" · 익스플로잇 1장");
-        if (p.firewall) sb.append(" · 방화벽 설치됨");
+        sb.append(FirewallBadge.describe(p));
         sb.append("\n\n격리소\n");
         if (p.quarantine.isEmpty()) sb.append("  (비어 있음)");
         for (Virus virus : Virus.values()) {
@@ -1272,6 +1375,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             line = "재연결 중… · " + line;  // 다시 붙으면 서버가 최신 상태를 보내 준다
         }
         statusText.setText(line);
+        // 내 차례면 상태 줄도 금색으로
+        boolean mine = !isSpectator() && view.active == view.you && view.phase != Phase.GAME_OVER;
+        statusText.setTextColor(mine ? GameColors.TURN : getColor(R.color.text_dim));
+        statusText.setTypeface(mine ? PixelUi.bold(this) : null);
     }
 
     // ---- 유틸 ----

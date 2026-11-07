@@ -139,7 +139,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `exploit_used` | 이번 턴에 익스플로잇을 이미 썼는지 (1턴 1장) |
 | `captcha_armed` | 턴 플레이어가 캡차를 써서, 이번에 내는 카드는 받는 사람이 넘길 수 없음 |
 | `exploit_kinds`, `banned_exploits` | 이번 판에 쓰는 익스플로잇 종류 / 로테이션으로 빠진 종류 (익스플로잇을 끈 방이면 둘 다 `[]`) |
-| `players` | `[{id, hand_count, quarantine: [{id, virus}], has_exploit, firewall}]` — 격리소는 공개 정보 |
+| `players` | `[{id, hand_count, quarantine: [{id, virus}], has_exploit, firewall, firewall_turns}]` — 격리소는 공개 정보. `firewall_turns`는 방화벽이 앞으로 지켜 주는 턴 수 (설치한 턴에는 전체 턴 수, 없으면 0) |
 | `transfer` | 전달 중인 카드 `{sender, receiver, claim, can_pass, seen_by, card}` 또는 `null`. **`card`는 내가 그 카드를 봤을 때만** 채워짐 |
 | `pass_targets` | 내가 받은 카드를 넘길 수 있는 좌석 목록 |
 | `pending_exploit` | 익스플로잇 2장 중 고를 때 `[기존, 새것]`, 아니면 `null` |

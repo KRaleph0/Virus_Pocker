@@ -64,6 +64,7 @@ android {
 // ---- 외부 픽셀 에셋 (재배포 금지 에셋 — 저장소에 넣지 않고 빌드할 때 각자 PC의 팩에서 복사) ----
 // 픽셀 UI 팩(유료): 목록 client/pixelui-assets.txt, 경로 local.properties의 pixelui.dir → R.drawable.pixel_<이름>
 // 픽셀 앱 아이콘 팩(ReffPixels, 비상업 개인용): 목록 client/appicon-assets.txt, 경로 appicons.dir → R.drawable.appicon_<이름>
+// 이펙트 팩(unTied Games Super Pixel Effects Gigapack, 유료): 목록 client/effects-assets.txt, 경로 effects.dir → R.drawable.fx_<이름>
 
 abstract class CopyPixelUiTask : DefaultTask() {
     @get:InputFile
@@ -76,7 +77,7 @@ abstract class CopyPixelUiTask : DefaultTask() {
     @get:Input
     abstract val subDir: Property<String>
 
-    /** 만들어지는 리소스 이름 앞부분 (pixel_ / appicon_). */
+    /** 만들어지는 리소스 이름 앞부분 (pixel_ / appicon_ / fx_). */
     @get:Input
     abstract val prefix: Property<String>
 
@@ -140,10 +141,19 @@ val copyAppIcons = tasks.register<CopyPixelUiTask>("copyAppIcons") {
     outputs.upToDateWhen { false }
 }
 
+val copyEffects = tasks.register<CopyPixelUiTask>("copyEffects") {
+    assetList.set(rootProject.layout.projectDirectory.file("effects-assets.txt"))
+    packDir.set(localPath("effects.dir", "EFFECTS_DIR"))
+    subDir.set("spritesheet")
+    prefix.set("fx_")
+    outputs.upToDateWhen { false }
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(copyPixelUi, CopyPixelUiTask::outputDir)
         variant.sources.res?.addGeneratedSourceDirectory(copyAppIcons, CopyPixelUiTask::outputDir)
+        variant.sources.res?.addGeneratedSourceDirectory(copyEffects, CopyPixelUiTask::outputDir)
     }
 }
 
