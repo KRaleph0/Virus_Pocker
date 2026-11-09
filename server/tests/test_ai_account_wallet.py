@@ -1,4 +1,4 @@
-"""계정 지갑의 소유권, 저장 무결성, 이전 원자성 및 다중 세션 검증. 외부 호출은 가짜 공급자만 사용한다."""
+"""계정 지갑의 소유권, 저장 무결성, 기본 연결, 이전 원자성 및 다중 세션 검증. 외부 호출은 가짜 공급자만 사용한다."""
 from contextlib import closing
 import base64
 import json
@@ -12,8 +12,8 @@ from virus_poker.accounts import AccountStore
 from virus_poker.ai.account_credentials import AccountCredentialStore
 from virus_poker.ai.credentials import JsonFileCredentialStore, CredentialError
 from virus_poker.ai.hooks import AiLobbyHooks
-from virus_poker.ai.limits import UsageLimiter
 from virus_poker.ai.providers.fake import FakeProvider
+from virus_poker.ai.usage import UsageTracker
 from virus_poker.lobby import Lobby
 
 
@@ -32,26 +32,32 @@ class AccountWalletStorageTest(unittest.TestCase):
         self.b = self.store.open_account_wallet('fake-account-b')
 
     def add(self, wallet=None, secret='AIza_FAKE_ACCOUNT_KEY_12345678'):
-        return self.store.add(wallet or self.a, '테스트 키', 'gemini', secret, {}, [], {})
+        return self.store.add(wallet or self.a, '테스트 키', 'gemini', secret, {}, ['gemini/gemini-3.8-flash'])
 
     def legacy_wallet(self):
         old = self.legacy.open_wallet(b'D' * 32)
         for n in range(2):
-            self.legacy.add(old, '기존 키', 'gemini', f'AIza_FAKE_LEGACY_KEY_{n}', {}, [], {})
+            self.legacy.add(old, '기존 키', 'gemini', f'AIza_FAKE_LEGACY_KEY_{n}', {}, ['gemini/gemini-3.8-flash'])
         return old
 
-    def test_restart_and_new_device_restore_same_account_only(self):
+    def test_restart_and_new_device_restore_same_account_only_and_default_connection(self):
         cred = self.add()
+        saved_conn = self.store.set_default_connection(self.a, cred.id, 'gemini/gemini-3.8-flash')
+        self.assertEqual(saved_conn, {'credential_id': cred.id, 'model_key': 'gemini/gemini-3.8-flash'})
         restarted = AccountCredentialStore(b'M' * 32, self.path)
         same = restarted.open_account_wallet('fake-account-a')
         self.assertEqual(self.a.wallet_id, same.wallet_id)
         self.assertEqual(cred.id, restarted.list(same)[0].id)
         self.assertEqual('AIza_FAKE_ACCOUNT_KEY_12345678', restarted.open_secret(same, cred.id))
+        self.assertEqual(restarted.get_default_connection(same), saved_conn)
         self.assertIsNone(self.store.get(self.b, cred.id))
         for operation in (self.store.remove, self.store.update, self.store.open_secret):
             with self.assertRaises(CredentialError):
                 operation(self.b, cred.id)
         self.assertNotIn(b'AIza_FAKE_ACCOUNT_KEY_12345678', self.path.read_bytes())
+
+        restarted.remove(same, cred.id)
+        self.assertIsNone(restarted.get_default_connection(same))
 
     def test_wrong_master_and_closed_or_forged_wallet_fail(self):
         self.add()
@@ -145,7 +151,7 @@ class AccountWalletLobbyTest(unittest.TestCase):
         self.addCleanup(self.accounts.db.close)
         self.provider = FakeProvider()
         self.hooks = AiLobbyHooks(credential_store=JsonFileCredentialStore(b'M' * 32, path / 'wallet.json'),
-                                 limiter=UsageLimiter(storage_path=path / 'usage.json'),
+                                 usage_tracker=UsageTracker(),
                                  provider_for=lambda _: self.provider)
         self.lobby = Lobby(accounts=self.accounts, hooks=self.hooks)
         self.a = self.login('fake-account-a')
@@ -166,6 +172,10 @@ class AccountWalletLobbyTest(unittest.TestCase):
     def test_same_account_sync_other_account_isolation_and_spoofed_open(self):
         cid, out = self.add()
         self.assertEqual(cid, message(out, self.a2, 'ai_wallet')['credentials'][0]['id'])
+        self.assertEqual(
+            message(out, self.a, 'ai_wallet')['default_connection'],
+            {'credential_id': cid, 'model_key': 'gemini/gemini-3.8-flash'},
+        )
         self.assertNotIn('added_credential_id', message(out, self.a2, 'ai_wallet'))
         self.assertFalse(any(sid == self.b for sid, _ in out))
         out = self.lobby.handle(self.b, {'type': 'ai_wallet_open', 'account_id': self.lobby.sessions[self.a].account_id,
@@ -181,7 +191,6 @@ class AccountWalletLobbyTest(unittest.TestCase):
         self.lobby.handle(self.a, {'type': 'logout'})
         for kind in ('ai_wallet_open', 'ai_wallet_migrate', 'remove_credential'):
             message(self.lobby.handle(self.a, {'type': kind, 'id': cid}), self.a, 'error')
-        # 다른 기기의 별도 로그인은 계속 유효하다.
         out = self.lobby.handle(self.a2, {'type': 'ai_wallet_open'})
         self.assertEqual(cid, message(out, self.a2, 'ai_wallet')['credentials'][0]['id'])
 
@@ -204,15 +213,20 @@ class AccountWalletLobbyTest(unittest.TestCase):
         self.assertEqual(1, len(self.hooks.get_ai_seats(room)))
         out = self.lobby.handle(self.a2, {'type': 'remove_credential', 'id': cid})
         self.assertEqual([], message(out, self.a, 'ai_wallet')['credentials'])
+        self.assertIsNone(message(out, self.a, 'ai_wallet')['default_connection'])
         self.assertEqual([], self.hooks.get_ai_seats(room))
 
     def test_migration_ack_only_to_requester_and_secrets_not_returned(self):
         store = self.hooks.credential_store
         old = store.legacy.open_wallet(b'D' * 32)
-        store.legacy.add(old, '이전 키', 'gemini', 'AIza_FAKE_MIGRATION_KEY_1234', {}, [], {})
+        store.legacy.add(old, '이전 키', 'gemini', 'AIza_FAKE_MIGRATION_KEY_1234', {}, ['gemini/gemini-3.8-flash'])
         out = self.lobby.handle(self.a, {'type': 'ai_wallet_migrate', 'wallet_id': old.wallet_id,
                                        'device_key': base64.b64encode(b'D' * 32).decode()})
         self.assertTrue(message(out, self.a, 'ai_wallet')['migration_complete'])
         self.assertNotIn('migration_complete', message(out, self.a2, 'ai_wallet'))
         self.assertNotIn('AIza_FAKE_MIGRATION_KEY_1234', json.dumps(out))
         self.assertEqual([], self.provider.complete_calls)
+
+
+if __name__ == '__main__':
+    unittest.main()

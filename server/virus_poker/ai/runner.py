@@ -11,8 +11,10 @@
 - 추론 파라미터가 포함된 호출에서 추론 파라미터 비호환 400 오류(is_reasoning_param_error=True)가
   발생하면 즉시 추론 파라미터를 제거해 1회 자동 재시도하고, 그 재시도가 200 OK로 성공한 경우에만
   supports_reasoning=False를 캐싱하여 다음 턴부터는 즉시 일반 호출을 수행한다.
-- 연속 3회 실패 또는 영구 전환 대상 오류(AUTH, 하루/판 LIMIT, MODEL) 발생 시
+- 연속 3회 실패 또는 영구 전환 대상 오류(AUTH, 공급자 할당량 LIMIT, MODEL) 발생 시
   판 끝까지 규칙 봇(FALLBACK)으로 전환한다.
+- 애플리케이션 자체의 호출 횟수 제한(분당·일별·판당)은 두지 않는다. 외부 요청 수와 토큰은
+  판 종료 요약용으로 UsageTracker에 기록만 한다.
 """
 from __future__ import annotations
 
@@ -30,12 +32,12 @@ from .catalog import ModelCatalog, ModelSpec, load_catalog, synthesize_dynamic_m
 from .errors import AiError, AiErrorKind
 from .legal import LegalActions, legal_actions
 from .levels import ReasoningLevel
-from .limits import Allowed, LimitConfig, LimitReached, UsageLimiter
 from .parse import ParseError, parse_action
 from .prompt import build_prompt
 from .prompt_compact import build_compact_prompt
 from .providers.base import Provider, ProviderRequest, ProviderResult
 from .seat import AiPersona, AiSeat, AiSeatStatus
+from .usage import UsageTracker
 
 DEFAULT_BOT_DELAY_S = 1.5
 DEFAULT_DEADLINE_S = 45.0
@@ -54,12 +56,6 @@ def compute_thinking_hint(
 ) -> dict[str, str]:
     """현재 게임 단계와 좌석 상태에 맞는 마이크로 행동 연출 힌트를 생성한다."""
     st_enum = status if isinstance(status, AiSeatStatus) else AiSeatStatus(str(status))
-    if st_enum is AiSeatStatus.WAITING_LIMIT:
-        return {
-            "status": st_enum.value,
-            "hint_code": "WAITING_LIMIT",
-            "hint_text": "호출 간격 조절 중…",
-        }
     if st_enum is AiSeatStatus.FALLBACK:
         return {
             "status": st_enum.value,
@@ -163,6 +159,8 @@ class AiSeatStats:
             "seat": seat_idx,
             "ai_id": seat.ai_id,
             "nickname": seat.nickname,
+            "npc_id": seat.npc_id,
+            "npc_trait": seat.npc.trait,
             "model_label": seat.model_label or seat.model_key,
             "reasoning": "default" if not seat.supports_reasoning else seat.reasoning.value,
             "persona": seat.persona.value,
@@ -251,7 +249,6 @@ class _SeatRuntimeState:
     seat: AiSeat
     model_spec: ModelSpec
     game_id: str = "default"
-    limits: LimitConfig | dict[str, Any] | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     seat_names: dict[int, str] = field(default_factory=dict)
     consecutive_failures: int = 0
@@ -265,14 +262,14 @@ class _SeatRuntimeState:
 
 
 class AiRunner:
-    """AI 좌석의 메시지 수신, LLM 비동기 호출, 한도 확인 및 규칙 봇 대체 실행기."""
+    """AI 좌석의 메시지 수신, LLM 비동기 호출, 사용량 기록 및 규칙 봇 대체 실행기."""
 
     def __init__(
         self,
         submit: Callable[[str, int, dict[str, Any], AiActionNotice | None], Any],
         provider_for: Callable[[str], Provider],
         open_secret: Callable[..., str],
-        limiter: UsageLimiter,
+        usage: UsageTracker | None = None,
         catalog: ModelCatalog | None = None,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -281,11 +278,13 @@ class AiRunner:
         deadline_s: float = DEFAULT_DEADLINE_S,
         safety_margin_s: float = SAFETY_MARGIN_S,
         on_status_change: Callable[[str, dict[str, Any]], Any] | None = None,
+        limiter: UsageTracker | None = None,
     ) -> None:
         self._submit = submit
         self._provider_for = provider_for
         self._open_secret = open_secret
-        self._limiter = limiter
+        resolved_usage = usage if usage is not None else limiter
+        self._usage = resolved_usage if resolved_usage is not None else UsageTracker()
         self._catalog = catalog if catalog is not None else load_catalog()
         self._clock = clock
         self._sleep = sleep
@@ -316,7 +315,6 @@ class AiRunner:
         self,
         seat: AiSeat,
         game_id: str = "default",
-        limits: LimitConfig | dict[str, Any] | None = None,
         model_spec: ModelSpec | None = None,
     ) -> None:
         """AI 좌석을 러너에 등록한다."""
@@ -341,14 +339,10 @@ class AiRunner:
             seat.model_label = model_spec.label
         seat.supports_reasoning = model_spec.supports_reasoning
 
-        if limits is not None:
-            self._limiter.set_limits(seat.credential_id, limits, provider=model_spec.provider)
-
         self._seats[ai_sid] = _SeatRuntimeState(
             seat=seat,
             model_spec=model_spec,
             game_id=game_id,
-            limits=limits,
         )
 
     def get_seat(self, ai_sid: str) -> AiSeat | None:
@@ -628,40 +622,18 @@ class AiRunner:
                 err=err,
             )
 
-    async def _acquire_or_raise(
+    def _begin_call(
         self,
         st: _SeatRuntimeState,
-        deadline: float,
         ai_sid: str = "",
         view: dict[str, Any] | None = None,
     ) -> None:
-        st.seat.status = AiSeatStatus.WAITING_LIMIT
-        if ai_sid:
-            self._emit_status_hint(ai_sid, st, view)
-        decision = await self._limiter.acquire(
-            credential_id=st.seat.credential_id,
-            game_id=st.game_id,
-            deadline=deadline,
-            limits=st.limits,
-        )
-        st.seat.status = AiSeatStatus.THINKING
-        if ai_sid:
-            self._emit_status_hint(ai_sid, st, view)
-        if isinstance(decision, LimitReached):
-            _AI_LOG.warning(
-                "AI internal limit reached model=%s credential_id=%s kind=%s message=%s",
-                st.model_spec.model_id,
-                st.seat.credential_id,
-                decision.kind,
-                decision.message,
-            )
-            err = AiError(
-                AiErrorKind.LIMIT,
-                decision.message or "호출 한도에 도달했습니다.",
-            )
-            # 분당 한도 대기 시간 초과(rpm)는 이번 턴만 대체하고, 일일(rpd)/판(per_game) 한도는 영구 전환
-            setattr(err, "_limit_subkind", decision.kind)
-            raise err
+        """외부 API 요청 직전에 THINKING 상태를 알리고 요청 1건을 사용량에 기록한다 (제한 없음)."""
+        if st.seat.status is not AiSeatStatus.THINKING:
+            st.seat.status = AiSeatStatus.THINKING
+            if ai_sid:
+                self._emit_status_hint(ai_sid, st, view)
+        self._usage.record_call(st.seat.credential_id, st.game_id)
 
     def _seat_names_list(self, st: _SeatRuntimeState, view: dict[str, Any]) -> list[str]:
         players = view.get("players")
@@ -692,7 +664,7 @@ class AiRunner:
             st.seat.nickname,
             st.game_id,
         )
-        await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
+        self._begin_call(st, ai_sid=ai_sid, view=view)
 
         secret = self._resolve_secret(st.seat)
         try:
@@ -733,7 +705,7 @@ class AiRunner:
         if use_reasoning and not st.model_spec.supports_reasoning:
             reasoning_changed = "default"
 
-        self._limiter.record_tokens(
+        self._usage.record_tokens(
             credential_id=st.seat.credential_id,
             game_id=st.game_id,
             input_tokens=result.input_tokens,
@@ -741,7 +713,7 @@ class AiRunner:
         )
 
         try:
-            parsed = parse_action(result.text, legal, names_list, persona=persona_snapshot)
+            parsed = parse_action(result.text, legal, names_list, persona=persona_snapshot, npc_id=st.seat.npc_id)
         except ParseError as exc:
             raise AiError(AiErrorKind.OUTPUT, f"AI 응답 형식이 올바르지 않습니다: {exc}") from exc
 
@@ -832,7 +804,7 @@ class AiRunner:
             if req_reasoning != "none" and err.is_reasoning_param_error:
                 if self._clock() >= deadline:
                     raise
-                await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
+                self._begin_call(st, ai_sid=ai_sid, view=view)
                 rem2 = max(0.1, deadline - self._clock())
                 fallback_result = await self._invoke_once(
                     provider=provider,
@@ -851,15 +823,7 @@ class AiRunner:
             # 2) TEMPORARY의 자동 재시도는 턴 예산이 충분할 때에만 수행한다.
             # 35초 타임아웃 뒤 7초만 남은 상황에서 재시도하면 실패 호출과 비용만 늘어난다.
             if err.policy.retry_allowed and self._clock() + MIN_TEMPORARY_RETRY_BUDGET_S < deadline:
-                try:
-                    await self._acquire_or_raise(st, deadline, ai_sid=ai_sid, view=view)
-                except AiError as limit_error:
-                    if (limit_error.kind is AiErrorKind.LIMIT
-                            and getattr(limit_error, "_limit_subkind", None) == "rpm"):
-                        # 재시도만 분당 한도에 걸린 경우 원래의 TEMPORARY 오류를 유지한다.
-                        # 첫 요청의 시간초과를 일일/판당 영구 LIMIT로 오인하지 않도록 한다.
-                        raise err from limit_error
-                    raise  # rpd/per_game 등 실제 hard limit은 그대로 유지한다.
+                self._begin_call(st, ai_sid=ai_sid, view=view)
                 rem2 = max(0.1, deadline - self._clock())
                 return await self._invoke_once(
                     provider=provider,
@@ -882,25 +846,17 @@ class AiRunner:
         err: AiError,
     ) -> None:
         st.consecutive_failures += 1
-        limit_subkind = getattr(err, "_limit_subkind", None)
-
-        if err.kind is AiErrorKind.LIMIT and limit_subkind == "rpm":
-            # 분당 한도 대기 초과(rpm)는 그 턴만 대체하되 연속 3회 누적 시 영구 전환
-            permanent = st.consecutive_failures >= MAX_CONSECUTIVE_FAILURES
-            notify_owner = permanent
-        else:
-            permanent = err.policy.permanent_bot or (
-                st.consecutive_failures >= MAX_CONSECUTIVE_FAILURES
-            )
-            notify_owner = err.policy.notify_owner or permanent
+        permanent = err.policy.permanent_bot or (
+            st.consecutive_failures >= MAX_CONSECUTIVE_FAILURES
+        )
+        notify_owner = err.policy.notify_owner or permanent
 
         elapsed_ms = max(0, int((self._clock() - start_time) * 1000))
         # 비밀 키·프롬프트·응답 내용은 기록하지 않고, 분류와 모델 ID만 남긴다.
         _AI_LOG.warning(
-            "AI turn failed model=%s kind=%s limit_subkind=%s consecutive_failures=%d permanent_bot=%s elapsed_ms=%d fallback=rule_bot",
+            "AI turn failed model=%s kind=%s consecutive_failures=%d permanent_bot=%s elapsed_ms=%d fallback=rule_bot",
             st.model_spec.model_id,
             err.kind.value,
-            limit_subkind,
             st.consecutive_failures,
             permanent,
             elapsed_ms,

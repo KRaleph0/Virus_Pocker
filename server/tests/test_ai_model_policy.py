@@ -1,7 +1,7 @@
-"""AI Studio 이용 프리셋의 등록·재확인·수정·직접 검증 경계."""
+"""AI Studio 모델 정책(Gemini 3.8 Flash 고정) 및 타 공급자 허용 경계 검증."""
 from test_ai_lobby import AiLobbyTestBase, last
 from virus_poker.ai.credentials import JsonFileCredentialStore, detect_provider_from_secret
-from virus_poker.ai.model_policy import model_allowed
+from virus_poker.ai.model_policy import MODEL_NOT_ALLOWED_MESSAGE, filter_model_keys, model_allowed
 from virus_poker.ai.providers.base import DiscoveredModel
 from virus_poker.ai.seat import validate_new_seat
 
@@ -10,10 +10,10 @@ FLASH = "gemini/gemini-3.8-flash"
 ARGON = "gemini/gemini-4-argon"
 
 
-class TestAiStudioPreset(AiLobbyTestBase):
+class TestAiStudioPolicy(AiLobbyTestBase):
     def registered(self):
         self.fake_provider.models.append(DiscoveredModel("gemini-extra", "추가 모델", True))
-        sid, _, cid = self.connect_with_wallet("프리셋검증", secret="AQ.FakeStudioKey123456789012345")
+        sid, _, cid = self.connect_with_wallet("정책검증", secret="AQ.FakeStudioKey123456789012345")
         return sid, cid, self.hooks.get_open_wallet(sid)
 
     def test_aq_and_legacy_prefixes_are_detected(self):
@@ -21,7 +21,7 @@ class TestAiStudioPreset(AiLobbyTestBase):
         self.assertEqual(detect_provider_from_secret(self.SECRET_GEMINI), "gemini")
         self.assertIsNone(detect_provider_from_secret("AQ-without-dot"))
 
-    def test_free_registration_check_and_restart_keep_flash_only(self):
+    def test_registration_check_and_restart_keep_flash_only_for_studio(self):
         sid, cid, wallet = self.registered()
         self.assertEqual(self.store.get(wallet, cid).models, [FLASH])
         result = self.handle(sid, {"type": "check_credential", "id": cid})
@@ -30,53 +30,26 @@ class TestAiStudioPreset(AiLobbyTestBase):
         from virus_poker.ai.credentials import decode_key_bytes
         reopened_wallet = reopened.open_wallet(decode_key_bytes(self.DEVICE_KEY_A), wallet.wallet_id)
         self.assertEqual(reopened.get(reopened_wallet, cid).models, [FLASH])
-        self.assertEqual(reopened.get(reopened_wallet, cid).limits["preset"], "gemini_free")
         reopened_wallet.close()
 
-    def test_editing_counts_keeps_plan_and_explicit_paid_unlocks_argon(self):
-        sid, cid, wallet = self.registered()
-        self.handle(sid, {"type": "update_credential", "id": cid, "alias": "새 별칭",
-                          "limits": {"preset": "custom", "rpm": 1, "rpd": 2, "per_game": 3}})
-        cred = self.store.get(wallet, cid)
-        self.assertEqual(cred.models, [FLASH])
-        self.assertEqual(cred.limits["preset"], "gemini_free")
-        self.assertEqual(cred.limits["rpm"], 1)
-        self.handle(sid, {"type": "update_credential", "id": cid, "limits": {"preset": "gemini_paid"}})
-        self.assertIn(ARGON, self.store.get(wallet, cid).models)
-        self.handle(sid, {"type": "update_credential", "id": cid,
-                          "limits": {"preset": "custom", "rpm": 4}})
-        self.assertEqual(self.store.get(wallet, cid).limits["preset"], "gemini_paid")
-        self.assertIn(ARGON, self.store.get(wallet, cid).models)
-        self.handle(sid, {"type": "update_credential", "id": cid, "limits": {"preset": "gemini_free"}})
-        self.assertEqual(self.store.get(wallet, cid).models, [FLASH])
-
-    def test_free_probe_rejected_before_provider_call(self):
+    def test_studio_probe_rejects_non_flash_before_provider_call(self):
         sid, cid, _ = self.registered()
         for model_id in ("gemini-4-argon", ARGON, "models/gemini-4-argon", "gemini-extra"):
             out = self.handle(sid, {"type": "probe_ai_model", "credential_id": cid, "model_id": model_id})
-            self.assertIn("무료 프리셋", last(out, sid, "error")["message"])
+            self.assertEqual(last(out, sid, "error")["message"], MODEL_NOT_ALLOWED_MESSAGE)
         self.assertEqual(self.fake_provider.probe_model_calls, [])
-        self.handle(sid, {"type": "update_credential", "id": cid, "limits": {"preset": "gemini_paid"}})
-        out = self.handle(sid, {"type": "probe_ai_model", "credential_id": cid, "model_id": "gemini-4-argon"})
-        self.assertEqual(last(out, sid, "ai_model_probed")["model"]["key"], ARGON)
 
-    def test_old_free_wallet_cannot_expose_or_use_paid_model(self):
+    def test_old_studio_wallet_cannot_expose_or_use_non_flash_model(self):
         sid, cid, wallet = self.registered()
         self.store.update(wallet, cid, models=[FLASH, ARGON])
         summary = self.hooks._wallet_msg(sid, wallet)[1]
         self.assertEqual(summary["credentials"][0]["models"], [FLASH])
-        with self.assertRaisesRegex(ValueError, "무료 프리셋"):
+        with self.assertRaisesRegex(ValueError, "Gemini 3.8 Flash"):
             validate_new_seat(ARGON, self.store.get(wallet, cid), "medium", self.catalog)
 
-    def test_other_providers_are_not_subject_to_studio_plan(self):
+    def test_other_providers_allow_all_models(self):
         for provider in ("vertex", "openai", "anthropic"):
-            self.assertTrue(model_allowed(provider, {"preset": "gemini_free"}, provider + "/test-model"))
-
-    def test_plan_change_does_not_invalidate_existing_seat(self):
-        sid, cid, wallet = self.registered()
-        self.handle(sid, {"type": "update_credential", "id": cid, "limits": {"preset": "gemini_paid"}})
-        self.handle(sid, {"type": "create_room", "max_players": 4})
-        self.handle(sid, {"type": "add_ai_seat", "credential_id": cid, "model_key": ARGON})
-        out = self.handle(sid, {"type": "update_credential", "id": cid, "limits": {"preset": "gemini_free"}})
-        self.assertIn("좌석", last(out, sid, "error")["message"])
-        self.assertEqual(self.store.get(wallet, cid).limits["preset"], "gemini_paid")
+            self.assertTrue(model_allowed(provider, provider + "/test-model"))
+        self.assertTrue(model_allowed("gemini", FLASH))
+        self.assertFalse(model_allowed("gemini", ARGON))
+        self.assertEqual(filter_model_keys("gemini", [FLASH, ARGON]), [FLASH])

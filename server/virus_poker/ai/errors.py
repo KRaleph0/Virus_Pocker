@@ -8,7 +8,7 @@ from typing import Any
 
 class AiErrorKind(str, Enum):
     AUTH = "AUTH"          # 키 무효, 권한 없음, 모델 미활성화
-    LIMIT = "LIMIT"        # 429 호출 제한, 크레딧/결제 한도, 하루/판 한도 도달
+    LIMIT = "LIMIT"        # 공급자 429 호출 제한, 크레딧/결제 한도 초과
     MODEL = "MODEL"        # 모델 없음, 리전 미지원, 파라미터 비호환
     TEMPORARY = "TEMPORARY"  # 타임아웃, 네트워크 일시 단절, 5xx 과부하
     OUTPUT = "OUTPUT"      # JSON 형식 오류, 잡문, 규칙상 불가능한 행동

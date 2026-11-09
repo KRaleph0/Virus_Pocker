@@ -1,15 +1,13 @@
 """GPT OSS 타임아웃/재시도 한도 회귀 테스트. 실제 API 호출 없음."""
-from pathlib import Path
-import tempfile
 import unittest
 
 from virus_poker.ai.catalog import load_catalog
 from virus_poker.ai.errors import AiError, AiErrorKind
 from virus_poker.ai.levels import ReasoningLevel
-from virus_poker.ai.limits import LimitConfig, UsageLimiter
+from virus_poker.ai.providers.base import ProviderResult
 from virus_poker.ai.runner import AiRunner
 from virus_poker.ai.seat import AiSeat
-from virus_poker.ai.providers.base import ProviderResult
+from virus_poker.ai.usage import UsageTracker
 
 
 class FakeClock:
@@ -33,32 +31,29 @@ class SlowFailingProvider:
 
 class TestOssTimeoutRecovery(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmpdir.cleanup)
         self.clock = FakeClock()
         self.provider = SlowFailingProvider(self.clock)
-        self.limiter = UsageLimiter(
-            storage_path=Path(self.tmpdir.name) / "usage.json",
-            clock=self.clock,
-            sleep=self.clock.sleep,
-        )
+        self.usage = UsageTracker()
         self.catalog = load_catalog()
         self.runner = AiRunner(
             submit=lambda *args: None,
             provider_for=lambda model: self.provider,
             open_secret=lambda *args: "test-only",
-            limiter=self.limiter,
+            usage=self.usage,
             catalog=self.catalog,
             clock=self.clock,
             sleep=self.clock.sleep,
         )
         self.seat = AiSeat(
-            ai_id="oss-test", owner_sid="owner", owner_wallet="w",
-            credential_id="credential", model_key="vertex/openai/gpt-oss-120b-maas",
-            reasoning=ReasoningLevel.MEDIUM, nickname="Turing",
+            ai_id="oss-test",
+            owner_sid="owner",
+            owner_wallet="w",
+            credential_id="credential",
+            model_key="vertex/openai/gpt-oss-120b-maas",
+            npc_id="cipher",
+            reasoning=ReasoningLevel.MEDIUM,
         )
-        self.limits = LimitConfig(preset="custom", rpm=15, rpd=300, per_game=50)
-        self.runner.register_seat(self.seat, game_id="game", limits=self.limits)
+        self.runner.register_seat(self.seat, game_id="game")
         self.state = self.runner._seats[self.seat.session_id]
 
     async def invoke(self, deadline_seconds):
@@ -73,7 +68,6 @@ class TestOssTimeoutRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.model_spec.timeout_s["medium"], 75)
 
     async def test_simulated_50_second_model_finishes_with_90_second_turn(self):
-        # Synthetic provider time only; no network, no real 50-second wait.
         class DelayedSuccess:
             def __init__(self, clock):
                 self.clock = clock
@@ -97,22 +91,7 @@ class TestOssTimeoutRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.clock.now, 10050)
 
     async def test_35_second_timeout_never_starts_7_second_retry(self):
-        # 42-second deadline; 35 sec attempt, 7 sec remain. No second paid request.
         self.state.model_spec.timeout_s["medium"] = 35
-        with self.assertRaises(AiError) as ctx:
-            await self.invoke(42)
-        self.assertEqual(ctx.exception.kind, AiErrorKind.TEMPORARY)
-        self.assertEqual(len(self.provider.calls), 1)
-
-    async def test_retry_blocked_by_rpm_keeps_original_temporary_error(self):
-        # First attempt exhausts single RPM slot, second is blocked by local RPM.
-        self.state.model_spec.timeout_s["medium"] = 5
-        self.state.limits = LimitConfig(preset="custom", rpm=1, rpd=300, per_game=50)
-        allowed = await self.limiter.acquire(
-            credential_id="credential", game_id="game", deadline=self.clock.now + 1,
-            limits=self.state.limits,
-        )
-        self.assertNotEqual(type(allowed).__name__, "LimitReached")
         with self.assertRaises(AiError) as ctx:
             await self.invoke(42)
         self.assertEqual(ctx.exception.kind, AiErrorKind.TEMPORARY)
