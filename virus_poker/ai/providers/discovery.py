@@ -210,7 +210,7 @@ class ProviderRegistry:
         provider: str,
         discovered_models: list[ModelSpec] | None = None,
     ) -> dict[str, Any]:
-        """공급자별 추천 대표 모델 및 안전 한도 프리셋을 반환한다."""
+        """공급자별 추천 대표 모델 및 기본 실행 옵션을 반환한다."""
         return recommend_quick_setup(
             provider=provider,
             discovered_models=discovered_models,
@@ -239,20 +239,12 @@ _PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 
-_DEFAULT_QUICK_LIMITS: dict[str, dict[str, Any]] = {
-    "gemini": {"preset": "gemini_free", "rpm": 10, "rpd": 250, "per_game": 40, "reset_utc_hour": 8},
-    "openai": {"preset": "openai_default", "rpm": 30, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
-    "anthropic": {"preset": "anthropic_default", "rpm": 20, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
-    "vertex": {"preset": "custom", "rpm": 15, "rpd": 300, "per_game": 50, "reset_utc_hour": 0},
-}
-
-
 def recommend_quick_setup(
     provider: str,
     discovered_models: list[ModelSpec] | None = None,
     catalog: ModelCatalog | None = None,
 ) -> dict[str, Any]:
-    """모바일 원탭 빠른 시작을 위해 공급자에 맞는 추천 대표 모델, 추론 수준, 페르소나, 한도 프리셋을 반환한다."""
+    """모바일 원탭 빠른 시작을 위해 공급자에 맞는 추천 대표 모델, 추론 수준, 페르소나를 반환한다."""
     prov = (provider or "").strip().lower()
     if prov not in ("gemini", "openai", "anthropic", "vertex"):
         raise AiError(AiErrorKind.MODEL, f"지원하지 않는 공급자입니다: {provider}")
@@ -280,12 +272,10 @@ def recommend_quick_setup(
     if chosen is None and candidates:
         chosen = candidates[0]
 
-    limits = dict(_DEFAULT_QUICK_LIMITS[prov])
     return {
         "provider": prov,
         "recommended_model_key": chosen.key if chosen else "",
         "recommended_model_label": chosen.label if chosen else "",
         "recommended_reasoning": "medium" if (chosen is None or chosen.supports_reasoning) else "default",
         "recommended_persona": "balanced",
-        "recommended_limits": limits,
     }

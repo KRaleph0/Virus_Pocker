@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from .legal import LegalActions
+from .npc import normalize_npc_preset, render_npc_emote
 from .prompt import EMOTE_PRESETS, get_emote_presets_for_persona
 
 
@@ -44,13 +45,9 @@ def render_emote_text(
     target: int | None = None,
     seat_names: list[str] | None = None,
     persona: str | Any | None = None,
+    npc_id: str | None = None,
 ) -> str | None:
-    """대사 프리셋 템플릿의 변수({claim}, {target})를 페르소나 전용 말투(미지정 시 인간 기본 대사)와 맥락 값으로 치환한다."""
-    presets = get_emote_presets_for_persona(persona)
-    template = presets.get(preset_id) or EMOTE_PRESETS.get(preset_id)
-    if not template:
-        return None
-
+    """대사 프리셋 템플릿의 변수({claim}, {target})를 NPC/페르소나 전용 말투(미지정 시 인간 기본 대사)와 맥락 값으로 치환한다."""
     claim_val = claim or ""
     target_val = ""
     if target is not None:
@@ -59,6 +56,19 @@ def render_emote_text(
             target_val = f"{names[target]}"
         else:
             target_val = f"{target}번"
+
+    if npc_id:
+        return render_npc_emote(
+            npc_id,
+            preset_id,
+            claim=claim_val or None,
+            target_name=target_val or None,
+        )
+
+    presets = get_emote_presets_for_persona(persona)
+    template = presets.get(preset_id) or EMOTE_PRESETS.get(preset_id)
+    if not template:
+        return None
 
     rendered = template.replace("{claim}", claim_val).replace("{target}", target_val)
     return rendered
@@ -69,6 +79,7 @@ def parse_action(
     legal: LegalActions,
     seat_names: list[str] | None = None,
     persona: str | Any | None = None,
+    npc_id: str | None = None,
 ) -> dict[str, Any]:
     """LLM 응답 텍스트를 파싱하고 합법적 행동 목록과 대조하여 클라이언트 메시지 형식으로 변환한다."""
     raw = extract_json_object(text)
@@ -177,17 +188,32 @@ def parse_action(
 
     # 부가 선택 필드 1: preset_id 및 치환 대사 (잘못된 경우 무시하고 행동은 유지)
     preset_id = raw.get("preset_id")
-    if isinstance(preset_id, str) and preset_id in EMOTE_PRESETS:
-        talk_text = render_emote_text(
-            preset_id,
-            claim=res.get("claim"),
-            target=res.get("target"),
-            seat_names=seat_names,
-            persona=persona,
-        )
-        if talk_text:
-            res["preset_id"] = preset_id
-            res["talk_text"] = talk_text
+    if isinstance(preset_id, str):
+        if npc_id:
+            norm_key = normalize_npc_preset(preset_id)
+            if norm_key is not None:
+                talk_text = render_emote_text(
+                    norm_key,
+                    claim=res.get("claim"),
+                    target=res.get("target"),
+                    seat_names=seat_names,
+                    persona=persona,
+                    npc_id=npc_id,
+                )
+                if talk_text:
+                    res["preset_id"] = norm_key
+                    res["talk_text"] = talk_text
+        elif preset_id in EMOTE_PRESETS:
+            talk_text = render_emote_text(
+                preset_id,
+                claim=res.get("claim"),
+                target=res.get("target"),
+                seat_names=seat_names,
+                persona=persona,
+            )
+            if talk_text:
+                res["preset_id"] = preset_id
+                res["talk_text"] = talk_text
 
     # 부가 선택 필드 2: 판단 근거 요약 reason (전체 공개 관전용)
     reason = raw.get("reason")

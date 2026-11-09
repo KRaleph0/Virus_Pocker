@@ -1,196 +1,104 @@
-"""AI 사용 한도(UsageLimiter) 및 일일 집계 영속화 단위 테스트."""
-from pathlib import Path
-import tempfile
+"""판 단위 사용량 집계기(UsageTracker) 및 고정 NPC 6인 대사 비누출 단위 테스트."""
 import unittest
 
-from virus_poker.ai.limits import (
-    Allowed,
-    LimitConfig,
-    LimitReached,
-    UsageLimiter,
-    estimate_wait,
-    load_presets,
-    resolve_limits,
+from virus_poker.ai.npc import (
+    NPC_CATALOG,
+    NPC_EMOTE_KEYS,
+    NPC_EMOTE_PRESETS,
+    NPC_IDS,
+    normalize_npc_preset,
+    render_npc_emote,
 )
+from virus_poker.ai.parse import parse_action, render_emote_text
+from virus_poker.ai.legal import LegalActions, LegalPlay
+from virus_poker.ai.usage import GameUsageSummary, UsageTracker
+from virus_poker.cards import Virus
 
 
-class FakeAsyncClock:
-    def __init__(self, initial: float = 100000.0) -> None:
-        self.now = initial
-        self.slept_durations: list[float] = []
+class TestAiUsageAndNpcEmotes(unittest.TestCase):
+    def test_usage_tracker_per_game_tracking_and_clear(self) -> None:
+        """UsageTracker가 자체 호출 한도 없이 판별 호출 수와 입출력 토큰만 정확히 집계·정리하는지 검증."""
+        tracker = UsageTracker()
 
-    def __call__(self) -> float:
-        return self.now
+        # game_id=None (예: 설정 화면 단건 검증)은 판 집계에 포함되지 않는다
+        tracker.record_call("cred1", None)
+        tracker.record_tokens("cred1", None, input_tokens=50, output_tokens=10)
+        self.assertEqual(tracker.get_game_usage("cred1", "game1"), GameUsageSummary(0, 0, 0))
 
-    async def sleep(self, seconds: float) -> None:
-        self.slept_durations.append(seconds)
-        self.now += seconds
+        # game1에서 수백 번 연속 호출해도 차단 없이 누적된다
+        for _ in range(120):
+            tracker.record_call("cred1", "game1")
+        tracker.record_tokens("cred1", "game1", input_tokens=1200, output_tokens=340)
+        tracker.record_tokens("cred1", "game1", input_tokens=300, output_tokens=60)
 
+        g1 = tracker.get_game_usage("cred1", "game1")
+        self.assertEqual(g1.calls, 120)
+        self.assertEqual(g1.input_tokens, 1500)
+        self.assertEqual(g1.output_tokens, 400)
+        self.assertEqual(g1.total_tokens, 1900)
 
-class TestAiLimits(unittest.IsolatedAsyncioTestCase):
-    def test_load_presets_and_resolve(self) -> None:
-        """5종 기본 프리셋 로드 및 사용자 한도 설정 병합 검증."""
-        presets = load_presets()
-        for key in ("gemini_free", "gemini_paid", "openai_default", "anthropic_default", "custom"):
-            self.assertIn(key, presets)
+        # 다른 판(game2)과 격리되며 clear_game 호출 시 해당 판 집계만 정리된다
+        tracker.record_call("cred1", "game2")
+        tracker.record_tokens("cred1", "game2", input_tokens=80, output_tokens=20)
+        tracker.clear_game("game1")
 
-        cfg_free = resolve_limits({"preset": "gemini_free"}, provider="gemini", presets=presets)
-        self.assertEqual(cfg_free.rpm, 10)
-        self.assertEqual(cfg_free.rpd, 250)
-        self.assertEqual(cfg_free.per_game, 40)
-        self.assertEqual(cfg_free.reset_utc_hour, 8)
+        self.assertEqual(tracker.get_game_usage("cred1", "game1"), GameUsageSummary(0, 0, 0))
+        self.assertEqual(tracker.get_game_usage("cred1", "game2"), GameUsageSummary(1, 80, 20))
 
-        cfg_custom = resolve_limits(
-            {"preset": "custom", "rpm": 5, "rpd": 50, "per_game": 15},
-            provider="vertex",
-            presets=presets,
+    def test_npc_emote_presets_truth_non_leakage_and_completeness(self) -> None:
+        """모든 NPC가 7종 키를 가지며 CLAIM_TRUTH와 CLAIM_LIE가 항상 동일한 중립 대사로 치환되는지 검증."""
+        self.assertEqual(len(NPC_CATALOG), 6)
+        for npc_id in NPC_IDS:
+            self.assertIn(npc_id, NPC_EMOTE_PRESETS)
+            self.assertEqual(set(NPC_EMOTE_PRESETS[npc_id].keys()), set(NPC_EMOTE_KEYS))
+
+            for virus in Virus:
+                v_name = virus.value
+                claim_neutral = render_npc_emote(npc_id, "CLAIM", claim=v_name)
+                claim_truth = render_npc_emote(npc_id, "CLAIM_TRUTH", claim=v_name)
+                claim_lie = render_npc_emote(npc_id, "CLAIM_LIE", claim=v_name)
+                self.assertIsNotNone(claim_neutral)
+                self.assertEqual(claim_neutral, claim_truth)
+                self.assertEqual(claim_neutral, claim_lie)
+                if claim_neutral:
+                    self.assertIn(v_name, claim_neutral)
+
+            taunt = render_npc_emote(npc_id, "TAUNT", target_name="테스터")
+            self.assertIsNotNone(taunt)
+            if taunt:
+                self.assertIn("테스터", taunt)
+
+            # 필수 맥락 변수가 빠지면 None 반환
+            self.assertIsNone(render_npc_emote(npc_id, "CLAIM", claim=None))
+            self.assertIsNone(render_npc_emote(npc_id, "TAUNT", target_name=None))
+
+    def test_parse_action_with_npc_id_normalizes_claim_presets(self) -> None:
+        """parse_action에 npc_id가 주어지면 CLAIM_TRUTH/CLAIM_LIE가 CLAIM으로 정규화되고 NPC 고유 대사가 생성되는지 검증."""
+        legal = LegalActions(play=LegalPlay(card_ids=[1], targets=[2], claims=["MEMZ"]))
+        seat_names = ["사이퍼", "레이븐", "사람"]
+
+        act_truth = parse_action(
+            '{"action": "play", "card_id": 1, "target": 2, "claim": "MEMZ", "preset_id": "CLAIM_TRUTH"}',
+            legal,
+            seat_names=seat_names,
+            npc_id="cipher",
         )
-        self.assertEqual(cfg_custom.rpm, 5)
-        self.assertEqual(cfg_custom.rpd, 50)
-        self.assertEqual(cfg_custom.per_game, 15)
-
-    async def test_rpm_within_limit_and_wait_or_deadline_exceeded(self) -> None:
-        """분당 한도 내 즉시 허용, 초과 시 마감 내 대기 후 허용, 마감 초과 시 LimitReached 검증."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            clock = FakeAsyncClock(initial=1000.0)
-            limiter = UsageLimiter(
-                storage_path=Path(tmpdir) / "ai_usage.json",
-                clock=clock,
-                sleep=clock.sleep,
-            )
-            cfg = LimitConfig(preset="custom", rpm=2, rpd=100, per_game=20)
-
-            # 1, 2번째 호출은 대기 없이 즉시 허용 (t=1000.0, t=1010.0)
-            r1 = await limiter.acquire("cred1", "game1", deadline=1070.0, limits=cfg)
-            self.assertIsInstance(r1, Allowed)
-            self.assertEqual(r1.waited_s, 0.0)
-
-            clock.now = 1010.0
-            r2 = await limiter.acquire("cred1", "game1", deadline=1080.0, limits=cfg)
-            self.assertIsInstance(r2, Allowed)
-            self.assertEqual(r2.waited_s, 0.0)
-
-            # 3번째 호출 (t=1020.0): 첫 호출 만료 시각은 1060.0 (40초 대기 필요)
-            # 마감 시각이 1040.0이면 대기 불가 -> 즉시 LimitReached(kind='rpm')
-            clock.now = 1020.0
-            r_exceed = await limiter.acquire("cred1", "game1", deadline=1040.0, limits=cfg)
-            self.assertIsInstance(r_exceed, LimitReached)
-            if isinstance(r_exceed, LimitReached):
-                self.assertEqual(r_exceed.kind, "rpm")
-                self.assertEqual(r_exceed.reset_at, 1060.0)
-
-            # 마감 시각이 1075.0으로 충분하면 40초 대기 후 허용
-            r3 = await limiter.acquire("cred1", "game1", deadline=1075.0, limits=cfg)
-            self.assertIsInstance(r3, Allowed)
-            if isinstance(r3, Allowed):
-                self.assertAlmostEqual(r3.waited_s, 40.0)
-            self.assertEqual(clock.now, 1060.0)
-
-    async def test_per_game_and_daily_limits_with_bypass_and_probe(self) -> None:
-        """판 한도·하루 한도 도달(우회 2단계·재시도 포함) 및 게임 밖 호출(game_id=None) 산정 검증."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            clock = FakeAsyncClock(initial=2000.0)
-            limiter = UsageLimiter(
-                storage_path=Path(tmpdir) / "ai_usage.json",
-                clock=clock,
-                sleep=clock.sleep,
-            )
-            cfg = LimitConfig(preset="custom", rpm=20, rpd=4, per_game=2)
-
-            # 1) 설정 화면의 단건 모델 검증(game_id=None): 일일 한도는 +1 차감되지만 판 한도는 차감 안 됨
-            res_probe = await limiter.acquire("cred1", None, deadline=2030.0, limits=cfg)
-            self.assertIsInstance(res_probe, Allowed)
-            self.assertEqual(limiter.get_daily_usage("cred1")["daily_calls"], 1)
-            self.assertEqual(limiter.get_game_usage("cred1", "gameA").calls, 0)
-
-            # 2) gameA에서 우회 1단계(peek) + 2단계(pass) 두 번 호출 -> 판 한도(2회) 도달
-            res_peek = await limiter.acquire("cred1", "gameA", deadline=2030.0, limits=cfg)
-            res_pass = await limiter.acquire("cred1", "gameA", deadline=2030.0, limits=cfg)
-            self.assertIsInstance(res_peek, Allowed)
-            self.assertIsInstance(res_pass, Allowed)
-            self.assertEqual(limiter.get_game_usage("cred1", "gameA").calls, 2)
-            self.assertEqual(limiter.get_daily_usage("cred1")["daily_calls"], 3)
-
-            # gameA에서 추가 호출 시 판 한도 초과(LimitReached kind='per_game')
-            res_game_over = await limiter.acquire("cred1", "gameA", deadline=2030.0, limits=cfg)
-            self.assertIsInstance(res_game_over, LimitReached)
-            if isinstance(res_game_over, LimitReached):
-                self.assertEqual(res_game_over.kind, "per_game")
-
-            # 3) 새 판(gameB)에서는 판 한도가 새로 시작되나, 1번 더 호출하면 하루 한도(4회)에 도달
-            res_game_b1 = await limiter.acquire("cred1", "gameB", deadline=2030.0, limits=cfg)
-            self.assertIsInstance(res_game_b1, Allowed)
-            self.assertEqual(limiter.get_daily_usage("cred1")["daily_calls"], 4)
-
-            res_daily_over = await limiter.acquire("cred1", "gameB", deadline=2030.0, limits=cfg)
-            self.assertIsInstance(res_daily_over, LimitReached)
-            if isinstance(res_daily_over, LimitReached):
-                self.assertEqual(res_daily_over.kind, "rpd")
-                self.assertIsNotNone(res_daily_over.reset_at)
-
-    async def test_daily_reset_at_configured_utc_hour(self) -> None:
-        """프리셋의 초기화 시각(reset_utc_hour) 경과 시 하루 집계가 0으로 초기화되는지 검증."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # reset_utc_hour=8 (예: 8 * 3600 = 28800초 경계)
-            # 초기 시각: 28700초 (초기화 100초 전)
-            clock = FakeAsyncClock(initial=28700.0)
-            limiter = UsageLimiter(
-                storage_path=Path(tmpdir) / "ai_usage.json",
-                clock=clock,
-                sleep=clock.sleep,
-            )
-            cfg = LimitConfig(preset="gemini_free", rpm=10, rpd=1, per_game=10, reset_utc_hour=8)
-
-            r1 = await limiter.acquire("cred_gem", "g1", deadline=28750.0, limits=cfg)
-            self.assertIsInstance(r1, Allowed)
-
-            # 초기화 전에는 하루 한도 도달
-            r_blocked = await limiter.acquire("cred_gem", "g1", deadline=28750.0, limits=cfg)
-            self.assertIsInstance(r_blocked, LimitReached)
-
-            # 초기화 시각(28800.0) 경과 후에는 하루 집계가 0으로 리셋되어 다시 허용됨
-            clock.now = 28801.0
-            daily = limiter.get_daily_usage("cred_gem", limits=cfg)
-            self.assertEqual(daily["daily_calls"], 0)
-
-            r_after_reset = await limiter.acquire("cred_gem", "g1", deadline=28850.0, limits=cfg)
-            self.assertIsInstance(r_after_reset, Allowed)
-            self.assertEqual(limiter.get_daily_usage("cred_gem", limits=cfg)["daily_calls"], 1)
-
-    async def test_pre_increment_persistence_across_restart(self) -> None:
-        """acquire 승인 직후 프로세스 재시작 시에도 선차감된 당일 누적 호출 수와 토큰이 유지되는지 검증."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            usage_file = Path(tmpdir) / "ai_usage.json"
-            clock = FakeAsyncClock(initial=50000.0)
-            cfg = LimitConfig(preset="custom", rpm=10, rpd=2, per_game=10, reset_utc_hour=0)
-
-            limiter1 = UsageLimiter(storage_path=usage_file, clock=clock, sleep=clock.sleep)
-            res = await limiter1.acquire("cred_persist", "g1", deadline=50060.0, limits=cfg)
-            self.assertIsInstance(res, Allowed)
-            limiter1.record_tokens("cred_persist", "g1", input_tokens=120, output_tokens=45)
-
-            # 프로세스 비정상 종료 및 재시작을 가정하여 새 UsageLimiter 생성
-            limiter2 = UsageLimiter(storage_path=usage_file, clock=clock, sleep=clock.sleep)
-            daily_info = limiter2.get_daily_usage("cred_persist", limits=cfg)
-            self.assertEqual(daily_info["daily_calls"], 1)
-            self.assertEqual(daily_info["daily_input_tokens"], 120)
-            self.assertEqual(daily_info["daily_output_tokens"], 45)
-
-            # 남은 1회 호출 후 하루 한도(2회) 정상 차단 확인
-            res2 = await limiter2.acquire("cred_persist", "g2", deadline=50060.0, limits=cfg)
-            self.assertIsInstance(res2, Allowed)
-            res3 = await limiter2.acquire("cred_persist", "g2", deadline=50060.0, limits=cfg)
-            self.assertIsInstance(res3, LimitReached)
-            if isinstance(res3, LimitReached):
-                self.assertEqual(res3.kind, "rpd")
-
-    def test_estimate_wait(self) -> None:
-        """대기실 예상 대기 시간 계산 검증."""
-        self.assertEqual(estimate_wait(10, 0), 0.0)
-        self.assertEqual(estimate_wait(60, 1), 0.0)
-        wait_4_ais = estimate_wait(10, 4)
-        self.assertGreater(wait_4_ais, 0.0)
-        self.assertGreater(estimate_wait(5, 4), wait_4_ais)
+        act_lie = parse_action(
+            '{"action": "play", "card_id": 1, "target": 2, "claim": "MEMZ", "preset_id": "CLAIM_LIE"}',
+            legal,
+            seat_names=seat_names,
+            npc_id="cipher",
+        )
+        self.assertEqual(act_truth["preset_id"], "CLAIM")
+        self.assertEqual(act_lie["preset_id"], "CLAIM")
+        self.assertEqual(act_truth["talk_text"], act_lie["talk_text"])
+        self.assertEqual(
+            act_truth["talk_text"],
+            render_emote_text("CLAIM", claim="MEMZ", npc_id="cipher"),
+        )
+        self.assertEqual(normalize_npc_preset("claim_truth"), "CLAIM")
+        self.assertEqual(normalize_npc_preset("claim_lie"), "CLAIM")
+        self.assertIsNone(normalize_npc_preset("UNKNOWN"))
 
 
 if __name__ == "__main__":

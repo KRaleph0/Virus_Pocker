@@ -1,4 +1,4 @@
-"""AI 이중 키 암호화, 지갑 및 자격증명 저장소 단위 테스트."""
+"""AI 이중 키 암호화, 지갑, 기본 연결 및 자격증명 저장소 단위 테스트."""
 import json
 import os
 from pathlib import Path
@@ -12,9 +12,7 @@ from virus_poker.ai.credentials import (
     CredentialStore,
     DuplicateCredentialError,
     JsonFileCredentialStore,
-    OpenWallet,
     build_aad,
-    compute_key_fingerprint,
     decode_key_bytes,
     decrypt,
     derive_wallet_auth_token,
@@ -47,7 +45,6 @@ class TestAiCredentials(unittest.TestCase):
         self.assertEqual(enc_key_1, enc_key_2)
         self.assertNotEqual(enc_key_1, auth_tok)
 
-        # 기기 키나 마스터 키나 wallet_id가 하나라도 다르면 파생 키가 달라야 함
         self.assertNotEqual(
             enc_key_1,
             derive_wallet_key(self.other_master_key, self.device_key, self.wallet_id),
@@ -72,29 +69,25 @@ class TestAiCredentials(unittest.TestCase):
         recovered = decrypt(wkey, ciphertext, nonce, aad)
         self.assertEqual(recovered, self.secret_api_key)
 
-        # 1. 다른 기기 키로 복호화 실패
         wrong_dev_key = derive_wallet_key(self.master_key, self.other_device_key, self.wallet_id)
         with self.assertRaises(CredentialCryptoError):
             decrypt(wrong_dev_key, ciphertext, nonce, aad)
 
-        # 2. 다른 마스터 키로 복호화 실패
         wrong_master_key = derive_wallet_key(self.other_master_key, self.device_key, self.wallet_id)
         with self.assertRaises(CredentialCryptoError):
             decrypt(wrong_master_key, ciphertext, nonce, aad)
 
-        # 3. 다른 wallet_id로 파생한 키 또는 다른 wallet_id AAD로 복호화 실패
         wrong_wallet_key = derive_wallet_key(self.master_key, self.device_key, self.other_wallet_id)
         with self.assertRaises(CredentialCryptoError):
             decrypt(wrong_wallet_key, ciphertext, nonce, aad)
         with self.assertRaises(CredentialCryptoError):
             decrypt(wkey, ciphertext, nonce, build_aad(self.other_wallet_id, self.cred_id))
 
-        # 4. 다른 credential_id(AAD 불일치)로 복호화 실패
         with self.assertRaises(CredentialCryptoError):
             decrypt(wkey, ciphertext, nonce, build_aad(self.wallet_id, self.other_cred_id))
 
-    def test_store_lifecycle_and_no_secret_in_file_or_repr(self) -> None:
-        """JsonFileCredentialStore 수명주기, 중복 등록 방지, 파일/repr 비밀 미노출 검증."""
+    def test_store_lifecycle_default_connection_and_no_secret_in_file_or_repr(self) -> None:
+        """JsonFileCredentialStore 수명주기, 기본 연결 저장·해제, 중복 등록 방지, 비밀 미노출 검증."""
         with tempfile.TemporaryDirectory() as tmpdir:
             store_path = Path(tmpdir) / "ai_wallets.json"
             clock_val = [1000.0]
@@ -105,29 +98,34 @@ class TestAiCredentials(unittest.TestCase):
             )
             self.assertIsInstance(store, CredentialStore)
 
-            # 새 지갑 생성 및 재오픈 검증
             wallet = store.open_wallet(self.device_key)
             reopened = store.open_wallet(self.device_key, wallet_id=wallet.wallet_id)
             self.assertEqual(wallet.wallet_id, reopened.wallet_id)
+            self.assertIsNone(store.get_default_connection(wallet))
 
-            # 잘못된 기기 키로 기존 지갑 오픈 시 거부
             with self.assertRaises(CredentialCryptoError):
                 store.open_wallet(self.other_device_key, wallet_id=wallet.wallet_id)
 
-            # 인증 정보 추가
             summary = store.add(
                 wallet=wallet,
                 alias="내 제미나이 키",
                 provider="gemini",
                 secret=self.secret_api_key,
                 public_meta=None,
-                models=["gemini-3.8-flash"],
-                limits={"preset": "gemini_free", "rpm": 10, "rpd": 250, " per_game": 40},
+                models=["gemini/gemini-3.8-flash"],
             )
             self.assertEqual(summary.alias, "내 제미나이 키")
             self.assertEqual(summary.public_meta.get("hint"), "…XyZ1")
+            self.assertNotIn("limits", summary.to_dict())
 
-            # 동일 지갑 내 같은 비밀 값 중복 등록 거부 (key_fingerprint)
+            # 기본 연결 설정 및 조회
+            saved_conn = store.set_default_connection(wallet, summary.id, "gemini/gemini-3.8-flash")
+            self.assertEqual(
+                saved_conn,
+                {"credential_id": summary.id, "model_key": "gemini/gemini-3.8-flash"},
+            )
+            self.assertEqual(store.get_default_connection(wallet), saved_conn)
+
             with self.assertRaises(DuplicateCredentialError):
                 store.add(
                     wallet=wallet,
@@ -135,18 +133,15 @@ class TestAiCredentials(unittest.TestCase):
                     provider="gemini",
                     secret=self.secret_api_key,
                     public_meta=None,
-                    models=["gemini-3.8-flash"],
-                    limits={},
+                    models=["gemini/gemini-3.8-flash"],
                 )
 
-            # 저장된 JSON 파일에 평문 비밀 값이나 마스터/기기/지갑 키가 절대 없어야 함
             raw_file_text = store_path.read_text(encoding="utf-8")
             self.assertNotIn(self.secret_api_key, raw_file_text)
             self.assertNotIn(self.master_key.hex(), raw_file_text)
             self.assertNotIn(self.device_key.hex(), raw_file_text)
             self.assertNotIn(wallet.wallet_key.hex(), raw_file_text)
 
-            # repr / str / summary dict에 비밀 값이나 파생 키가 없어야 함
             for obj_repr in (
                 repr(wallet),
                 str(wallet),
@@ -157,7 +152,7 @@ class TestAiCredentials(unittest.TestCase):
                 self.assertNotIn(self.secret_api_key, obj_repr)
                 self.assertNotIn(wallet.wallet_key.hex(), obj_repr)
 
-            # 서버 재시작 시뮬레이션: 새 store 인스턴스에서 복호화 성공
+            # 서버 재시작 시뮬레이션: 새 store 인스턴스에서 복호화 및 기본 연결 유지 확인
             clock_val[0] = 1050.0
             store2 = JsonFileCredentialStore(
                 master_key=self.master_key,
@@ -167,20 +162,19 @@ class TestAiCredentials(unittest.TestCase):
             wallet2 = store2.open_wallet(self.device_key, wallet_id=wallet.wallet_id)
             decrypted = store2.open_secret(wallet2, summary.id)
             self.assertEqual(decrypted, self.secret_api_key)
+            self.assertEqual(store2.get_default_connection(wallet2), saved_conn)
 
-            # last_used_at 갱신 확인
             updated_info = store2.get(wallet2, summary.id)
             self.assertIsNotNone(updated_info)
             self.assertEqual(updated_info.last_used_at, 1050.0)
 
-            # 지갑 메모리 닫기(close) 후 복호화 시도 거부
             wallet2.close()
             self.assertTrue(wallet2.is_closed)
             with self.assertRaises(CredentialCryptoError):
                 store2.open_secret(wallet2, summary.id)
 
-    def test_cross_wallet_isolation(self) -> None:
-        """다른 지갑의 인증 정보는 조회·수정·삭제·복호화할 수 없음을 검증."""
+    def test_cross_wallet_isolation_and_default_connection_cleared_on_remove(self) -> None:
+        """다른 지갑의 인증 정보 격리 및 기본 연결 참조 인증 정보 삭제 시 자동 해제 검증."""
         with tempfile.TemporaryDirectory() as tmpdir:
             store = JsonFileCredentialStore(
                 master_key=self.master_key,
@@ -193,29 +187,30 @@ class TestAiCredentials(unittest.TestCase):
                 wallet=wallet_a,
                 alias="A의 키",
                 provider="openai",
-                secret="sk-proj- WalletASecretKey1234567890",
+                secret="sk-proj-WalletASecretKey1234567890",
                 public_meta=None,
-                models=["gpt-5.4-mini"],
-                limits={},
+                models=["openai/gpt-5.4-mini"],
             )
+            store.set_default_connection(wallet_a, cred_a.id, "openai/gpt-5.4-mini")
 
-            # B의 목록에는 A의 인증 정보가 보이지 않아야 함
             self.assertEqual(len(store.list(wallet_b)), 0)
             self.assertIsNone(store.get(wallet_b, cred_a.id))
+            self.assertIsNone(store.get_default_connection(wallet_b))
 
-            # B가 A의 인증 정보를 복호화·수정·삭제하려고 하면 거부되어야 함
             with self.assertRaises(CredentialNotFoundError):
                 store.open_secret(wallet_b, cred_a.id)
             with self.assertRaises(CredentialNotFoundError):
                 store.update(wallet_b, cred_a.id, alias="탈취 시도")
             with self.assertRaises(CredentialNotFoundError):
                 store.remove(wallet_b, cred_a.id)
+            with self.assertRaises(CredentialNotFoundError):
+                store.set_default_connection(wallet_b, cred_a.id, "openai/gpt-5.4-mini")
 
-            # A 본인은 정상적으로 수정 및 삭제 가능
             updated = store.update(wallet_a, cred_a.id, alias="A의 수정된 키")
             self.assertEqual(updated.alias, "A의 수정된 키")
             store.remove(wallet_a, cred_a.id)
             self.assertEqual(len(store.list(wallet_a)), 0)
+            self.assertIsNone(store.get_default_connection(wallet_a))
 
     def test_vertex_service_account_validation_and_mask_hint(self) -> None:
         """Vertex 서비스 계정 JSON 형식 검증 및 private_key 미포함 확인."""
@@ -234,12 +229,10 @@ class TestAiCredentials(unittest.TestCase):
         self.assertEqual(meta["hint"], "…3210")
         self.assertNotIn("private_key", json.dumps(meta))
 
-        # 필수 필드 누락 시 거부
         invalid_sa = json.dumps({"type": "service_account", "project_id": "only-proj"})
         with self.assertRaises(CredentialError):
             validate_and_extract_meta("vertex", invalid_sa)
 
-        # 짧은 문자열 마스킹 시 원문 노출 방지
         self.assertEqual(mask_hint("short"), "…****")
         self.assertEqual(mask_hint("sk-1234567890abcd"), "…abcd")
 
