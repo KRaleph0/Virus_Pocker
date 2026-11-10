@@ -68,6 +68,7 @@ class TestAiNpcBotAndIntegration(unittest.TestCase):
         game.players[kill_target].quarantine = [
             Card(900 + i, Virus.MEMZ) for i in range(3)
         ]
+        game.players[you].hand = [Card(990, Virus.MEMZ)]
         kill_view = game.view(you)
         for _ in range(30):
             act = decide(kill_view, self.rng, npc_id="cipher", state=state)

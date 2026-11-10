@@ -333,15 +333,15 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recommended_limits", gem_setup)
 
         oai_setup = recommend_quick_setup("openai", catalog=self.catalog)
-        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-6.1-sol")
+        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-6-luna")
         self.assertNotIn("recommended_limits", oai_setup)
 
         ant_setup = recommend_quick_setup("anthropic", catalog=self.catalog)
-        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-sonnet-5-5")
+        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-haiku-5-5")
         self.assertNotIn("recommended_limits", ant_setup)
 
         vtx_setup = recommend_quick_setup("vertex", catalog=self.catalog)
-        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-4-argon")
+        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-3.8-flash")
         self.assertNotIn("recommended_limits", vtx_setup)
 
     def test_vertex_flagship_catalog_and_grok_openapi_support(self) -> None:

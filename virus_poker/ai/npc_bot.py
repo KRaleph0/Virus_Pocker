@@ -207,9 +207,15 @@ def _unseen_counts(view: dict[str, Any]) -> dict[str, int]:
         known = hand_counts[v.value] + quar_counts[v.value]
         if peeked_virus == v.value and view.get("phase") == "RESPOND":
             # 내 손패에 없고 방금 확인한 전달 카드도 알고 있는 카드에 포함
-            known = max(known, quar_counts[v.value] + 1)
+            known += 1
         out[v.value] = max(0, COPIES_PER_VIRUS - known)
     return out
+
+
+def _public_unseen_counts(view: dict[str, Any]) -> dict[str, int]:
+    """상대도 확인할 수 있는 공개 격리소만으로 남은 매수를 계산한다."""
+    counts = Counter(c["virus"] for p in view.get("players", []) for c in p.get("quarantine", []))
+    return {v.value: max(0, COPIES_PER_VIRUS - counts[v.value]) for v in Virus}
 
 
 def _player_danger(player: dict[str, Any]) -> bool:
@@ -251,27 +257,33 @@ def _select_target(
     npc_id: str,
     state: NpcGameState,
     virus_hint: str | None = None,
+    respects_firewall: bool = True,
+    guaranteed_transfer: bool = False,
 ) -> int:
-    """방화벽·확정 킬각·NPC 고유 타깃 선호도를 종합해 공격/전달 대상을 선택한다."""
+    """행동별 방화벽 효과·실제 카드의 탈락 압박·NPC 선호도를 종합한다."""
     players_by_id = {int(p["id"]): p for p in view.get("players", [])}
-    safe_targets = _non_firewall_targets(candidate_ids, players_by_id)
+    safe_targets = (_non_firewall_targets(candidate_ids, players_by_id)
+                    if respects_firewall else list(candidate_ids))
     if len(safe_targets) == 1:
         return safe_targets[0]
 
     kill_targets = [
         tid
         for tid in safe_targets
-        if _would_eliminate_player(players_by_id.get(tid, {}), virus_hint)
+        if virus_hint is not None and _would_eliminate_player(players_by_id.get(tid, {}), virus_hint)
     ]
+
+    # HOTFIX처럼 실제 격리소 이동이 보장되는 행동만 확정 탈락으로 취급한다.
+    if guaranteed_transfer and kill_targets:
+        return rng.choice(kill_targets)
 
     if npc_id == "cipher":
         focus = state.focus_target
         focus_safe = (
             focus is not None
-            and focus in candidate_ids
-            and not players_by_id.get(focus, {}).get("firewall", False)
+            and focus in safe_targets
         )
-        # 예외: 다른 상대를 즉시 탈락시킬 확정 킬각이 있고 집착 표적은 킬각이 아닐 때 유예
+        # 실제 보낼 카드로 탈락을 압박할 수 있을 때만 표적 선호를 유예한다.
         other_kills = [tid for tid in kill_targets if tid != focus]
         if other_kills and focus not in kill_targets:
             return rng.choice(other_kills)
@@ -285,8 +297,7 @@ def _select_target(
         rev = state.revenge_target
         rev_safe = (
             rev is not None
-            and rev in candidate_ids
-            and not players_by_id.get(rev, {}).get("firewall", False)
+            and rev in safe_targets
         )
         other_kills = [tid for tid in kill_targets if tid != rev]
         if other_kills and rev not in kill_targets:
@@ -311,7 +322,7 @@ def _select_target(
             return rng.choice(kill_targets)
         return rng.choice(safe_targets)
 
-    # luke, byte, jet: 확정 킬각 우선 후 안전 대상 중 선택
+    # luke, byte, jet: 실제 카드의 탈락 압박 우선 후 안전 대상 중 선택
     if kill_targets and rng.random() < 0.75:
         return rng.choice(kill_targets)
     return rng.choice(safe_targets)
@@ -327,7 +338,6 @@ def _choose_claim(
 ) -> str:
     """실제 카드(`truth`)와 NPC 성향(루크 정직 80%, 바이트 거짓 80%) 및 노출 현황을 고려해 주장할 바이러스를 고른다."""
     all_viruses = [v.value for v in Virus]
-    my_q_counts = Counter(c["virus"] for c in me_player.get("quarantine", []))
     target_q_counts = Counter(c["virus"] for c in target_player.get("quarantine", []))
 
     # 이미 8장이 모두 공개되어 거짓말이 100% 들통나는 바이러스는 거짓 후보에서 제외
@@ -335,11 +345,7 @@ def _choose_claim(
         v for v in all_viruses
         if v != truth and unseen.get(v, 0) > 0
     ]
-    # 내가 이미 3장 보유한 바이러스를 진실로 주장했다가 상대가 신뢰(says_true=True)하면
-    # 상대가 먹고, 의심(says_true=False)하면 내가 먹어 즉시 패배하므로 위험 여부를 판단
-    truth_risky_for_me = my_q_counts[truth] >= 3 or (
-        len(my_q_counts) >= len(Virus) - 1 and my_q_counts[truth] == 0
-    )
+    # 먹는 카드 종류는 주장과 무관하다. 자기 격리소 위험만으로 거짓 주장을 강제하지 않는다.
 
     def _pick_lie() -> str:
         if not plausible_lies:
@@ -351,9 +357,7 @@ def _choose_claim(
         return rng.choice(plausible_lies)
 
     if npc_id == "luke":
-        # 원칙주의자: 진실 주장이 내 즉각 패배 위험으로 이어지는 위기 상황이 아니면 약 80% 진실 주장
-        if truth_risky_for_me and plausible_lies:
-            return _pick_lie()
+        # 원칙주의자: 실제 카드 위험과 별개로 약 80% 진실 주장을 유지한다.
         if rng.random() < LUKE_TRUTH_PROB or not plausible_lies:
             return truth
         return _pick_lie()
@@ -367,8 +371,6 @@ def _choose_claim(
         return truth
 
     # 기타 NPC: 균형 잡힌 진실/블러핑
-    if truth_risky_for_me and plausible_lies and rng.random() < 0.75:
-        return _pick_lie()
     if not plausible_lies or rng.random() < 0.5:
         return truth
     return _pick_lie()
@@ -415,17 +417,13 @@ def _play(
     candidate_ids = [int(p["id"]) for p in players if int(p["id"]) != you]
 
     hand = list(view.get("hand", []))
-    target = _select_target(view, candidate_ids, rng, npc_id, state)
+    # 내가 되받아 먹어도 즉시 패배하지 않는 실물 카드가 있으면 먼저 선택한다.
+    safe_hand = [c for c in hand if not _would_eliminate_player(me, c["virus"])]
+    card = rng.choice(safe_hand or hand)
+    target = _select_target(view, candidate_ids, rng, npc_id, state, virus_hint=card["virus"])
     target_player = players_by_id.get(target, {})
 
-    # 대상에게 치명적인 카드가 손패에 있으면 우선 고려
-    lethal_cards = [
-        c for c in hand
-        if _would_eliminate_player(target_player, c["virus"])
-    ]
-    card = rng.choice(lethal_cards) if lethal_cards and rng.random() < 0.75 else rng.choice(hand)
-
-    unseen = _unseen_counts(view)
+    unseen = _public_unseen_counts(view)
     claim = _choose_claim(card["virus"], target_player, me, unseen, rng, npc_id)
     msg: Message = {
         "type": "play",
@@ -456,7 +454,7 @@ def _pass(
 
     target = _select_target(view, pass_targets, rng, npc_id, state, virus_hint=truth)
     target_player = players_by_id.get(target, {})
-    unseen = _unseen_counts(view)
+    unseen = _public_unseen_counts(view)
     claim = _choose_claim(truth, target_player, me, unseen, rng, npc_id)
 
     msg: Message = {
@@ -494,7 +492,12 @@ def _respond(
         return msg
 
     # 2. 오판 시 즉시 패배하는 고위험 상황(동종 3장 보유 또는 7종 보유)에서는 넘기기(peek)가 가능하면 우선 회피
-    high_risk_loss = _would_eliminate_player(me, claim) or _player_danger(me)
+    # 다른 종류 3장 보유만으로 모든 판정을 회피하지 않는다.
+    # 주장 종류가 위험하거나, 가능한 실물 종류 전부가 치명적일 때만 성격을 유예한다.
+    possible = [v for v, count in _unseen_counts(view).items() if count > 0]
+    high_risk_loss = _would_eliminate_player(me, claim) or (
+        bool(possible) and all(_would_eliminate_player(me, v) for v in possible)
+    )
     if pass_targets and high_risk_loss:
         return {"type": "peek"}
 
@@ -541,14 +544,15 @@ def _exploit(
         use_prob = 0.65 if npc_id in ("cipher", "raven", "byte", "jet") else 0.45
         return {"type": "use_exploit"} if rng.random() < use_prob else None
     if kind == "FORCE_QUIT" and len(view.get("hand", [])) <= 3 and other_ids:
-        target = _select_target(view, other_ids, rng, npc_id, state)
+        target = _select_target(view, other_ids, rng, npc_id, state, respects_firewall=False)
         return {"type": "use_exploit", "target": target}
     if kind == "SYSTEM_RESTORE" and danger and me.get("quarantine"):
         return {"type": "use_exploit"}
     if kind == "HOTFIX" and counts and other_ids and (danger or rng.random() < 0.40):
         virus = max(counts, key=counts.get)
         card = next(c for c in me["quarantine"] if c["virus"] == virus)
-        target = _select_target(view, other_ids, rng, npc_id, state, virus_hint=virus)
+        target = _select_target(view, other_ids, rng, npc_id, state, virus_hint=virus,
+                                respects_firewall=False, guaranteed_transfer=True)
         return {"type": "use_exploit", "target": target, "card_id": card["id"]}
     if kind == "P2P_SHARE":
         if len(view.get("hand", [])) <= 2 or (npc_id == "byte" and rng.random() < 0.40):
