@@ -73,6 +73,11 @@ class NullHooks:
     def auto_play_notice(self, room: Any, seat: int, reason: str) -> Event | None:
         return Event("AUTO_PLAYED", {"player": seat, "reason": reason})
 
+    def decide_auto_play(self, room: Any, seat: int) -> dict[str, Any]:
+        from .. import bot
+
+        return bot.decide(room.game.view(seat), self.lobby.rng)
+
     def spectator_states(self, room: Any) -> list[tuple[str, dict[str, Any]]]:
         return []
 
@@ -145,14 +150,15 @@ class NullHooks:
 
 @dataclass
 class _RoomGameTracker:
-    """판 진행 중 AI 통계(블러핑/의심), 공개 여부, 최근 판단 근거를 추적한다."""
+    """판 진행 중 AI 통계(블러핑/의심), NPC 대국 상태, 공개 여부, 최근 판단 근거를 추적한다."""
     game_id: str
     reveal: bool = False
     ai_reasons: dict[int, str] = field(default_factory=dict)
     highlights: dict[int, dict[str, str]] = field(default_factory=dict)
     action_reason_seat: int | None = None
-    stats: dict[int, Any] = field(default_factory=dict)  # seat_idx -> AiSeatStats
-    active_claim: tuple[int, bool] | None = None         # (sender_seat, is_bluff)
+    stats: dict[int, Any] = field(default_factory=dict)       # seat_idx -> AiSeatStats
+    npc_states: dict[int, Any] = field(default_factory=dict)  # seat_idx -> NpcGameState
+    active_claim: tuple[int, bool] | None = None              # (sender_seat, is_bluff)
 
 
 def _sanitize_error_message(message: str, *secrets_to_redact: str | None) -> str:
@@ -1362,6 +1368,7 @@ class AiLobbyHooks(NullHooks):
         return seats, seat_names
 
     def on_game_started(self, room: Room) -> None:
+        from .npc_bot import init_npc_game_state
         from .runner import AiSeatStats
         from .seat import AiSeatStatus
         from .spectate import can_reveal_to_spectators
@@ -1376,6 +1383,7 @@ class AiLobbyHooks(NullHooks):
         tracker = _RoomGameTracker(game_id=game_id, reveal=reveal)
         ai_seats = self._room_ai_seats.get(room.code, [])
         by_sid = {st.session_id: st for st in ai_seats}
+        num_players = len(room.seats)
 
         for idx, sid in enumerate(room.seats):
             ai_seat = by_sid.get(sid)
@@ -1383,6 +1391,13 @@ class AiLobbyHooks(NullHooks):
                 continue
             ai_seat.status = AiSeatStatus.READY
             tracker.stats[idx] = AiSeatStats()
+            npc_state = init_npc_game_state(
+                npc_id=ai_seat.npc_id,
+                seat=idx,
+                num_players=num_players,
+                rng=self.lobby.rng,
+            )
+            tracker.npc_states[idx] = npc_state
 
             spec = self.catalog.get(ai_seat.model_key)
             if self.runner is not None:
@@ -1390,9 +1405,16 @@ class AiLobbyHooks(NullHooks):
                     seat=ai_seat,
                     game_id=game_id,
                     model_spec=spec,
+                    npc_state=npc_state,
                 )
 
         self._room_trackers[room.code] = tracker
+
+    def get_npc_state(self, room_code: str, seat: int) -> Any | None:
+        tracker = self._room_trackers.get(room_code)
+        if tracker is None:
+            return None
+        return tracker.npc_states.get(seat)
 
     def is_ai_seat(self, sid: str) -> bool:
         return isinstance(sid, str) and sid.startswith("ai:")
@@ -1405,6 +1427,31 @@ class AiLobbyHooks(NullHooks):
         if self.runner is not None:
             self.runner.cancel_seat(sid)
         return Event("AI_FALLBACK", {"player": seat, "reason": reason})
+
+    def decide_auto_play(self, room: Room, seat: int) -> dict[str, Any]:
+        from .. import bot
+        from . import npc_bot
+
+        sid = room.seats[seat] if 0 <= seat < len(room.seats) else ""
+        if self.is_ai_seat(sid):
+            ai_seat = self._find_ai_seat_in_room(room.code, sid)
+            if ai_seat is not None:
+                tracker = self._room_trackers.get(room.code)
+                npc_state = tracker.npc_states.get(seat) if tracker is not None else None
+                if npc_state is None:
+                    npc_state = npc_bot.init_npc_game_state(
+                        ai_seat.npc_id, seat, len(room.seats), self.lobby.rng
+                    )
+                    if tracker is not None:
+                        tracker.npc_states[seat] = npc_state
+                return npc_bot.decide(
+                    room.game.view(seat),
+                    self.lobby.rng,
+                    npc_id=ai_seat.npc_id,
+                    state=npc_state,
+                    include_emote=True,
+                )
+        return bot.decide(room.game.view(seat), self.lobby.rng)
 
     def _connected_spectators(self, room: Room) -> list[str]:
         if self.lobby is None:
@@ -1637,6 +1684,15 @@ class AiLobbyHooks(NullHooks):
         from .prompt import EMOTE_PRESETS
 
         tracker = self._room_trackers.get(room.code)
+        if tracker is not None:
+            sender_hint = (
+                int(ctx["sender"])
+                if isinstance(ctx, dict) and isinstance(ctx.get("sender"), int)
+                else None
+            )
+            for npc_state in tracker.npc_states.values():
+                npc_state.on_events(events, sender_hint=sender_hint)
+
         if tracker is not None and isinstance(ctx, dict):
             def remember_highlight(target: int, label: str) -> None:
                 reason = tracker.ai_reasons.get(target)
@@ -1806,7 +1862,12 @@ class AiLobbyHooks(NullHooks):
         if reasoning_changed:
             ai_seat.supports_reasoning = False
 
-        if tracker is not None and seat_idx in tracker.stats and not fallback_reason:
+        is_llm_turn = (
+            not fallback_reason
+            and ai_seat.status is not AiSeatStatus.FALLBACK
+            and action_msg.get("type") != "choose_exploit"
+        )
+        if tracker is not None and seat_idx in tracker.stats and is_llm_turn:
             tracker.stats[seat_idx].calls += 1
             tracker.stats[seat_idx].total_latency_ms += max(0, latency_ms)
 
@@ -1819,7 +1880,7 @@ class AiLobbyHooks(NullHooks):
                 tracker.ai_reasons.pop(seat_idx, None)
                 if previous_reason is not None:
                     tracker.ai_reasons[seat_idx] = previous_reason
-            if tracker is not None and seat_idx in tracker.stats and not fallback_reason:
+            if tracker is not None and seat_idx in tracker.stats and is_llm_turn:
                 tracker.stats[seat_idx].calls = max(0, tracker.stats[seat_idx].calls - 1)
                 tracker.stats[seat_idx].total_latency_ms = max(
                     0, tracker.stats[seat_idx].total_latency_ms - max(0, latency_ms)

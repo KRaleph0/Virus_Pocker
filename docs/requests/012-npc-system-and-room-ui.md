@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1 완료 · 블록 2~5 순차 구현) |
+| 상태 | 진행 중 (블록 1~2 완료 · 블록 3~5 순차 구현) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적

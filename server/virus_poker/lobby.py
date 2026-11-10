@@ -436,7 +436,7 @@ class Lobby:
         else:
             notice = Event("AUTO_PLAYED", {"player": seat, "reason": reason})
         try:
-            return self._act(room, seat, bot.decide(room.game.view(seat), self.rng), notice)
+            return self._act(room, seat, self.hooks.decide_auto_play(room, seat), notice)
         except (ProtocolError, IllegalAction):
             # AI 버그로 판이 멈추지 않게 — 다음 tick에 다시 시도 (상태는 바뀌지 않았다)
             room.acted_at = now
