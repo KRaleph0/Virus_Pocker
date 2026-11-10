@@ -12,6 +12,7 @@ import com.viruspoker.R;
 import com.viruspoker.ai.codex.AiCodexActivity;
 import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.game.CardView;
+import com.viruspoker.game.GameActivity;
 import com.viruspoker.game.GameOverlay;
 import com.viruspoker.game.SettingToggle;
 import com.viruspoker.game.PixelUi;
@@ -54,7 +55,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         PixelUi.apply(findViewById(R.id.profileChip), PixelUi.seat(getResources(), PixelUi.SeatTone.NORMAL));
 
         menuItem(R.id.modePlay, v -> showPlayMenu());
-        menuItem(R.id.modeTutorial, v -> say("튜토리얼은 준비 중입니다"));
+        menuItem(R.id.modeTutorial, v -> startActivity(new Intent(this, GameActivity.class)
+                .putExtra(GameActivity.EXTRA_TUTORIAL, true)));
         menuItem(R.id.modeAi, v -> showAiMenu());
 
         findViewById(R.id.profileChip).setOnClickListener(v -> startActivity(new Intent(this, ProfileActivity.class)));

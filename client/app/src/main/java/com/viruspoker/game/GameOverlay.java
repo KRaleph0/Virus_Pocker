@@ -64,6 +64,8 @@ public class GameOverlay extends FrameLayout {
     /** 본문과 버튼 사이에 넣는 설정 줄 (토글 등). show할 때마다 비운다. */
     private final LinearLayout rows;
     private boolean dismissOnOutside;
+    /** 안내창이 닫힐 때 부른다 (없으면 null). */
+    private Runnable onHidden;
 
     public GameOverlay(Context context) {
         this(context, null);
@@ -214,8 +216,13 @@ public class GameOverlay extends FrameLayout {
         panel.setMinimumWidth(Math.min(dp(480), getResources().getDisplayMetrics().widthPixels - dp(32)));
     }
 
+    public void setOnHidden(Runnable onHidden) {
+        this.onHidden = onHidden;
+    }
+
     public void hide() {
         setVisibility(GONE);
+        if (onHidden != null) onHidden.run();
     }
 
     public boolean isShowing() {

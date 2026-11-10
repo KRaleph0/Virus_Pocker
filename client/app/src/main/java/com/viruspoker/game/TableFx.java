@@ -125,8 +125,9 @@ public final class TableFx {
             card.setY(a[1] - h / 2f);
             card.setScaleX(0.7f);
             card.setScaleY(0.7f);
-            // 살짝 위로 휘는 궤적 — 직선보다 "던지는" 느낌
-            float lift = dp(40);
+            // 살짝 휘는 궤적 — 직선보다 "던지는" 느낌. 위쪽 자리로 갈 때는 아래로 휘게 해서,
+            // 내려앉기 직전에 좌석 윗선을 넘어 좌석 위 대사 말풍선을 덮지 않게 한다
+            float lift = b[1] < a[1] ? -dp(30) : dp(40);
             ValueAnimator path = ValueAnimator.ofFloat(0f, 1f).setDuration(ms);
             path.setInterpolator(new AccelerateDecelerateInterpolator());
             path.addUpdateListener(v -> {
@@ -247,7 +248,10 @@ public final class TableFx {
         return floatText(anchor, text, color, 0);
     }
 
-    /** @param clearDp 뷰 가운데에서 이만큼 위는 비워 두고 그 위에 띄운다 (그 자리에 이펙트가 터질 때) */
+    /**
+     * @param clearDp 뷰 가운데에서 이만큼 위는 비워 두고 그 위에 띄운다 (그 자리에 이펙트가 터질 때).
+     *                음수면 뷰 위쪽 바깥이 아니라 뷰 가운데에서 떠오른다 (좌석 위 말풍선을 가리지 않게)
+     */
     public Step floatText(View anchor, String text, int color, float clearDp) {
         return done -> {
             if (anchor == null || !laidOut(anchor)) {
@@ -262,7 +266,8 @@ public final class TableFx {
             float[] c = centerOf(anchor);
             float x = Math.max(0, Math.min(layer.getWidth() - tv.getMeasuredWidth(), c[0] - tv.getMeasuredWidth() / 2f));
             tv.setX(x);
-            float y = Math.max(0, c[1] - Math.max(anchor.getHeight() / 2f, dp(clearDp)) - tv.getMeasuredHeight());
+            float y = clearDp < 0 ? c[1] - tv.getMeasuredHeight() / 2f
+                    : Math.max(0, c[1] - Math.max(anchor.getHeight() / 2f, dp(clearDp)) - tv.getMeasuredHeight());
             tv.setY(y);
             ObjectAnimator up = ObjectAnimator.ofFloat(tv, View.TRANSLATION_Y, y, y - dp(22));
             ObjectAnimator fade = ObjectAnimator.ofFloat(tv, View.ALPHA, 0f, 1f, 1f, 1f, 0f);

@@ -3,6 +3,7 @@ package com.viruspoker.game;
 import android.content.Context;
 import android.util.AttributeSet;
 import android.util.TypedValue;
+import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
@@ -102,6 +103,11 @@ public class HandView extends FrameLayout {
             });
         }
         arrange(true);
+    }
+
+    /** 그 종류의 카드 묶음 뷰 (튜토리얼이 고를 카드 하나만 밝힐 때 쓴다). 없으면 null. */
+    public View cardViewFor(Virus virus) {
+        return views.get(virus);
     }
 
     /** 일반 관전은 같은 손패 영역에 내용 없는 뒷면 묶음과 공개 장수만 표시한다. */

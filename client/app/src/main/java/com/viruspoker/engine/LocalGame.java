@@ -140,6 +140,30 @@ public final class LocalGame {
         initialEvents = events;
     }
 
+    /**
+     * 손패·격리소·첫 차례를 정해 둔 판 (튜토리얼용, 익스플로잇 없음).
+     * 카드 번호는 플레이어 순서대로 손패 → 격리소 차례로 0부터 붙인다.
+     */
+    public LocalGame(List<List<Virus>> hands, List<List<Virus>> quarantines, int first) {
+        if (hands.size() < 2 || hands.size() > 6 || quarantines.size() != hands.size()) {
+            throw new IllegalArgumentException("플레이어 수는 2~6명");
+        }
+        this.rng = new Random(0);
+        this.rules = Rules.noExploits();
+        int id = 0;
+        for (int i = 0; i < hands.size(); i++) {
+            Player p = new Player(i);
+            for (Virus v : hands.get(i)) p.hand.add(new Card(id++, v));
+            for (Virus v : quarantines.get(i)) {
+                p.quarantine.add(new Card(id++, v));
+                p.quarantineCount++;
+            }
+            players.add(p);
+        }
+        startTurn(first);
+        initialEvents = events;
+    }
+
     public static List<Card> buildDeck() {
         List<Card> deck = new ArrayList<>();
         Virus[] kinds = Virus.values();
@@ -349,8 +373,20 @@ public final class LocalGame {
     }
 
     /** 테스트용: 익스플로잇을 쥐여 준다 (기존 카드는 덮어씀). */
-    void giveExploit(int pid, Exploit kind) {
+    /** 익스플로잇 1장을 쥐여 준다 (테스트·튜토리얼용). */
+    public void giveExploit(int pid, Exploit kind) {
         players.get(pid).exploit = new ExploitCard(1000 + turn * 10 + pid, kind);
+    }
+
+    /**
+     * 판 도중에 익스플로잇을 켠다 (튜토리얼의 "익스플로잇 킷 추가").
+     * 이번 판에 쓰는 종류만 정하고 덱은 두지 않는다 — 카드는 giveExploit으로 직접 쥐여 준다.
+     */
+    public void enableExploits(List<Exploit> kinds) {
+        rules.exploitsEnabled = true;
+        rules.exploitDrawEvery = Integer.MAX_VALUE;  // 격리소가 쌓여도 덱에서 뽑지 않는다
+        exploitKinds.clear();
+        exploitKinds.addAll(kinds);
     }
 
     // ---- 진행 ----

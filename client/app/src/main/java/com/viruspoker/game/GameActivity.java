@@ -1,6 +1,7 @@
 package com.viruspoker.game;
 
 import android.animation.ObjectAnimator;
+import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -9,6 +10,7 @@ import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -79,6 +81,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     public static final String EXTRA_ONLINE = "online";
     public static final String EXTRA_SOLO_PLAYERS = "solo_players";
     public static final String EXTRA_SOLO_EXPLOITS = "solo_exploits";
+    /** true면 안내 NPC가 알려 주는 튜토리얼 판 (정해 둔 카드와 대본대로 두는 봇). */
+    public static final String EXTRA_TUTORIAL = "tutorial";
     /** 판 하나의 기록 보관 한도 (화면에는 최근 1줄, 로그 칸을 누르면 전체). */
     private static final int MAX_LOG_LINES = 300;
     /** 처리 못 한 장면이 이만큼 쌓이면 연출 없이 바로 그려 따라잡는다. */
@@ -275,7 +279,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (online) {
             startOnline();
         } else {
-            safeArea.post(this::startSolo);  // 좌석을 배치할 수 있도록 화면 크기가 정해진 뒤에 시작
+            if (getIntent().getBooleanExtra(EXTRA_TUTORIAL, false)) setUpTutorial();
+            // 좌석을 배치할 수 있도록 화면 크기가 정해진 뒤에 시작
+            safeArea.post(tutorial != null ? this::startTutorial : this::startSolo);
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -346,6 +352,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private boolean online;
+    /** 튜토리얼 판이면 대본과 하이라이트 (아니면 null). */
+    private TutorialScript tutorial;
+    private CoachMarkView coach;
     private List<SeatInfo> seatInfos;
     private TurnTimer timer;
     private long timerReceivedAt;
@@ -510,6 +519,104 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     private void startGame(int numPlayers, boolean exploits) {
+        resetTable();
+        client = new LocalGameClient(numPlayers,
+                exploits ? new LocalGame.Rules() : LocalGame.Rules.noExploits(), new Random(), scheduler);
+        client.setListener(this);
+        client.start();
+    }
+
+    // ---- 튜토리얼 ----
+
+    /** 안내 NPC의 하이라이트를 안내창 바로 아래 층에 깔고 대본을 준비한다. */
+    private void setUpTutorial() {
+        coach = new CoachMarkView(this);
+        ViewGroup root = (ViewGroup) overlay.getParent();
+        root.addView(coach, root.indexOfChild(overlay), new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        tutorial = new TutorialScript(new TutorialScript.Host() {
+            @Override public GameView view() { return view; }
+            @Override public boolean busy() { return GameActivity.this.busy(); }
+            @Override public Virus selectedVirus() {
+                return selectedCardId == null || view == null ? null : virusInHand(selectedCardId);
+            }
+            @Override public boolean pickerShowing() { return claimPicker.isShowing(); }
+            @Override public boolean exploitTargeting() { return exploitMode != null; }
+            @Override public View hand() { return handView; }
+            @Override public View handCard(Virus virus) { return handView.cardViewFor(virus); }
+            @Override public View seat(int id) { return seats.get(id); }
+            @Override public View pickerOption(Virus virus) { return claimPicker.optionFor(virus); }
+            @Override public View myQuarantine() { return quarantineView(view.you); }
+            @Override public View myDanger() { return myDanger; }
+            @Override public View doubtButton() { return findViewById(R.id.btnDoubt); }
+            @Override public View passButton() { return btnPass; }
+            @Override public void resumeBots() { ((LocalGameClient) client).resumeBots(); }
+            @Override public void change(java.util.function.Consumer<LocalGame> change) {
+                ((LocalGameClient) client).change(change);
+            }
+            @Override public boolean overlayShowing() { return overlay.isShowing(); }
+            @Override public View exploitCard() { return exploitCard; }
+            @Override public void finishTutorial() { showTutorialDone(); }
+        }, coach);
+        overlay.setOnHidden(() -> tutorial.refresh());
+
+        // 오른쪽 위(톱니 왼쪽) 건너뛰기: 하이라이트로 화면이 덮여 있어도 누를 수 있게 그보다 위에 둔다
+        Button skip = new Button(this);
+        skip.setText("건너뛰기 ▶▶");
+        skip.setAllCaps(false);
+        skip.setTextColor(0xFFFFFFFF);
+        skip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        PixelUi.boldText(skip);
+        skip.setStateListAnimator(null);
+        skip.setPadding((int) dp(10), (int) dp(2), (int) dp(10), (int) dp(4));
+        skip.setMinHeight(0);
+        skip.setMinimumHeight(0);
+        PixelUi.apply(skip, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
+        skip.setElevation(dp(36));
+        ConstraintLayout.LayoutParams slp = new ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.WRAP_CONTENT, (int) dp(36));
+        slp.topToTop = R.id.safeArea;
+        slp.endToEnd = R.id.safeArea;
+        slp.topMargin = (int) dp(4);
+        slp.setMarginEnd((int) dp(48));
+        root.addView(skip, slp);
+        skip.setOnClickListener(v -> overlay.show(GameOverlay.Banner.NONE, null, "튜토리얼을 건너뛸까요?",
+                "튜토리얼은 메인 화면에서 언제든 다시 볼 수 있습니다.", true,
+                new GameOverlay.Choice("건너뛰기", PixelUi.Tone.RED, this::skipTutorial),
+                new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null)));
+    }
+
+    /** 건너뛰기: 진행 중인 연출·봇을 멈추고 완료 창으로. */
+    private void skipTutorial() {
+        if (client != null) client.close();
+        scheduler.cancelAll();
+        fx.cancel();
+        coach.hide();
+        tutorial = null;  // 남은 화면 갱신이 대본을 다시 부르지 않게
+        overlay.setOnHidden(null);
+        showTutorialDone();
+    }
+
+    private void startTutorial() {
+        resetTable();
+        rotationShown = true;  // 익스플로잇은 판 도중에 킷으로 추가한다 — 로테이션 안내는 띄우지 않는다
+        client = new LocalGameClient(TutorialScript.newGame(), tutorial::botDecide, scheduler);
+        client.setListener(this);
+        client.start();
+    }
+
+    private void showTutorialDone() {
+        overlay.show(GameOverlay.Banner.GREEN, "튜토리얼 완료", null,
+                "튜토리얼 프로토콜을 완료했습니다. 혼자 하기에서 실전 시뮬레이션을 진행해 보십시오.", false,
+                new GameOverlay.Choice("혼자 하기", PixelUi.Tone.BLUE, () -> {
+                    startActivity(new Intent(this, com.viruspoker.menu.SoloRoomActivity.class));
+                    finish();
+                }),
+                new GameOverlay.Choice("메인으로", PixelUi.Tone.WHITE, this::finish));
+    }
+
+    /** 새 판을 시작하기 전에 이전 판의 화면·연출을 모두 비운다. */
+    private void resetTable() {
         if (client != null) client.close();
         scheduler.cancelAll();
         fx.cancel();
@@ -529,17 +636,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         for (OpponentView seat : seats.values()) safeArea.removeView(seat);
         seats.clear();
         seatAngles.clear();
-
-        client = new LocalGameClient(numPlayers,
-                exploits ? new LocalGame.Rules() : LocalGame.Rules.noExploits(), new Random(), scheduler);
-        client.setListener(this);
-        client.start();
     }
 
     private void send(Action action) {
         if (isSpectator()) return;
         if (busy()) return;  // 연출 중의 화면은 이전 상태라 그 위에서 고른 행동은 보내지 않는다
+        if (tutorial != null && tutorial.check(action) != null) {
+            tutorial.refresh();  // 이번 단계에서 배울 행동이 아니면 막고 안내한다
+            return;
+        }
         if (client != null) client.send(action);
+        if (coach != null) coach.hide();  // 연출이 시작되니 말풍선은 숨기고, 끝나면 대본이 다시 띄운다
     }
 
     /** 연출 중이거나 그릴 장면이 남아 있음 — 화면이 아직 최신 상태가 아니다. */
@@ -677,7 +784,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /** 장면의 연출이 다 끝난 뒤의 안내창 (게임 결과, 익스플로잇 고르기, 로테이션 안내). */
     private void afterFrame(Frame f) {
         GameView v = f.view;
-        if (v.phase == Phase.GAME_OVER) {
+        if (v.phase == Phase.GAME_OVER && tutorial != null) {
+            gameOverShown = true;  // 튜토리얼은 대본이 마무리 대사로 끝낸다
+        } else if (v.phase == Phase.GAME_OVER) {
             if (!gameOverShown) {
                 gameOverShown = true;
                 chooseShown = false;
@@ -696,6 +805,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 showRotation(v.exploits);
             }
         }
+        if (tutorial != null) tutorial.onFrame(f.events);
     }
 
     @Override
@@ -774,9 +884,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 renderHand(view);  // 고른 카드를 손패로 내려놓고 날아가는 연출을 보여 준다
                 send(Action.play(cardId, id, claim));
             });
+            if (tutorial != null) tutorial.refresh();
         } else if (view.hasPeeked()) {
             claimPicker.show(nameOf(id) + "에게 뭐라고 넘길까?", view.transfer.card.virus,
                     claim -> send(Action.pass(id, claim)));
+            if (tutorial != null) tutorial.refresh();
         }
     }
 
@@ -827,6 +939,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         logText.setText(log.isEmpty() ? "기록" : log.peekLast().trim());
         renderProfiles();
+        if (tutorial != null) tutorial.refresh();
     }
 
     private SeatInfo seatInfo(int id) {
@@ -1058,19 +1171,20 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     GameView.PlayerView after = f.view.player(q);
                     int count = after.countOf(card.virus);
                     int color = DangerMeter.colorOf(DangerMeter.levelOf(after));
-                    // 문구는 격리소 바로 위에 (내 것은 프로필이 아니라 내 격리소 줄 위)
+                    // 문구는 내 것은 내 격리소 줄 위, 상대 것은 좌석 가운데에서 (좌석 위 대사 말풍선을 가리지 않게)
                     View label = q == view.you ? quarantineView(q) : seatView(q);
+                    float lift = q == view.you ? 0 : -1;
                     post.add(TableFx.together(fx.sprite(quarantineView(q), FxSprite.INFECT, 100, false),
                             fx.pulse(seatView(q), color),
                             fx.floatText(label, "+1 " + card.virus.shortName + " (" + count + "/"
-                                    + LocalGame.SAME_VIRUS_LIMIT + ")", color)));
+                                    + LocalGame.SAME_VIRUS_LIMIT + ")", color, lift)));
                     boolean nearSame = count >= LocalGame.SAME_VIRUS_LIMIT - 1;
                     boolean nearHighlander = after.distinctKinds() >= Virus.values().length - 1;
                     if (f.view.phase != Phase.GAME_OVER && (nearSame || nearHighlander)) {
                         post.add(TableFx.together(fx.sprite(quarantineView(q), FxSprite.DANGER, 64, false),
                                 fx.shake(seatView(q)), fx.floatText(label,
                                 nearSame ? "위험! " + card.virus.shortName + " " + count + "장" : "위험! 하이랜더 직전",
-                                BAD_COLOR)));
+                                BAD_COLOR, lift)));
                     }
                     break;
                 }
@@ -1385,6 +1499,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private String nameOf(int id) {
         if (!isSpectator() && view != null && id == view.you) return "나";
+        if (tutorial != null) return TutorialScript.name(id);
         if (seatInfos != null && id >= 0 && id < seatInfos.size()) return seatInfos.get(id).nickname;
         return "P" + (id + 1);
     }

@@ -5,9 +5,12 @@ import com.viruspoker.engine.IllegalActionException;
 import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Action;
 import com.viruspoker.model.GameEvent;
+import com.viruspoker.model.GameView;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Consumer;
 
 /**
  * 서버 없이 도는 가짜 서버. 나(플레이어 0) + 봇들로 한 판을 진행한다.
@@ -17,20 +20,43 @@ public final class LocalGameClient implements GameClient {
     public static final int ME = 0;
     private static final long BOT_DELAY_MS = 1200;
 
+    /** 봇 한 수를 정한다. null이면 아직 두지 않고 기다린다 (resumeBots로 다시 묻는다). */
+    public interface BotPolicy {
+        Action decide(int pid, GameView view);
+    }
+
     private final LocalGame game;
-    private final Random rng;
+    private final BotPolicy policy;
     private final Scheduler scheduler;
     private GameListener listener;
     private boolean closed;
+    private boolean botScheduled;  // 봇 한 수가 이미 예약됨 — 같은 차례에 두 번 두지 않게
 
     public LocalGameClient(int numPlayers, Random rng, Scheduler scheduler) {
         this(numPlayers, new LocalGame.Rules(), rng, scheduler);
     }
 
     public LocalGameClient(int numPlayers, LocalGame.Rules rules, Random rng, Scheduler scheduler) {
-        this.rng = rng;
+        this(new LocalGame(numPlayers, rules, rng), (pid, v) -> BotBrain.decide(v, rng), scheduler);
+    }
+
+    /** 정해 둔 판과 봇 대본으로 진행 (튜토리얼). */
+    public LocalGameClient(LocalGame game, BotPolicy policy, Scheduler scheduler) {
+        this.game = game;
+        this.policy = policy;
         this.scheduler = scheduler;
-        this.game = new LocalGame(numPlayers, rules, rng);
+    }
+
+    /** 판을 직접 바꾸고(튜토리얼의 익스플로잇 킷 추가 등) 바뀐 상태를 화면에 보낸다. */
+    public void change(Consumer<LocalGame> change) {
+        if (closed) return;
+        change.accept(game);
+        publish(Collections.emptyList());
+    }
+
+    /** 봇이 기다리던 중이면 다시 두게 한다. */
+    public void resumeBots() {
+        if (!closed) scheduleBot();
     }
 
     @Override
@@ -92,10 +118,13 @@ public final class LocalGameClient implements GameClient {
 
     private void scheduleBot() {
         int actor = game.currentActor();
-        if (actor < 0 || actor == ME) return;
+        if (actor < 0 || actor == ME || botScheduled) return;
+        botScheduled = true;
         scheduler.postDelayed(() -> {
+            botScheduled = false;
             if (closed) return;
-            publish(apply(actor, BotBrain.decide(game.view(actor), rng)));
+            Action a = policy.decide(actor, game.view(actor));
+            if (a != null) publish(apply(actor, a));
         }, BOT_DELAY_MS);
     }
 }
