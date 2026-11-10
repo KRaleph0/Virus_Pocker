@@ -176,9 +176,11 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h_resp2["hint_code"], "PEEKED_PLOTTING")
         self.assertIn("몰래 확인하고", h_resp2["hint_text"])
 
-        # 4. FALLBACK 상태
+        # 4. FALLBACK 상태 (시스템 문구 없이 단계별 자연스러운 생각 힌트 유지)
         h_fb = compute_thinking_hint(resp_view_after, AiSeatStatus.FALLBACK)
-        self.assertEqual(h_fb["hint_code"], "FALLBACK")
+        self.assertEqual(h_fb["status"], "FALLBACK")
+        self.assertEqual(h_fb["hint_code"], "PEEKED_PLOTTING")
+        self.assertNotIn("규칙 봇", h_fb["hint_text"])
 
         # 5. AiRunner 실행 시 on_status_change 콜백 호출 순서 검증
         clock = FakeClock()
@@ -235,7 +237,8 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         codes = [item[1]["hint_code"] for item in status_events]
         self.assertIn("PEEKED_PLOTTING", codes)
         self.assertEqual(codes[-1], "READY")
-        self.assertIn("교란꾼", provider.complete_calls[0][0].system)
+        self.assertIn("바이트", provider.complete_calls[0][0].system)
+        self.assertIn("허풍쟁이", provider.complete_calls[0][0].system)
 
     def test_spectator_verdict_badge_only_in_full_reveal(self) -> None:
         """전체 공개 관전(reveal=True)에서만 진실/블러핑 판정 배지가 붙고 일반 관전에서는 숨겨지는지 검증."""
