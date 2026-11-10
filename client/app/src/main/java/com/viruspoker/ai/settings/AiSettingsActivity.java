@@ -3,6 +3,7 @@ package com.viruspoker.ai.settings;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import com.viruspoker.BuildConfig;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -10,6 +11,7 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -22,8 +24,6 @@ import android.widget.Spinner;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -89,17 +89,16 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     private TextView statusBannerView;
     private TextView keyLossNoticeView;
     private TextView accountNoticeView;
+    private TextView defaultConnBannerView;
     private Button migrationButton;
     private EditText secretInput;
     private TextView detectionBadgeView;
     private EditText aliasInput;
     private EditText locationInput;
     private LinearLayout providerChipGroup;
-    private LinearLayout presetChipGroup;
     private LinearLayout credentialsContainer;
 
     private String selectedProvider = "auto";
-    private CredentialSummary.LimitsConfig selectedCustomLimits = null;
     private ModelInfo.CatalogResponse currentCatalog = null;
 
     private static final String[][] PROVIDER_OPTIONS = {
@@ -110,22 +109,16 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             {"anthropic", "Anthropic"}
     };
 
-    private static final Object[][] DEFAULT_PRESETS = {
-            {"gemini_free", "AI Studio 무료 (10/250/40)", 10, 250, 40, 8},
-            {"gemini_paid", "AI Studio 유료 (60/2000/100)", 60, 2000, 100, 8},
-            {"vertex_default", "Vertex AI 기본 (15/300/50)", 15, 300, 50, 0},
-            {"openai_default", "OpenAI 기본 (30/500/60)", 30, 500, 60, 0},
-            {"anthropic_default", "Anthropic 기본 (20/500/60)", 20, 500, 60, 0}
-    };
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // 명세 6.6: API 키·인증 정보 화면 캡처 및 화면 녹화 방지
-        getWindow().setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-        );
+        // 명세 6.6: API 키·인증 정보 화면 캡처 및 화면 녹화 방지 (디버그 QA 캡처 시에만 허용)
+        if (!(BuildConfig.DEBUG && BuildConfig.QA_WALLET_CAPTURE)) {
+            getWindow().setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+            );
+        }
 
         connection = ServerConnection.get(this);
         aiConnection = AiConnection.get(this);
@@ -257,13 +250,25 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
         content.addView(buildQuickSetupCard());
 
-        TextView listHeader = makeText("등록된 AI 인증 정보 (지갑)", 15, COLOR_TEXT, true);
+        TextView listHeader = makeText("등록된 AI 인증 정보 · 기본 연결 설정", 15, COLOR_TEXT, true);
         LinearLayout.LayoutParams lhLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
         lhLp.topMargin = dp(14);
         lhLp.bottomMargin = dp(6);
         content.addView(listHeader, lhLp);
+
+        defaultConnBannerView = makeText(
+                "★ 기본 실행 연결: 없음 (아래 인증 정보 카드에서 사용할 모델 칩을 탭해 기본 연결로 지정하세요)",
+                12, COLOR_HINT, true
+        );
+        defaultConnBannerView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        defaultConnBannerView.setBackground(roundedBox(0xFF1A2836, COLOR_HINT, dp(6)));
+        LinearLayout.LayoutParams defBannerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        defBannerLp.bottomMargin = dp(8);
+        content.addView(defaultConnBannerView, defBannerLp);
 
         credentialsContainer = new LinearLayout(this);
         credentialsContainer.setOrientation(LinearLayout.VERTICAL);
@@ -298,14 +303,16 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         });
         bar.addView(retry);
 
-        TextView title = makeText("AI 연결 · 지갑 설정", 18, COLOR_TEXT, true);
+        TextView title = makeText("내 AI 지갑", 18, COLOR_TEXT, true);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         );
         titleLp.leftMargin = dp(12);
         bar.addView(title, titleLp);
 
-        TextView secBadge = makeText("🔒 암호화 저장 · 캡처 차단됨", 11, COLOR_GOOD, false);
+        TextView secBadge = makeText("🔒 암호화 저장", 11, COLOR_GOOD, false);
         bar.addView(secBadge);
         return bar;
     }
@@ -438,15 +445,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         chipRowLp.topMargin = dp(8);
         card.addView(provScroll, chipRowLp);
 
-        // 한도 프리셋 선택 칩 행
-        HorizontalScrollView presetScroll = new HorizontalScrollView(this);
-        presetScroll.setHorizontalScrollBarEnabled(false);
-        presetChipGroup = new LinearLayout(this);
-        presetChipGroup.setOrientation(LinearLayout.HORIZONTAL);
-        rebuildPresetChips();
-        presetScroll.addView(presetChipGroup);
-        card.addView(presetScroll, chipRowLp);
-        TextView presetNotice = makeText(getString(R.string.ai_settings_preset_notice), 12, COLOR_TEXT_DIM, false);
+        TextView presetNotice = makeText(getString(R.string.ai_settings_preset_notice), 11, COLOR_TEXT_DIM, false);
         presetNotice.setPadding(0, dp(8), 0, 0);
         card.addView(presetNotice);
 
@@ -466,7 +465,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             String alias = aliasInput.getText() != null ? aliasInput.getText().toString() : "";
             String loc = locationInput.getText() != null ? locationInput.getText().toString() : "";
             boolean sent = controller.registerCredential(
-                    rawSecret, alias, selectedProvider, loc, selectedCustomLimits
+                    rawSecret, alias, selectedProvider, loc, null
             );
             if (sent) {
                 aliasInput.setText("");
@@ -490,32 +489,6 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
                 rebuildProviderChips();
             });
             providerChipGroup.addView(chip);
-        }
-    }
-
-    private void rebuildPresetChips() {
-        presetChipGroup.removeAllViews();
-        TextView autoChip = makeChip("자동 추천 한도", selectedCustomLimits == null);
-        autoChip.setOnClickListener(v -> {
-            selectedCustomLimits = null;
-            rebuildPresetChips();
-        });
-        presetChipGroup.addView(autoChip);
-
-        for (Object[] p : DEFAULT_PRESETS) {
-            final String key = (String) p[0];
-            String label = (String) p[1];
-            final int rpm = (Integer) p[2];
-            final int rpd = (Integer) p[3];
-            final int perGame = (Integer) p[4];
-            final int resetHour = (Integer) p[5];
-            boolean active = selectedCustomLimits != null && key.equals(selectedCustomLimits.preset);
-            TextView chip = makeChip(label, active);
-            chip.setOnClickListener(v -> {
-                selectedCustomLimits = new CredentialSummary.LimitsConfig(key, rpm, rpd, perGame, resetHour);
-                rebuildPresetChips();
-            });
-            presetChipGroup.addView(chip);
         }
     }
 
@@ -586,7 +559,10 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         credentialsContainer.addView(empty);
     }
 
-    private View buildCredentialCard(CredentialSummary cred) {
+    private View buildCredentialCard(
+            CredentialSummary cred,
+            CredentialSummary.DefaultConnection defaultConn
+    ) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(12);
@@ -621,50 +597,63 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         topRow.addView(statusBadge);
         card.addView(topRow);
 
-        // 2행: 사용 가능 모델 목록
-        List<ModelInfo> models = cred.resolveModels(currentCatalog);
-        StringBuilder modelSb = new StringBuilder(("vertex".equals(cred.provider) ? "연결된 모델 (" : "사용 가능 모델 (")
-                + models.size() + "개): ");
-        if (models.isEmpty()) {
-            modelSb.append("없음 ([모델 직접 검증]으로 추가 가능)");
-        } else {
-            for (int i = 0; i < models.size(); i++) {
-                if (i > 0) modelSb.append(", ");
-                ModelInfo m = models.get(i);
-                modelSb.append(m.label);
-            }
-        }
-        TextView modelsTv = makeText(modelSb.toString(), 12, COLOR_HINT, false);
+        // 2행: 노출 지원 모델 및 원탭 기본 연결 선택 칩
+        List<ModelInfo> models = cred.resolveExposedModels(currentCatalog);
+        TextView modelGuideTv = makeText(
+                models.isEmpty()
+                        ? "연결된 지원 모델: 없음 ([모델 직접 검증] 또는 [연결 확인]을 실행해 주세요)"
+                        : "지원 모델 (" + models.size() + "개) — 탭하여 기본 연결로 지정:",
+                12, COLOR_TEXT_DIM, false
+        );
         LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
         mLp.topMargin = dp(6);
-        card.addView(modelsTv, mLp);
-        if ("vertex".equals(cred.provider)) {
-            card.addView(makeText("인증 연결과 모델 호출 권한은 별개입니다. 사용할 모델을 직접 검증해 주세요.",
-                    12, COLOR_HINT, false));
+        mLp.bottomMargin = dp(4);
+        card.addView(modelGuideTv, mLp);
+
+        if (!models.isEmpty()) {
+            HorizontalScrollView modelChipScroll = new HorizontalScrollView(this);
+            modelChipScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout modelChipRow = new LinearLayout(this);
+            modelChipRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (final ModelInfo m : models) {
+                boolean isDefault = defaultConn != null && defaultConn.matches(cred.id, m.key);
+                String chipLabel = isDefault
+                        ? "★ 기본 연결 · " + m.label
+                        : m.label + " (기본으로 지정)";
+                TextView modelChip = makeChip(chipLabel, isDefault);
+                if (ok) {
+                    modelChip.setOnClickListener(v -> controller.setDefaultConnection(cred.id, m.key));
+                }
+                modelChipRow.addView(modelChip);
+            }
+            modelChipScroll.addView(modelChipRow);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            rowLp.bottomMargin = dp(6);
+            card.addView(modelChipScroll, rowLp);
         }
 
-        // 3행: 오늘 사용량 및 한도 설정
-        String usageLine = "오늘 호출: " + cred.usageToday.dailyCalls
-                + " / " + cred.usageToday.dailyLimit + "회"
-                + " (남음 " + cred.usageToday.remainingDailyCalls + "회)"
-                + " · 오늘 토큰: " + cred.usageToday.totalDailyTokens()
-                + "  |  한도: 분당 " + cred.limits.rpm
-                + " · 일 " + cred.limits.rpd
-                + " · 판당 " + cred.limits.perGame;
-        TextView usageTv = makeText(usageLine, 11, COLOR_TEXT_DIM, false);
-        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        uLp.topMargin = dp(4);
-        uLp.bottomMargin = dp(8);
-        card.addView(usageTv, uLp);
+        if ("vertex".equals(cred.provider)) {
+            TextView vertexNote = makeText(
+                    "서비스 계정 1개로 Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout를 전환해 사용할 수 있습니다.",
+                    11, COLOR_HINT, false
+            );
+            LinearLayout.LayoutParams vnLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            vnLp.bottomMargin = dp(6);
+            card.addView(vertexNote, vnLp);
+        }
 
-        // 4행: 액션 버튼 4종 (모델 직접 검증 / 연결 확인 / 별칭·한도 수정 / 삭제)
+        // 3행: 액션 버튼 (가로 스크롤로 큰 화면 배율에서도 잘림 방지)
+        HorizontalScrollView actionsScroll = new HorizontalScrollView(this);
+        actionsScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 
         Button probeBtn = makePixelButton("🔍 모델 직접 검증", PixelUi.Tone.PURPLE);
         probeBtn.setOnClickListener(v -> showProbeModelDialog(cred));
@@ -674,7 +663,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         checkBtn.setOnClickListener(v -> controller.checkCredential(cred.id));
         actions.addView(checkBtn);
 
-        Button editBtn = makePixelButton("⚙ 한도·별칭 수정", PixelUi.Tone.WHITE);
+        Button editBtn = makePixelButton("✏ 별칭 수정", PixelUi.Tone.WHITE);
         editBtn.setOnClickListener(v -> showEditCredentialDialog(cred));
         actions.addView(editBtn);
 
@@ -682,7 +671,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         delBtn.setOnClickListener(v -> showDeleteConfirmDialog(cred));
         actions.addView(delBtn);
 
-        card.addView(actions);
+        actionsScroll.addView(actions);
+        card.addView(actionsScroll);
         return card;
     }
 
@@ -706,13 +696,14 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         modelIdInput.setSingleLine(true);
         box.addView(modelIdInput);
 
-        // 정적 지원 모델을 골라 검증할 수 있게 하되 직접 입력도 유지한다.
+        // 고정 지원 모델을 골라 검증할 수 있게 하되 직접 입력도 유지한다.
         if (currentCatalog != null) {
             final List<ModelInfo> probeModels = new ArrayList<>();
             List<String> labels = new ArrayList<>();
             labels.add("지원 모델 선택 (또는 직접 입력)");
             for (ModelInfo model : currentCatalog.models) {
-                if (!model.isDynamic && cred.provider.equals(model.provider)) {
+                if (!model.isDynamic && cred.provider.equals(model.provider)
+                        && ModelInfo.isExposedModelKey(model.key)) {
                     probeModels.add(model);
                     labels.add(model.label);
                 }
@@ -769,68 +760,16 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         aliasEdit.setHint("별칭 (최대 20자)");
         aliasEdit.setText(cred.alias);
         aliasEdit.setSingleLine(true);
+        aliasEdit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(SecretPatternDetector.MAX_ALIAS_LENGTH)});
         box.addView(aliasEdit);
 
-        final EditText rpmEdit = new EditText(this);
-        rpmEdit.setHint("분당 최대 호출 (RPM)");
-        rpmEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
-        rpmEdit.setText(String.valueOf(cred.limits.rpm));
-        box.addView(rpmEdit);
-
-        final EditText rpdEdit = new EditText(this);
-        rpdEdit.setHint("하루 최대 호출 (RPD)");
-        rpdEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
-        rpdEdit.setText(String.valueOf(cred.limits.rpd));
-        box.addView(rpdEdit);
-
-        final EditText perGameEdit = new EditText(this);
-        perGameEdit.setHint("한 판당 최대 호출");
-        perGameEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
-        perGameEdit.setText(String.valueOf(cred.limits.perGame));
-        box.addView(perGameEdit);
-
-        final RadioGroup studioPlan = new RadioGroup(this);
-        final RadioButton freePlan = new RadioButton(this);
-        final RadioButton paidPlan = new RadioButton(this);
-        freePlan.setId(View.generateViewId());
-        paidPlan.setId(View.generateViewId());
-        if ("gemini".equals(cred.provider)) {
-            TextView planTitle = new TextView(this);
-            planTitle.setText(R.string.ai_settings_studio_plan);
-            planTitle.setPadding(0, dp(12), 0, dp(4));
-            box.addView(planTitle);
-            freePlan.setText(R.string.ai_settings_studio_free);
-            paidPlan.setText(R.string.ai_settings_studio_paid);
-            studioPlan.addView(freePlan);
-            studioPlan.addView(paidPlan);
-            studioPlan.check("gemini_paid".equals(cred.limits.preset) ? paidPlan.getId() : freePlan.getId());
-            studioPlan.setOnCheckedChangeListener((group, checkedId) -> {
-                boolean paid = checkedId == paidPlan.getId();
-                rpmEdit.setText(paid ? "60" : "10");
-                rpdEdit.setText(paid ? "2000" : "250");
-                perGameEdit.setText(paid ? "100" : "40");
-            });
-            box.addView(studioPlan);
-            TextView notice = new TextView(this);
-            notice.setText(R.string.ai_settings_preset_notice);
-            notice.setTextSize(12);
-            box.addView(notice);
-        }
         ScrollView dialogScroll = new ScrollView(this);
         dialogScroll.addView(box);
         new AlertDialog.Builder(this)
-                .setTitle("별칭 및 호출 한도 수정")
+                .setTitle("인증 정보 별칭 수정")
                 .setView(dialogScroll)
                 .setPositiveButton("저장", (d, w) -> {
-                    int rpm = parseIntSafe(rpmEdit.getText().toString(), cred.limits.rpm);
-                    int rpd = parseIntSafe(rpdEdit.getText().toString(), cred.limits.rpd);
-                    int perGame = parseIntSafe(perGameEdit.getText().toString(), cred.limits.perGame);
-                    CredentialSummary.LimitsConfig newLimits = new CredentialSummary.LimitsConfig(
-                            "gemini".equals(cred.provider)
-                                    ? (studioPlan.getCheckedRadioButtonId() == paidPlan.getId() ? "gemini_paid" : "gemini_free")
-                                    : "custom", rpm, rpd, perGame, cred.limits.resetUtcHour
-                    );
-                    controller.updateCredential(cred.id, aliasEdit.getText().toString(), newLimits);
+                    controller.updateCredential(cred.id, aliasEdit.getText().toString());
                 })
                 .setNegativeButton("취소", null)
                 .show();
@@ -873,11 +812,23 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             migrationButton.setVisibility(account && walletManager.hasLegacyWallet() ? View.VISIBLE : View.GONE);
             credentialsContainer.removeAllViews();
             if (wallet == null || wallet.credentials.isEmpty()) {
+                defaultConnBannerView.setText(
+                        "★ 기본 실행 연결: 없음 (인증 정보를 등록하면 기본 연결이 자동으로 설정됩니다)"
+                );
                 renderEmptyCredentialsPlaceholder();
                 return;
             }
+            CredentialSummary.DefaultConnection defConn = wallet.defaultConnection;
+            CredentialSummary.ConnectionOption activeDefault = wallet.resolveDefaultConnection(currentCatalog);
+            if (activeDefault != null) {
+                defaultConnBannerView.setText("★ 현재 기본 실행 연결: " + activeDefault.chipLabel() + "  (모델 칩을 탭해 원탭 변경)");
+            } else if (defConn != null) {
+                defaultConnBannerView.setText("★ 기본 실행 연결: 다시 선택 필요 (사용 가능한 모델 칩을 탭해 지정하세요)");
+            } else {
+                defaultConnBannerView.setText("★ 기본 실행 연결: 미지정 (아래 인증 정보 카드의 모델 칩을 탭해 지정하세요)");
+            }
             for (CredentialSummary cred : wallet.credentials) {
-                credentialsContainer.addView(buildCredentialCard(cred));
+                credentialsContainer.addView(buildCredentialCard(cred, defConn));
             }
         });
     }
@@ -896,8 +847,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     @Override
     public void onQuickSetupReady(String addedCredentialId, CredentialSummary.QuickSetup quickSetup) {
         runOnUiThread(() -> {
-            String msg = "연결 완료! 추천 모델: " + quickSetup.recommendedModelLabel
-                    + " (기본 페르소나: " + quickSetup.recommendedPersona.label + ")";
+            String msg = "인증 정보를 등록했습니다. 기본 연결은 아래에서 확인해 주세요.";
             showStatusMessage(msg);
         });
     }
@@ -999,13 +949,5 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private static int parseIntSafe(String raw, int fallback) {
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (Exception e) {
-            return fallback;
-        }
     }
 }

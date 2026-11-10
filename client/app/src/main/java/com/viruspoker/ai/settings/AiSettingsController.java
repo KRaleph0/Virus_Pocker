@@ -198,6 +198,11 @@ public final class AiSettingsController implements AiWalletManager.Listener {
         return registerCredential(rawSecret, null, "auto", null, null);
     }
 
+    /** 등록된 인증 정보의 별칭을 수정한다 ({@code update_credential}). */
+    public boolean updateCredential(String credentialId, String newAlias) {
+        return updateCredential(credentialId, newAlias, null);
+    }
+
     /** 등록된 인증 정보의 별칭과 사용 한도를 수정한다 ({@code update_credential}). */
     public boolean updateCredential(
             String credentialId,
@@ -251,6 +256,24 @@ public final class AiSettingsController implements AiWalletManager.Listener {
         }
         if (!sendRequest(AiProtocolMessages.checkCredential(credentialId.trim()))) return false;
         notifyStatus("연결 상태 및 모델 목록을 다시 확인하는 중…");
+        return true;
+    }
+
+    /** 지갑의 기본 실행 연결({@code credential_id + model_key})을 원탭으로 지정한다 ({@code set_default_connection}). */
+    public boolean setDefaultConnection(String credentialId, String modelKey) {
+        if (credentialId == null || credentialId.trim().isEmpty()
+                || modelKey == null || modelKey.trim().isEmpty()) {
+            notifyError("기본 연결로 지정할 인증 정보와 모델을 선택해 주세요.");
+            return false;
+        }
+        if (sender == null) {
+            notifyError("서버와 연결되어 있지 않습니다.");
+            return false;
+        }
+        if (!sendRequest(AiProtocolMessages.setDefaultConnection(credentialId.trim(), modelKey.trim()))) {
+            return false;
+        }
+        notifyStatus("기본 실행 연결 변경을 요청했습니다…");
         return true;
     }
 

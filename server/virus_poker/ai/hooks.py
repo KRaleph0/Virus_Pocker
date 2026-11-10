@@ -22,7 +22,7 @@ import secrets
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
 from ..game import Event, Game, IllegalAction
-from .model_policy import MODEL_NOT_ALLOWED_MESSAGE, filter_model_keys, model_allowed
+from .model_policy import MODEL_NOT_ALLOWED_MESSAGE, filter_model_keys, model_allowed, exposed_model_keys
 
 if TYPE_CHECKING:
     from ..lobby import Lobby, Message, Outbox, Room, Session
@@ -429,6 +429,7 @@ class AiLobbyHooks(NullHooks):
             "update_ai_seat": self._handle_update_ai_seat,
             "remove_ai_seat": self._handle_remove_ai_seat,
             "set_room_ai_connection": self._handle_set_room_ai_connection,
+            "get_room_ai_connection": self._handle_get_room_ai_connection,
             "set_role": self._handle_set_role,
             "talk": self._handle_talk,
         }
@@ -589,7 +590,8 @@ class AiLobbyHooks(NullHooks):
         if creds is None:
             creds = self.credential_store.list(wallet)
         cred = next((c for c in creds if c.id == conn["credential_id"]), None)
-        if cred is None or conn["model_key"] not in filter_model_keys(cred.provider, list(cred.models)):
+        if (cred is None or cred.last_status not in ("ok", "ready", "")
+                or conn["model_key"] not in exposed_model_keys(cred.provider, list(cred.models))):
             return None
         return dict(conn)
 
@@ -781,14 +783,16 @@ class AiLobbyHooks(NullHooks):
                     public_meta=public_meta,
                     models=model_keys,
                 )
-                # 사용 가능한 기본 연결이 없으면 새 인증 정보의 첫 모델을 기본 연결로 지정한다.
-                if model_keys and self._valid_default_connection(wallet) is None:
-                    self.credential_store.set_default_connection(wallet, summary.id, model_keys[0])
                 quick = recommend_quick_setup(
                     provider=provider,
                     discovered_models=specs,
                     catalog=self.catalog,
                 )
+                # 사용 가능한 기본 연결이 없으면 새 인증 정보의 첫 모델을 기본 연결로 지정한다.
+                supported = exposed_model_keys(provider, model_keys)
+                # 기존 기본 연결이 무효화되어도 다른 유료 연결로 조용히 교체하지 않는다.
+                if supported and self.credential_store.get_default_connection(wallet) is None:
+                    self.credential_store.set_default_connection(wallet, summary.id, supported[0])
                 return [
                     self._wallet_msg(
                         s.id,
@@ -923,10 +927,8 @@ class AiLobbyHooks(NullHooks):
         except CredentialError as exc:
             raise ProtocolError(_sanitize_error_message(str(exc))) from None
 
-        for selections in self._room_connections.values():
-            sel = selections.get(s.id)
-            if sel is not None and sel[0] == target_id:
-                selections.pop(s.id, None)
+        # 방의 명시적 선택은 무효 상태로 남긴다. 삭제를 미선택으로 바꾸면
+        # 다른 유료 기본 연결로 조용히 전환될 수 있으므로 재선택을 요구한다.
 
         out: Outbox = [self._wallet_msg(s.id, wallet)]
         for room in rooms:
@@ -1009,11 +1011,32 @@ class AiLobbyHooks(NullHooks):
 
         try:
             spec = validate_connection(model_key, cred, catalog=self.catalog)
+            if spec.key not in exposed_model_keys(cred.provider, list(cred.models)):
+                raise ValueError("현재 지원하는 모델을 기본 연결로 선택해 주세요")
             self.credential_store.set_default_connection(wallet, cred.id, spec.key)
         except (ValueError, CredentialError) as exc:
             raise ProtocolError(str(exc)) from None
 
         return [self._wallet_msg(s.id, wallet)]
+
+    def _room_connection_msg(self, s: Session, room: Room, wallet: Any,
+                             request: str = "get_room_ai_connection") -> tuple[str, dict[str, Any]]:
+        """실제 방 연결은 소유자에게만 돌려준다. 공유 room 메시지에 인증 ID를 넣지 않는다."""
+        chosen = self._room_connections.get(room.code, {}).get(s.id)
+        connection = None
+        if chosen is None:
+            connection = self._valid_default_connection(wallet)
+        else:
+            cred = self.credential_store.get(wallet, chosen[0])
+            if (cred is not None and cred.last_status in ("ok", "ready", "")
+                    and chosen[1] in exposed_model_keys(cred.provider, list(cred.models))):
+                connection = {"credential_id": chosen[0], "model_key": chosen[1]}
+        return s.id, {"type": "ai_room_connection", "room_code": room.code,
+                      "request": request, "connection": connection}
+
+    def _handle_get_room_ai_connection(self, s: Session, msg: Message) -> Outbox:
+        room = self.lobby._room_of(s)
+        return [self._room_connection_msg(s, room, self._require_wallet(s.id))]
 
     def _handle_set_room_ai_connection(self, s: Session, msg: Message) -> Outbox:
         from ..lobby import ProtocolError, RoomState
@@ -1034,6 +1057,8 @@ class AiLobbyHooks(NullHooks):
         model_key = msg.get("model_key")
         try:
             spec = validate_connection(model_key, cred, catalog=self.catalog)
+            if spec.key not in exposed_model_keys(cred.provider, list(cred.models)):
+                raise ValueError("현재 지원하는 모델을 방 연결로 선택해 주세요")
         except ValueError as exc:
             raise ProtocolError(str(exc)) from None
 
@@ -1047,7 +1072,8 @@ class AiLobbyHooks(NullHooks):
                 st.icon_key = spec.icon_key
                 st.supports_reasoning = spec.supports_reasoning
 
-        return self.lobby._room_update(room)
+        return self.lobby._room_update(room) + [
+            self._room_connection_msg(s, room, wallet, "set_room_ai_connection")]
 
     def _handle_add_ai_seat(self, s: Session, msg: Message) -> Outbox:
         from ..lobby import ProtocolError, RoomState

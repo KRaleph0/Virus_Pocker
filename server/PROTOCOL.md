@@ -297,3 +297,31 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 - 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
 
 계정 지갑의 등록·수정·삭제는 같은 지갑을 연 다른 세션에도 목록을 전달한다. 비밀 원문은 포함하지 않는다. 다른 기기의 게임에서 사용 중인 키 삭제는 거부하며 대기실에서 쓰던 키를 삭제하면 해당 AI 좌석을 제거한다.
+
+## NPC 실행 연결 (블록 3.5)
+
+지갑의 기본 연결과 현재 방의 연결은 독립적이다. 두 값 모두 `credential_id`와 `model_key`의 복합 키이며, 모델명만으로 인증 정보를 추정하면 안 된다.
+
+| 클라이언트 요청 | 필드 | 처리 및 응답 |
+|---|---|---|
+| `set_default_connection` | `credential_id`, `model_key` | 본인 지갑의 활성·지원 연결을 기본값으로 저장하고 `ai_wallet` 갱신. 현재 방 선택은 변경하지 않음 |
+| `get_room_ai_connection` | 없음 | 참가 중인 방의 본인 실행 연결을 `ai_room_connection`으로 조회 |
+| `set_room_ai_connection` | `credential_id`, `model_key` | 대기 중인 방에서 본인 소유 NPC의 연결을 일괄 변경. 지갑 기본값은 유지. 공유 `room` 갱신과 소유자 전용 확인 응답 전송 |
+
+소유자 전용 응답 예시:
+
+```json
+{
+  "type": "ai_room_connection",
+  "room_code": "ABC123",
+  "request": "set_room_ai_connection",
+  "connection": {"credential_id": "credential-example", "model_key": "openai/gpt-6-luna"}
+}
+```
+
+- `request`는 `get_room_ai_connection` 또는 `set_room_ai_connection`이다. 서버 확인 전에 클라이언트가 성공 표시나 선택 확정을 하지 않는다.
+- 방에서 아직 선택하지 않았다면 유효한 지갑 기본값을 반환한다. 사용할 연결이 없거나 명시적으로 선택했던 연결이 삭제·무효화되었다면 `connection: null`을 반환한다. 후자는 다른 기본 키로 자동 전환하지 않는다.
+- 새 인증 정보 등록 시 기본값이 아예 없을 때만 지원 6종의 우선순위로 최초 기본 연결을 지정한다. 기존의 무효 기본 연결을 새 유료 키로 자동 교체하지 않는다.
+- 연결 지정은 `ai/model_policy.py`의 `EXPOSED_MODEL_KEYS` 6종과 해당 인증 정보의 모델 목록 교집합으로 제한한다. 내부 카탈로그·기존 명시적 AI 좌석 요청의 호환 경로와 구분한다.
+- 다른 사용자의 공유 `room` 응답에는 `credential_id`를 포함하지 않는다. 게임 시작 후 변경은 거부하며 기존 연결을 유지한다.
+- 실패 시 기존 `error` 형식에 요청 종류(`request`)를 포함한다. 클라이언트는 대기 상태를 풀고 서버 상태를 다시 조회한다. 방 재진입·화면 복귀에도 조회하여 복원하며 모델명으로 복원하지 않는다.

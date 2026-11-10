@@ -296,5 +296,70 @@ public class AiModelParseTest {
         assertEquals("DOUBT", parsedTalk.get("preset_id"));
         assertEquals("WANNACRY", parsedTalk.get("claim"));
         assertEquals(2, ((Number) parsedTalk.get("target")).intValue());
+
+        String defaultConnMsg = AiProtocolMessages.setDefaultConnection("cred_1", "gemini/gemini-3.8-flash");
+        Map<String, Object> parsedDefaultConn = AiJson.parseObject(defaultConnMsg);
+        assertEquals("set_default_connection", parsedDefaultConn.get("type"));
+        assertEquals("cred_1", parsedDefaultConn.get("credential_id"));
+        assertEquals("gemini/gemini-3.8-flash", parsedDefaultConn.get("model_key"));
+
+        String roomConnMsg = AiProtocolMessages.setRoomAiConnection("cred_vertex", "vertex/deepseek-v4.1-flash-1017");
+        Map<String, Object> parsedRoomConn = AiJson.parseObject(roomConnMsg);
+        assertEquals("set_room_ai_connection", parsedRoomConn.get("type"));
+        assertEquals("cred_vertex", parsedRoomConn.get("credential_id"));
+        assertEquals("vertex/deepseek-v4.1-flash-1017", parsedRoomConn.get("model_key"));
     }
+
+    @Test
+    public void parsesDefaultConnectionAndResolvesActiveExposedConnections() {
+        String walletJson = "{"
+                + "\"type\":\"ai_wallet\","
+                + "\"wallet_id\":\"w_block3\","
+                + "\"default_connection\":{\"credential_id\":\"cred_v\",\"model_key\":\"vertex/deepseek-v4.1-flash-1017\"},"
+                + "\"credentials\":["
+                + "  {\"id\":\"cred_g\",\"alias\":\"Gemini 키\",\"provider\":\"gemini\",\"hint\":\"…1111\",\"models\":[\"gemini/gemini-3.8-flash\",\"gemini/gemini-3.8-pro\"],\"status\":\"ok\"},"
+                + "  {\"id\":\"cred_v\",\"alias\":\"Vertex 키\",\"provider\":\"vertex\",\"hint\":\"vp-demo\",\"models\":[\"vertex/gemini-3.8-flash\",\"vertex/deepseek-v4.1-flash-1017\",\"vertex/meta/llama-4-scout-17b-16e-instruct-maas\",\"vertex/gemini-4-argon\"],\"status\":\"ok\"}"
+                + "]"
+                + "}";
+        CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(walletJson);
+        assertNotNull(wallet.defaultConnection);
+        assertEquals("cred_v", wallet.defaultConnection.credentialId);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", wallet.defaultConnection.modelKey);
+        assertTrue(wallet.isDefaultConnection("cred_v", "vertex/deepseek-v4.1-flash-1017"));
+        assertFalse(wallet.isDefaultConnection("cred_g", "gemini/gemini-3.8-flash"));
+
+        List<CredentialSummary.ConnectionOption> active = wallet.activeConnections(null);
+        // 노출 6개 모델만 필터링되어야 함 (gemini 1개 + vertex 3개 = 4개)
+        assertEquals(4, active.size());
+        assertEquals("gemini/gemini-3.8-flash", active.get(0).modelKey);
+        assertEquals("vertex/gemini-3.8-flash", active.get(1).modelKey);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", active.get(2).modelKey);
+        assertEquals("vertex/meta/llama-4-scout-17b-16e-instruct-maas", active.get(3).modelKey);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", wallet.resolveDefaultConnection(null).modelKey);
+    }
+
+    @Test public void invalidDefaultDoesNotDisplayAsActiveOrSwitchToAnotherCredential() {
+        for (String selected : new String[]{"missing", "hidden", "failed"}) {
+            String model = selected.equals("hidden") ? "openai/gpt-6-astra" : "openai/gpt-6-luna";
+            CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(
+                    "{\"default_connection\":{\"credential_id\":\"" + selected + "\",\"model_key\":\"" + model + "\"},"
+                    + "\"credentials\":["
+                    + "{\"id\":\"hidden\",\"provider\":\"openai\",\"status\":\"ok\",\"models\":[\"openai/gpt-6-astra\"]},"
+                    + "{\"id\":\"failed\",\"provider\":\"openai\",\"status\":\"error\",\"models\":[\"openai/gpt-6-luna\"]},"
+                    + "{\"id\":\"usable\",\"provider\":\"openai\",\"status\":\"ok\",\"models\":[\"openai/gpt-6-luna\"]}]}");
+            assertEquals(1, wallet.activeConnections(null).size());
+            assertNull(wallet.resolveDefaultConnection(null));
+            assertEquals(selected, wallet.defaultConnection.credentialId);
+        }
+    }
+    @Test public void unsupportedAndDiscoveredModelsNeverReappearAsConnectionOptions() {
+        CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(
+                "{\"wallet_id\":\"test\",\"credentials\":[{\"id\":\"a\",\"provider\":\"openai\","
+                + "\"models\":[\"openai/unlisted\",\"openai/gpt-6-astra\"],\"status\":\"ok\"}]}");
+        ModelInfo.CatalogResponse catalog = ModelInfo.CatalogResponse.fromJson(
+                "{\"models\":[{\"key\":\"openai/unlisted\",\"provider\":\"openai\",\"is_dynamic\":true}]}");
+        assertTrue(wallet.activeConnections(catalog).isEmpty());
+        assertTrue(wallet.activeConnections(null).isEmpty());
+    }
+
 }

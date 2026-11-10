@@ -76,6 +76,18 @@ public final class CredentialSummary {
         return resolved;
     }
 
+    /** 고정 지원 모델만 제품 표시 순서로 반환한다. 미지원 목록으로 되돌아가지 않는다. */
+    public List<ModelInfo> resolveExposedModels(ModelInfo.CatalogResponse catalog) {
+        List<ModelInfo> all = resolveModels(catalog);
+        List<ModelInfo> filtered = new ArrayList<>();
+        for (String key : ModelInfo.exposedModelKeys()) {
+            for (ModelInfo model : all) {
+                if (key.equals(model.key)) { filtered.add(model); break; }
+            }
+        }
+        return Collections.unmodifiableList(filtered);
+    }
+
     @SuppressWarnings("unchecked")
     public static CredentialSummary fromMap(Map<String, Object> map) {
         if (map == null) {
@@ -249,6 +261,67 @@ public final class CredentialSummary {
     }
 
     /**
+     * 지갑의 기본 실행 연결 복합 키 ({@code credential_id + model_key}).
+     */
+    public static final class DefaultConnection {
+        public final String credentialId;
+        public final String modelKey;
+
+        public DefaultConnection(String credentialId, String modelKey) {
+            this.credentialId = credentialId != null ? credentialId : "";
+            this.modelKey = modelKey != null ? modelKey : "";
+        }
+
+        public boolean matches(String credId, String mKey) {
+            return credentialId.equals(credId) && modelKey.equals(mKey);
+        }
+
+        public static DefaultConnection fromMap(Map<String, Object> map) {
+            if (map == null) return null;
+            String cid = AiJson.str(map, "credential_id", "");
+            String mk = AiJson.str(map, "model_key", "");
+            if (cid.isEmpty() || mk.isEmpty()) return null;
+            return new DefaultConnection(cid, mk);
+        }
+    }
+
+    /**
+     * 지갑 및 대기실 인라인 선택 칩에 표시할 실행 연결 항목 ({@code Credential × 노출 모델}).
+     */
+    public static final class ConnectionOption {
+        public final String credentialId;
+        public final String credentialAlias;
+        public final String provider;
+        public final String modelKey;
+        public final String modelLabel;
+        public final String iconKey;
+        public final boolean isDefault;
+
+        public ConnectionOption(
+                String credentialId,
+                String credentialAlias,
+                String provider,
+                String modelKey,
+                String modelLabel,
+                String iconKey,
+                boolean isDefault
+        ) {
+            this.credentialId = credentialId != null ? credentialId : "";
+            this.credentialAlias = credentialAlias != null ? credentialAlias : "";
+            this.provider = provider != null ? provider : "";
+            this.modelKey = modelKey != null ? modelKey : "";
+            this.modelLabel = modelLabel != null ? modelLabel : this.modelKey;
+            this.iconKey = iconKey != null ? iconKey : "generic";
+            this.isDefault = isDefault;
+        }
+
+        public String chipLabel() {
+            if (credentialAlias.isEmpty()) return modelLabel;
+            return credentialAlias + " · " + modelLabel;
+        }
+    }
+
+    /**
      * 서버의 {@code ai_wallet} 메시지 응답 전체.
      */
     public static final class WalletResponse {
@@ -257,6 +330,7 @@ public final class CredentialSummary {
         public final List<CredentialSummary> credentials;
         public final String addedCredentialId;
         public final QuickSetup quickSetup;
+        public final DefaultConnection defaultConnection;
 
         public WalletResponse(
                 String walletId,
@@ -264,16 +338,28 @@ public final class CredentialSummary {
                 String addedCredentialId,
                 QuickSetup quickSetup
         ) {
-            this(walletId, credentials, addedCredentialId, quickSetup, "device");
+            this(walletId, credentials, addedCredentialId, quickSetup, "device", null);
         }
 
         public WalletResponse(String walletId, List<CredentialSummary> credentials,
                               String addedCredentialId, QuickSetup quickSetup, String scope) {
-            this.scope = scope;
+            this(walletId, credentials, addedCredentialId, quickSetup, scope, null);
+        }
+
+        public WalletResponse(
+                String walletId,
+                List<CredentialSummary> credentials,
+                String addedCredentialId,
+                QuickSetup quickSetup,
+                String scope,
+                DefaultConnection defaultConnection
+        ) {
+            this.scope = scope != null ? scope : "device";
             this.walletId = walletId != null ? walletId : "";
             this.credentials = Collections.unmodifiableList(new ArrayList<>(credentials));
             this.addedCredentialId = addedCredentialId;
             this.quickSetup = quickSetup;
+            this.defaultConnection = defaultConnection;
         }
 
         public static WalletResponse fromMap(Map<String, Object> map) {
@@ -284,7 +370,10 @@ public final class CredentialSummary {
             }
             String addedId = AiJson.nullableStr(map, "added_credential_id");
             QuickSetup quick = QuickSetup.fromMap(AiJson.obj(map, "quick_setup"));
-            return new WalletResponse(walletId, creds, addedId, quick, AiJson.str(map, "scope", "device"));
+            DefaultConnection defConn = DefaultConnection.fromMap(AiJson.obj(map, "default_connection"));
+            return new WalletResponse(
+                    walletId, creds, addedId, quick, AiJson.str(map, "scope", "device"), defConn
+            );
         }
 
         public static WalletResponse fromJson(String json) {
@@ -300,6 +389,35 @@ public final class CredentialSummary {
                 }
             }
             return null;
+        }
+
+        /** 지정한 (인증 정보 ID, 모델 키)가 현재 지갑의 기본 실행 연결인지 확인한다. */
+        public boolean isDefaultConnection(String credentialId, String modelKey) {
+            return defaultConnection != null && defaultConnection.matches(credentialId, modelKey);
+        }
+
+        /** 저장된 기본값이 현재 선택 가능한 연결일 때만 반환한다. 다른 키로 대체하지 않는다. */
+        public ConnectionOption resolveDefaultConnection(ModelInfo.CatalogResponse catalog) {
+            for (ConnectionOption option : activeConnections(catalog)) {
+                if (option.isDefault) return option;
+            }
+            return null;
+        }
+
+        /** 정상 상태인 인증 정보들과 그 노출 모델들을 펼쳐 활성 실행 연결 목록을 반환한다. */
+        public List<ConnectionOption> activeConnections(ModelInfo.CatalogResponse catalog) {
+            List<ConnectionOption> list = new ArrayList<>();
+            for (CredentialSummary cred : credentials) {
+                if (!cred.isOk()) continue;
+                List<ModelInfo> models = cred.resolveExposedModels(catalog);
+                for (ModelInfo m : models) {
+                    boolean isDef = isDefaultConnection(cred.id, m.key);
+                    list.add(new ConnectionOption(
+                            cred.id, cred.alias, cred.provider, m.key, m.label, m.iconKey, isDef
+                    ));
+                }
+            }
+            return list;
         }
     }
 }

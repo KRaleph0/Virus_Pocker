@@ -110,6 +110,24 @@ public final class AiProtocolMessages {
         return AiJson.toJson(m);
     }
 
+    /** {@code set_default_connection}: 지갑의 기본 실행 연결({@code credential_id + model_key})을 저장한다. */
+    public static String setDefaultConnection(String credentialId, String modelKey) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "set_default_connection");
+        m.put("credential_id", credentialId);
+        m.put("model_key", modelKey);
+        return AiJson.toJson(m);
+    }
+
+    /** {@code set_room_ai_connection}: 대기실에서 본인 소유 NPC 전원의 실행 연결을 일괄 변경한다. */
+    public static String setRoomAiConnection(String credentialId, String modelKey) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "set_room_ai_connection");
+        m.put("credential_id", credentialId);
+        m.put("model_key", modelKey);
+        return AiJson.toJson(m);
+    }
+
     /**
      * {@code add_ai_seat}: 대기실 빈자리에 AI 참가자를 추가한다
      * (단일 최적 추론 설정 {@link ReasoningLevel#MEDIUM} 자동 적용).

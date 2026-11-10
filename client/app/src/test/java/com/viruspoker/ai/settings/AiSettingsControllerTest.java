@@ -156,22 +156,22 @@ public class AiSettingsControllerTest {
         assertNotNull(vertex);
         assertEquals("vertex", vertex.provider);
         assertEquals("vp-demo-project", vertex.vertexProjectId);
-        assertEquals("vertex/gemini-4-argon", vertex.recommendedModelKey);
+        assertEquals("vertex/gemini-3.8-flash", vertex.recommendedModelKey);
         assertEquals("medium", vertex.recommendedReasoning.wire);
 
         SecretPatternDetector.DetectionResult anthropic =
                 SecretPatternDetector.detect("sk-ant-api03-FakeAnthropicSecretKey123456");
         assertNotNull(anthropic);
         assertEquals("anthropic", anthropic.provider);
-        assertEquals("anthropic/claude-sonnet-5-5", anthropic.recommendedModelKey);
-        assertEquals("Claude Sonnet 5.5", anthropic.recommendedModelLabel);
+        assertEquals("anthropic/claude-haiku-5-5", anthropic.recommendedModelKey);
+        assertEquals("Claude Haiku 5.5", anthropic.recommendedModelLabel);
 
         SecretPatternDetector.DetectionResult openai =
                 SecretPatternDetector.detect("sk-proj-FakeOpenAiSecretKey1234567890");
         assertNotNull(openai);
         assertEquals("openai", openai.provider);
-        assertEquals("openai/gpt-6.1-sol", openai.recommendedModelKey);
-        assertEquals("GPT-6.1 Sol", openai.recommendedModelLabel);
+        assertEquals("openai/gpt-6-luna", openai.recommendedModelKey);
+        assertEquals("GPT-6 Luna", openai.recommendedModelLabel);
     }
 
     @Test
@@ -274,6 +274,13 @@ public class AiSettingsControllerTest {
         Map<String, Object> removeMsg = AiJson.parseObject(outbox.remove(0));
         assertEquals("remove_credential", removeMsg.get("type"));
         assertEquals("cred_vertex", removeMsg.get("id"));
+
+        // 5. 기본 연결 지정 (set_default_connection)
+        assertTrue(controller.setDefaultConnection("cred_gem", "gemini/gemini-3.8-flash"));
+        Map<String, Object> defaultConnMsg = AiJson.parseObject(outbox.remove(0));
+        assertEquals("set_default_connection", defaultConnMsg.get("type"));
+        assertEquals("cred_gem", defaultConnMsg.get("credential_id"));
+        assertEquals("gemini/gemini-3.8-flash", defaultConnMsg.get("model_key"));
         assertFalse(outbox.size() > 0);
     }
 }

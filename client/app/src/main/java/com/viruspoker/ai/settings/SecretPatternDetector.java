@@ -51,8 +51,8 @@ public final class SecretPatternDetector {
                             "vertex",
                             "Google Cloud Vertex AI",
                             defaultAlias,
-                            "vertex/gemini-4-argon",
-                            "Gemini 4 Argon",
+                            "vertex/gemini-3.8-flash",
+                            "Gemini 3.8 Flash",
                             ReasoningLevel.MEDIUM,
                             AiPersona.BALANCED,
                             limits,
@@ -75,8 +75,8 @@ public final class SecretPatternDetector {
                     "anthropic",
                     "Anthropic (Claude)",
                     "Anthropic 키",
-                    "anthropic/claude-sonnet-5-5",
-                    "Claude Sonnet 5.5",
+                    "anthropic/claude-haiku-5-5",
+                    "Claude Haiku 5.5",
                     ReasoningLevel.MEDIUM,
                     AiPersona.BALANCED,
                     limits,
@@ -113,8 +113,8 @@ public final class SecretPatternDetector {
                     "openai",
                     "OpenAI (GPT)",
                     "OpenAI 키",
-                    "openai/gpt-6.1-sol",
-                    "GPT-6.1 Sol",
+                    "openai/gpt-6-luna",
+                    "GPT-6 Luna",
                     ReasoningLevel.MEDIUM,
                     AiPersona.BALANCED,
                     limits,
@@ -185,13 +185,10 @@ public final class SecretPatternDetector {
         public String summaryBadgeText() {
             if ("vertex".equals(provider) && !vertexProjectId.isEmpty()) {
                 return "자동 감지: " + providerLabel + " (프로젝트: " + vertexProjectId + ")"
-                        + " · 추천: " + recommendedModelLabel;
+                        + " · 지원 모델: Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout";
             }
             return "자동 감지: " + providerLabel
-                    + " · 추천 모델: " + recommendedModelLabel
-                    + " · 기본 한도: 분당 " + recommendedLimits.rpm
-                    + " / 일 " + recommendedLimits.rpd
-                    + " / 판당 " + recommendedLimits.perGame;
+                    + " · 추천 모델: " + recommendedModelLabel;
         }
     }
 }

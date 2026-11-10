@@ -116,6 +116,27 @@ public final class AiCodexState {
     }
 
     /**
+     * AI 연결 현황 화면에 표시할 고정 지원 모델(6종) Row 목록을 반환한다.
+     * 지정된 모델이 없으면 빈 목록을 반환한다.
+     */
+    public static List<ModelRow> computeExposedRows(
+            ModelInfo.CatalogResponse catalog,
+            List<CredentialSummary> credentials,
+            boolean connected,
+            boolean walletAllowed,
+            boolean walletReady
+    ) {
+        List<ModelRow> all = computeRows(catalog, credentials, connected, walletAllowed, walletReady);
+        List<ModelRow> exposed = new ArrayList<>();
+        for (String key : ModelInfo.exposedModelKeys()) {
+            for (ModelRow row : all) {
+                if (key.equals(row.model.key)) { exposed.add(row); break; }
+            }
+        }
+        return Collections.unmodifiableList(exposed);
+    }
+
+    /**
      * 현재 연결/지갑/카탈로그 상태와 지갑 재시도 가능 여부를 종합하여 동작 가능한 재시도 액션을 결정한다.
      *
      * @param connected              서버 연결 여부
