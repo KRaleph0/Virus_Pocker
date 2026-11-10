@@ -1,0 +1,79 @@
+package com.viruspoker.game;
+
+import android.animation.ValueAnimator;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
+import android.view.View;
+
+/**
+ * 뷰 둘레에 굵은 빛 테두리를 덧그린다 (상대 자리의 차례·대상 선택처럼 눈에 띄어야 하는 상태).
+ * 깜빡임은 뷰가 화면에서 떨어지면 멈춘다.
+ */
+final class Glow {
+    private final View target;
+    private final GradientDrawable ring = new GradientDrawable();
+    private final int stroke;
+    private ValueAnimator blink;
+    private int color;
+    private boolean blinking;
+
+    Glow(View target, float strokeDp, float cornerDp) {
+        this.target = target;
+        stroke = dp(strokeDp);
+        ring.setColor(0x00000000);
+        ring.setCornerRadius(dp(cornerDp));
+        ring.setStroke(stroke, 0x00000000);
+        target.setForeground(ring);
+        target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (blinking) startBlink();
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                stopBlink();
+            }
+        });
+    }
+
+    /** color가 0이면 끈다. blink면 밝아졌다 어두워지기를 반복한다. */
+    void show(int color, boolean blink) {
+        if (color == this.color && blink == blinking) return;
+        this.color = color;
+        blinking = blink && color != 0;
+        ring.setStroke(stroke, color);
+        stopBlink();
+        ring.setAlpha(255);
+        if (blinking && target.isAttachedToWindow()) startBlink();
+        target.invalidate();
+    }
+
+    void hide() {
+        show(0, false);
+    }
+
+    private void startBlink() {
+        stopBlink();
+        blink = ValueAnimator.ofInt(255, 70);
+        blink.setDuration(550);
+        blink.setRepeatMode(ValueAnimator.REVERSE);
+        blink.setRepeatCount(ValueAnimator.INFINITE);
+        blink.addUpdateListener(a -> {
+            ring.setAlpha((int) a.getAnimatedValue());
+            target.invalidate();
+        });
+        blink.start();
+    }
+
+    private void stopBlink() {
+        if (blink != null) {
+            blink.cancel();
+            blink = null;
+        }
+    }
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, target.getResources().getDisplayMetrics());
+    }
+}

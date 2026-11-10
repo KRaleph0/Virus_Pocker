@@ -113,7 +113,7 @@
         <!-- 오른쪽 아래: 최근 진행 로그 1줄. 누르면 전체 기록 -->
         <TextView
             android:id="@+id/logText"
-            android:layout_width="180dp"
+            android:layout_width="130dp"
             android:layout_height="wrap_content"
             android:layout_margin="8dp"
             android:background="@color/panel"
@@ -161,6 +161,22 @@
             android:layout_margin="8dp"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
+
+        <!-- 내 프로필 위: 내 차례 / 응답할 차례 표시 (내 차례가 아니면 숨김) -->
+        <TextView
+            android:id="@+id/myTurnBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:paddingStart="10dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="5dp"
+            android:textColor="#FF0B1014"
+            android:textSize="15sp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toTopOf="@id/myProfile"
+            app:layout_constraintStart_toStartOf="parent" />
 
         <Button
             android:id="@+id/btnTalk"

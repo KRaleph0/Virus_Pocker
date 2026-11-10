@@ -18,6 +18,7 @@ from .credentials import (
     ALIAS_MAX_LEN, CredentialError, CredentialCryptoError, CredentialNotFoundError,
     DuplicateCredentialError, OpenWallet, StoredCredential, compute_key_fingerprint,
     encrypt, decrypt, validate_and_extract_meta,
+    _new_default_connection, _normalize_default_connection,
 )
 
 
@@ -52,6 +53,9 @@ class AccountCredentialStore:
                 CREATE TABLE IF NOT EXISTS migrations (
                     legacy_id TEXT PRIMARY KEY, wallet_id TEXT NOT NULL REFERENCES wallets(wallet_id),
                     imported_count INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS wallet_settings (
+                    wallet_id TEXT PRIMARY KEY REFERENCES wallets(wallet_id),
+                    default_connection TEXT);
             """)
 
     @contextmanager
@@ -138,7 +142,7 @@ class AccountCredentialStore:
                    (record.id, record.wallet_id, record.key_fingerprint,
                     json.dumps(record.to_storage_dict(), ensure_ascii=False)))
 
-    def _new_record(self, wallet, alias, provider, secret, public_meta, models, limits, cid=None):
+    def _new_record(self, wallet, alias, provider, secret, public_meta, models, cid=None):
         alias = (alias or "").strip()[:ALIAS_MAX_LEN]
         if not alias:
             raise CredentialError("인증 정보 별칭을 입력해 주세요.")
@@ -146,17 +150,17 @@ class AccountCredentialStore:
         record = StoredCredential(
             id=cid or "cred_" + secrets.token_urlsafe(18), wallet_id=wallet.wallet_id,
             alias=alias, provider=provider, key_fingerprint=compute_key_fingerprint(self._master_key, secret),
-            public_meta=meta, models=list(models or []), limits=dict(limits or {}),
+            public_meta=meta, models=list(models or []),
             ciphertext="", nonce="", created_at=self._clock())
         cipher, nonce = encrypt(wallet.wallet_key, secret.strip(), self._aad(wallet, record))
         record.ciphertext = base64.b64encode(cipher).decode("ascii")
         record.nonce = base64.b64encode(nonce).decode("ascii")
         return record
 
-    def add(self, wallet, alias, provider, secret, public_meta, models, limits):
+    def add(self, wallet, alias, provider, secret, public_meta, models):
         with self._db() as db:
             self._check(db, wallet)
-            record = self._new_record(wallet, alias, provider, secret, public_meta, models, limits)
+            record = self._new_record(wallet, alias, provider, secret, public_meta, models)
             if db.execute("SELECT 1 FROM credentials WHERE wallet_id=? AND fingerprint=?",
                           (wallet.wallet_id, record.key_fingerprint)).fetchone():
                 raise DuplicateCredentialError("이미 이 지갑에 등록된 동일한 인증 키가 있습니다.")
@@ -177,7 +181,7 @@ class AccountCredentialStore:
             except CredentialNotFoundError:
                 return None
 
-    def update(self, wallet, credential_id, alias=None, limits=None, models=None, last_status=None):
+    def update(self, wallet, credential_id, alias=None, models=None, last_status=None):
         with self._db() as db:
             self._check(db, wallet)
             record = self._record(db, wallet, credential_id)
@@ -185,8 +189,6 @@ class AccountCredentialStore:
                 record.alias = alias.strip()[:ALIAS_MAX_LEN]
                 if not record.alias:
                     raise CredentialError("인증 정보 별칭은 비워 둘 수 없습니다.")
-            if limits is not None:
-                record.limits = dict(limits)
             if models is not None:
                 record.models = list(models)
             if last_status is not None:
@@ -199,6 +201,38 @@ class AccountCredentialStore:
             self._check(db, wallet)
             self._record(db, wallet, credential_id)
             db.execute("DELETE FROM credentials WHERE wallet_id=? AND id=?", (wallet.wallet_id, credential_id))
+            # 삭제한 인증 정보를 가리키던 기본 연결은 함께 해제한다.
+            if (self._read_default(db, wallet) or {}).get("credential_id") == credential_id:
+                db.execute("DELETE FROM wallet_settings WHERE wallet_id=?", (wallet.wallet_id,))
+
+    @staticmethod
+    def _read_default(db, wallet):
+        row = db.execute("SELECT default_connection FROM wallet_settings WHERE wallet_id=?",
+                         (wallet.wallet_id,)).fetchone()
+        if row is None or not row[0]:
+            return None
+        try:
+            return _normalize_default_connection(json.loads(row[0]))
+        except ValueError:
+            return None
+
+    def get_default_connection(self, wallet):
+        with self._db() as db:
+            self._check(db, wallet)
+            return self._read_default(db, wallet)
+
+    def set_default_connection(self, wallet, credential_id, model_key=None):
+        conn = _new_default_connection(credential_id, model_key)
+        with self._db() as db:
+            self._check(db, wallet)
+            if conn is None:
+                db.execute("DELETE FROM wallet_settings WHERE wallet_id=?", (wallet.wallet_id,))
+                return None
+            self._record(db, wallet, conn["credential_id"])
+            db.execute("INSERT INTO wallet_settings VALUES (?,?) "
+                       "ON CONFLICT(wallet_id) DO UPDATE SET default_connection=excluded.default_connection",
+                       (wallet.wallet_id, json.dumps(conn, ensure_ascii=False)))
+            return dict(conn)
 
     def open_secret(self, wallet, credential_id):
         with self._db() as db:
@@ -231,7 +265,7 @@ class AccountCredentialStore:
                 for summary in self.legacy.list(old):
                     secret = self.legacy.open_secret(old, summary.id)
                     record = self._new_record(wallet, summary.alias, summary.provider, secret,
-                                              summary.public_meta, summary.models, summary.limits, summary.id)
+                                              summary.public_meta, summary.models, summary.id)
                     # 이미 등록된 동일 키는 중복 등록하지 않는다.
                     if db.execute("SELECT 1 FROM credentials WHERE wallet_id=? AND fingerprint=?",
                                   (wallet.wallet_id, record.key_fingerprint)).fetchone():

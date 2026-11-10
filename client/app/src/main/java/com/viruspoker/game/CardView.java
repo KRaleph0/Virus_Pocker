@@ -1,9 +1,13 @@
 package com.viruspoker.game;
 
 import android.content.Context;
+import android.os.SystemClock;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -13,8 +17,15 @@ import android.view.ViewOutlineProvider;
 import com.viruspoker.R;
 import com.viruspoker.model.Card;
 import com.viruspoker.model.Exploit;
+import com.viruspoker.model.Virus;
 
-/** 카드 1장 (기본 카드 또는 익스플로잇). 카드 아트가 나오기 전까지 색 + 이름으로 그린다. */
+import java.util.EnumMap;
+import java.util.Map;
+
+/**
+ * 카드 1장 (기본 카드 또는 익스플로잇). 픽셀 UI 테두리 + 카드 색 바탕 위에 카드 그림(48x48 픽셀아트, 있는 것만)을
+ * 가운데에 정수배로 키워 얹고, 그 위에 약자·장수·이름을 쓴다. 그림이 없는 카드는 색 + 이름만.
+ */
 public class CardView extends View {
     private static final int BACK_COLOR = 0xFF263238;
     private static final int SELECT_COLOR = 0xFFFFEB3B;
@@ -37,6 +48,21 @@ public class CardView extends View {
     private final PixelFrame frameExploit;
     private final int pixelScale;
     private final RectF inner = new RectF();
+
+    /** 카드 그림 (48x48). 없는 종류는 null. 모든 카드가 같은 그림을 쓰므로 한 번만 읽는다. */
+    private static final Map<Virus, Bitmap> ART = new EnumMap<>(Virus.class);
+    /** 깜빡임 둘째 장면 (You Are An Idiot의 얼굴 흑백이 뒤바뀐 그림). 없는 종류는 null. */
+    private static final Map<Virus, Bitmap> BLINK = new EnumMap<>(Virus.class);
+    /** 깜빡임 간격 — 눈이 피로하지 않게 느리게 (원본보다 차분하게). */
+    private static final long BLINK_MS = 1500;
+    private static final String PREFS = "ui";
+    private static final String KEY_ANIMATED = "card_anim";
+    /** 카드 애니메이션 켬/끔 (설정). 처음 쓸 때 저장값을 읽는다. */
+    private static Boolean animated;
+    private static final int ART_SIZE = 48;
+    private final Paint artPaint = new Paint();
+    private final Rect artSrc = new Rect();
+    private final Rect artDst = new Rect();
 
     public CardView(Context context) {
         this(context, null);
@@ -63,6 +89,49 @@ public class CardView extends View {
         frameSelected = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_selected, 5, 6, 5, 5);
         frameExploit = PixelFrame.of(getResources(), R.drawable.pixel_card_frame_exploit, 5, 6, 5, 5);
         pixelScale = PixelFrame.scaleFor(getResources());
+    }
+
+    private static int artRes(Virus virus) {
+        switch (virus) {
+            case ILOVEYOU: return R.drawable.card_art_iloveyou;
+            case MEMZ: return R.drawable.card_art_memz;
+            case YOU_ARE_AN_IDIOT: return R.drawable.card_art_idiot;
+            default: return 0;
+        }
+    }
+
+    private static int blinkRes(Virus virus) {
+        return virus == Virus.YOU_ARE_AN_IDIOT ? R.drawable.card_art_idiot_blink : 0;
+    }
+
+    private Bitmap art(Virus virus) {
+        if (!ART.containsKey(virus)) ART.put(virus, decode(artRes(virus)));
+        return ART.get(virus);
+    }
+
+    private Bitmap blink(Virus virus) {
+        if (!BLINK.containsKey(virus)) BLINK.put(virus, decode(blinkRes(virus)));
+        return BLINK.get(virus);
+    }
+
+    private Bitmap decode(int res) {
+        if (res == 0) return null;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inScaled = false;
+        return BitmapFactory.decodeResource(getResources(), res, opts);
+    }
+
+    public static boolean isAnimated(Context context) {
+        if (animated == null) {
+            animated = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ANIMATED, true);
+        }
+        return animated;
+    }
+
+    /** 설정에서 카드 애니메이션(You Are An Idiot 얼굴 깜빡임 등)을 켜고 끈다. */
+    public static void setAnimated(Context context, boolean on) {
+        animated = on;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ANIMATED, on).apply();
     }
 
     public void showFront(Card card) {
@@ -154,11 +223,40 @@ public class CardView extends View {
         }
 
         if (card == null) {
+            text.clearShadowLayer();
             text.setColor(0xFF90A4AE);
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(rect.height() * 0.38f);
             canvas.drawText("?", rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text);
             return;
+        }
+        // 카드 그림: 약자와 이름 사이 가운데, 픽셀이 고르게 보이도록 정수배로 확대
+        Bitmap art = art(card.virus);
+        Bitmap second = blink(card.virus);
+        if (second != null && isAnimated(getContext())) {
+            // 원본 팝업처럼 얼굴만 흑백이 번갈아 깜빡인다 (글자는 두 장면이 같다). 화면에 보이는 동안만 다시 그린다.
+            long now = SystemClock.uptimeMillis();
+            if ((now / BLINK_MS) % 2 == 1) art = second;
+            postInvalidateDelayed(BLINK_MS - now % BLINK_MS);
+        }
+        if (art != null) {
+            // 48x48 픽셀아트는 정수배로 또렷하게, 그보다 큰 그림(글자 그림 등)은 카드 폭에 맞춰 부드럽게
+            boolean pixelArt = art.getWidth() <= ART_SIZE;
+            // 글자 그림(You Are An Idiot의 문구)은 그 자체가 이름이라 아래 이름 자리까지 내려 그린다
+            int size = pixelArt ? ART_SIZE * Math.max(1, (int) (rect.width() * 0.86f / ART_SIZE))
+                    : Math.round(rect.width() * 0.82f);
+            float centerY = rect.top + rect.height() * (pixelArt ? 0.46f : 0.62f);
+            artSrc.set(0, 0, art.getWidth(), art.getHeight());
+            artPaint.setFilterBitmap(!pixelArt);
+            int left = Math.round(rect.centerX() - size / 2f);
+            int top = Math.round(centerY - size / 2f);
+            artDst.set(left, top, left + size, top + size);
+            canvas.drawBitmap(art, artSrc, artDst, artPaint);
+            // 그림 위에서도 글자가 읽히게 — 흰 글자는 검은 그림자, 어두운 글자(노란 카드)는 밝은 그림자
+            int shadow = card.virus.textColor() == 0xFFFFFFFF ? 0xE6000000 : 0xCCFFFFFF;
+            text.setShadowLayer(dp(1.5f), 0, dp(0.5f), shadow);
+        } else {
+            text.clearShadowLayer();
         }
         text.setColor(card.virus.textColor());
         // 왼쪽 위 모서리 코드 — 손패에서 카드가 겹쳐도 이 부분은 보인다 (실물 카드의 모서리 표시처럼)
@@ -171,6 +269,7 @@ public class CardView extends View {
             text.setTextSize(rect.width() * 0.22f);
             canvas.drawText("×" + count, rect.left + rect.width() * 0.1f, codeBaseline - text.ascent() + dp(2), text);
         }
+        if (art != null && art.getWidth() > ART_SIZE) return;  // 글자 그림이 이름을 대신한다
         // 전체 이름 — 아래쪽 가운데, 폭에 맞게 줄임
         text.setTextAlign(Paint.Align.CENTER);
         String name = card.virus.shortName;
@@ -184,6 +283,7 @@ public class CardView extends View {
 
     /** 익스플로잇 앞면: 보라 테두리(지금 쓸 수 있으면 파랑), 모서리 코드, 가운데 EX, 아래 이름. */
     private void drawExploit(Canvas canvas, boolean pixel, float radius) {
+        text.clearShadowLayer();
         int face = darker(exploit.color, 0.7f);
         if (pixel && frameExploit.isAvailable()) {
             drawPixelFace(canvas, playable ? framePlayable : frameExploit, face);

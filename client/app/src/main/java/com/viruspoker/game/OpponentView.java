@@ -33,6 +33,8 @@ public class OpponentView extends LinearLayout {
     /** 픽셀 UI 좌석 테두리 (팩이 없으면 null → 단색 테두리) — 상태별로 미리 만들어 둔다. */
     private final Drawable[] pixelBg = new Drawable[4];
     private final boolean pixel;
+    /** 상태 테두리 — 픽셀 패널 색만으로는 눈에 잘 안 띄어 굵게 덧그린다. */
+    private final Glow glow;
 
     public OpponentView(Context context) {
         super(context);
@@ -57,6 +59,8 @@ public class OpponentView extends LinearLayout {
         } else {
             setBackground(bg);
         }
+
+        glow = new Glow(this, 5, 6);
 
         profile = new SeatProfileView(context);
         addView(profile, new LayoutParams(dp(112), LayoutParams.WRAP_CONTENT));
@@ -96,6 +100,11 @@ public class OpponentView extends LinearLayout {
         info.setText(sb);
         danger.setLevel(DangerMeter.levelOf(p));
         QuarantineChips.bind(chips, p, 16);
+
+        if (selectable) glow.show(GameColors.TARGET, true);
+        else if (holding) glow.show(GameColors.HOLDING, false);
+        else if (active) glow.show(GameColors.TURN, false);
+        else glow.hide();
 
         if (pixel) {
             PixelUi.SeatTone tone = selectable ? PixelUi.SeatTone.TARGET : holding ? PixelUi.SeatTone.HOLDING

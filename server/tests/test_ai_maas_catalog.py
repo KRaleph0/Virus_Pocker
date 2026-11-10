@@ -1,9 +1,7 @@
 """MaaS 카탈로그부터 실제 어댑터·게임 턴까지 외부 연결 없이 검증한다."""
 import asyncio
 import json
-from pathlib import Path
 import random
-import tempfile
 from types import SimpleNamespace
 import unittest
 from contextlib import redirect_stdout
@@ -14,7 +12,6 @@ import httpx
 from virus_poker.ai.catalog import load_catalog
 from virus_poker.ai.errors import AiError, AiErrorKind
 from virus_poker.ai.levels import ReasoningLevel
-from virus_poker.ai.limits import LimitConfig, UsageLimiter
 from virus_poker.ai.providers.base import ProviderRequest
 from virus_poker.ai.providers.discovery import ProviderRegistry
 from virus_poker.ai.providers.gemini_provider import (
@@ -22,6 +19,7 @@ from virus_poker.ai.providers.gemini_provider import (
 )
 from virus_poker.ai.runner import AiRunner
 from virus_poker.ai.seat import AiSeat
+from virus_poker.ai.usage import UsageTracker
 from virus_poker.game import Game, Rules
 
 
@@ -104,7 +102,6 @@ class MaasCatalogTest(unittest.IsolatedAsyncioTestCase):
             for model in self.models:
                 with self.subTest(model=model.model_id):
                     self.assertIs(registry.provider_for(model.key), registry.gemini)
-                    # 지갑 기본 리전이 달라도 지원 모델은 정확한 리전으로 고정한다.
                     meta = {"location": "europe-west4"}
                     await registry.gemini.complete(self.request(model), "{}", meta)
                     probed = await registry.probe_and_register_model("vertex", model.key, "{}", meta)
@@ -176,7 +173,7 @@ class MaasCatalogTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_models_submit_legal_game_turn_through_real_adapter(self):
         for model in self.models:
-            with self.subTest(model=model.model_id), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(model=model.model_id):
                 game = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(10))
                 active = game.active
                 view = game.view(active)
@@ -190,12 +187,12 @@ class MaasCatalogTest(unittest.IsolatedAsyncioTestCase):
                         await asyncio.sleep(0)
                     runner = AiRunner(submit=lambda *args: submissions.append(args),
                                       provider_for=registry.provider_for, open_secret=lambda *args: "{}",
-                                      limiter=UsageLimiter(storage_path=Path(tmp)/"usage.json"),
+                                      usage=UsageTracker(),
                                       catalog=self.catalog, sleep=no_wait, bot_delay_s=0)
                     seat = AiSeat(ai_id="test", owner_sid="owner", owner_wallet="wallet",
-                                  model_key=model.key, credential_id="credential", reasoning=ReasoningLevel.MEDIUM,
-                                  nickname="Test")
-                    runner.register_seat(seat, game_id="game", limits=LimitConfig(preset="custom", rpm=60, rpd=500, per_game=100))
+                                  model_key=model.key, credential_id="credential",
+                                  npc_id="cipher", reasoning=ReasoningLevel.MEDIUM)
+                    runner.register_seat(seat, game_id="game")
                     await runner.feed(seat.session_id, {"type":"game_state", "seq":1, "view":view})
                     self.assertEqual(len(submissions), 1)
                     submitted = submissions[0][2]

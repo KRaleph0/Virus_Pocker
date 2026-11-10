@@ -11,7 +11,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.viruspoker.R;
 import com.viruspoker.ai.codex.AiCodexActivity;
 import com.viruspoker.ai.settings.AiSettingsActivity;
+import com.viruspoker.game.CardView;
 import com.viruspoker.game.GameOverlay;
+import com.viruspoker.game.SettingToggle;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
 
@@ -174,9 +176,29 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     /** 설정(톱니): 소리·진동 등 게임 환경 설정. */
     private void showSettings() {
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
+                new GameOverlay.Choice("화면 크기", PixelUi.Tone.BLUE, this::showUiScale),
                 new GameOverlay.Choice("크레딧", PixelUi.Tone.BLUE,
                         () -> startActivity(new Intent(this, CreditsActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this),
+                on -> CardView.setAnimated(this, on)));
+    }
+
+    /** 화면 크기 (작게 / 보통 / 크게): 고르면 바로 다시 그려 보여 준다. 지금 값은 ● 표시. */
+    private void showUiScale() {
+        UiScale.Size now = UiScale.get(this);
+        java.util.List<GameOverlay.Choice> options = new java.util.ArrayList<>();
+        for (UiScale.Size size : UiScale.Size.values()) {
+            options.add(new GameOverlay.Choice((size == now ? "● " : "") + size.label,
+                    size == now ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE, () -> {
+                        if (size == UiScale.get(this)) return;
+                        UiScale.set(this, size);
+                        recreate();
+                    }));
+        }
+        options.add(new GameOverlay.Choice("뒤로", PixelUi.Tone.WHITE, this::showSettings));
+        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 바꿉니다", true,
+                options.toArray(new GameOverlay.Choice[0]));
     }
 
     private void say(String text) {

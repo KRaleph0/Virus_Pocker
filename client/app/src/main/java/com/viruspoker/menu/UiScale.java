@@ -1,0 +1,69 @@
+package com.viruspoker.menu;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Context;
+import android.content.res.Resources;
+import android.os.Bundle;
+import android.util.DisplayMetrics;
+
+/**
+ * 화면 크기 설정 (작게 / 보통 / 크게): 앱 전체의 dp 배율을 바꿔 글자·버튼·카드·좌석을 한꺼번에 키우거나 줄인다.
+ * 화면이 만들어지기 전(onCreate 안, setContentView 전)에 배율을 적용하므로, 바꾼 값은 다음에 열리는 화면부터 보인다.
+ */
+public final class UiScale implements Application.ActivityLifecycleCallbacks {
+    public enum Size {
+        SMALL("작게", 0.85f), NORMAL("보통", 1f), LARGE("크게", 1.15f);
+
+        public final String label;
+        final float factor;
+
+        Size(String label, float factor) {
+            this.label = label;
+            this.factor = factor;
+        }
+    }
+
+    private static final String PREFS = "ui";
+    private static final String KEY = "size";
+
+    public static Size get(Context context) {
+        String name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, Size.NORMAL.name());
+        try {
+            return Size.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return Size.NORMAL;
+        }
+    }
+
+    public static void set(Context context, Size size) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, size.name()).apply();
+        apply(context.getApplicationContext().getResources(), size);
+    }
+
+    /** 기기 원래 배율에 설정 배율을 곱해 넣는다. */
+    static void apply(Resources res, Size size) {
+        DisplayMetrics sys = Resources.getSystem().getDisplayMetrics();
+        DisplayMetrics dm = res.getDisplayMetrics();
+        dm.density = sys.density * size.factor;
+        dm.scaledDensity = sys.scaledDensity * size.factor;
+        dm.densityDpi = Math.round(sys.densityDpi * size.factor);
+    }
+
+    @Override
+    public void onActivityPreCreated(Activity activity, Bundle savedInstanceState) {
+        apply(activity.getResources(), get(activity));  // API 29+: super.onCreate보다 먼저
+    }
+
+    @Override
+    public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+        apply(activity.getResources(), get(activity));  // 그보다 낮은 버전 (setContentView 전에 불림)
+    }
+
+    @Override public void onActivityStarted(Activity activity) { }
+    @Override public void onActivityResumed(Activity activity) { }
+    @Override public void onActivityPaused(Activity activity) { }
+    @Override public void onActivityStopped(Activity activity) { }
+    @Override public void onActivitySaveInstanceState(Activity activity, Bundle outState) { }
+    @Override public void onActivityDestroyed(Activity activity) { }
+}
