@@ -70,7 +70,7 @@ class AccountCredentialStore:
         except sqlite3.Error:
             if db is not None:
                 db.rollback()
-            raise CredentialError("AI 지갑 저장소를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
+            raise CredentialError("AI 지갑 저장소를 처리하지 못했습니다. 잠시 후 다시 시도하세요.") from None
         except BaseException:
             if db is not None:
                 db.rollback()
@@ -107,7 +107,7 @@ class AccountCredentialStore:
         return AccountWallet(account_id, wid, key, self._clock())
 
     def open_wallet(self, device_key, wallet_id=None):
-        raise CredentialCryptoError("로그인 계정으로 지갑을 열어 주세요.")
+        raise CredentialCryptoError("로그인 계정으로 AI 지갑을 여세요.")
 
     def _check(self, db, wallet):
         if not isinstance(wallet, AccountWallet) or wallet.is_closed:
@@ -121,14 +121,14 @@ class AccountCredentialStore:
         row = db.execute("SELECT payload FROM credentials WHERE wallet_id=? AND id=?",
                          (wallet.wallet_id, cid)).fetchone()
         if row is None:
-            raise CredentialNotFoundError("해당 인증 정보를 찾을 수 없습니다.")
+            raise CredentialNotFoundError("등록된 AI 키를 찾을 수 없습니다.")
         try:
             record = StoredCredential.from_storage_dict(json.loads(row[0]))
             if record.id != cid or record.wallet_id != wallet.wallet_id or record.key_version != 1:
                 raise ValueError()
             return record
         except (ValueError, TypeError, KeyError):
-            raise CredentialCryptoError("저장된 인증 정보가 손상되었습니다.") from None
+            raise CredentialCryptoError("저장된 AI 키 정보가 손상되었습니다.") from None
 
     @staticmethod
     def _aad(wallet, record):
@@ -145,7 +145,7 @@ class AccountCredentialStore:
     def _new_record(self, wallet, alias, provider, secret, public_meta, models, cid=None):
         alias = (alias or "").strip()[:ALIAS_MAX_LEN]
         if not alias:
-            raise CredentialError("인증 정보 별칭을 입력해 주세요.")
+            raise CredentialError("AI 키 별칭을 입력하세요.")
         meta = validate_and_extract_meta(provider, secret, public_meta)
         record = StoredCredential(
             id=cid or "cred_" + secrets.token_urlsafe(18), wallet_id=wallet.wallet_id,

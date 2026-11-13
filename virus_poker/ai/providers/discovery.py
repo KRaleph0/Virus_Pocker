@@ -163,7 +163,7 @@ class ProviderRegistry:
 
         clean_mid = (model_id or "").strip()
         if not clean_mid:
-            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력하세요.")
         if clean_mid.startswith(f"{prov}/"):
             clean_mid = clean_mid[len(prov) + 1 :]
         if clean_mid.startswith("models/"):

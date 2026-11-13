@@ -69,7 +69,7 @@ class GoogleIdVerifier:
             raise GoogleAuthError("이 앱용 구글 로그인이 아닙니다")
         exp = claims.get("exp")
         if type(exp) not in (int, float) or not math.isfinite(exp) or exp + CLOCK_SKEW_S < now:
-            raise GoogleAuthError("구글 로그인이 만료되었습니다. 다시 로그인해 주세요")
+            raise GoogleAuthError("구글 로그인이 만료되었습니다. 다시 로그인하세요")
         iat = claims.get("iat")
         if isinstance(iat, (int, float)) and iat - CLOCK_SKEW_S > now:
             raise GoogleAuthError("구글 로그인 시각이 올바르지 않습니다")

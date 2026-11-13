@@ -246,7 +246,7 @@ def validate_and_extract_meta(
     if provider not in VALID_PROVIDERS:
         raise CredentialError(f"지원하지 않는 공급자입니다: {provider}")
     if not isinstance(secret, str) or not secret.strip():
-        raise CredentialError("인증 비밀 값을 입력해 주세요.")
+        raise CredentialError("API 키 또는 서비스 계정 JSON을 입력하세요.")
 
     trimmed = secret.strip()
     meta: dict[str, Any] = {}
@@ -633,7 +633,7 @@ class JsonFileCredentialStore:
         creds = self._require_wallet_Bucket(wallet)
         clean_alias = (alias or "").strip()[:ALIAS_MAX_LEN]
         if not clean_alias:
-            raise CredentialError("인증 정보 별칭을 입력해 주세요.")
+            raise CredentialError("AI 키 별칭을 입력하세요.")
 
         safe_meta = validate_and_extract_meta(provider, secret, public_meta)
         fp = compute_key_fingerprint(self._master_key, secret)

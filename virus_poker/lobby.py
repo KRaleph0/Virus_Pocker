@@ -223,7 +223,7 @@ class Lobby:
         kind = msg.get("type")
         if self._account_expired(s):
             return self._clear_account(s, expired=True) + [
-                (sid, {"type": "error", "request": kind, "message": "로그인이 만료되었습니다. 다시 로그인해 주세요."})
+                (sid, {"type": "error", "request": kind, "message": "로그인이 만료되었습니다. 다시 로그인하세요."})
             ]
         try:
             handler = self._handlers.get(kind)
@@ -242,7 +242,7 @@ class Lobby:
     def _set_nickname(self, s: Session, msg: Message) -> Outbox:
         room = self._room_of(s, required=False)
         if room and room.state is RoomState.PLAYING:
-            raise ProtocolError("게임 중에는 닉네임을 바꿀 수 없습니다")
+            raise ProtocolError("게임 중에는 닉네임을 변경할 수 없습니다")
         s.nickname = _nickname(msg.get("nickname"))
         if s.account_id is not None and self.accounts is not None:
             self.accounts.set_nickname(s.account_id, s.nickname)
@@ -651,7 +651,7 @@ def _text(value: Any, limit: int) -> str:
 def _nickname(value: Any) -> str:
     nick = _text(value, NICKNAME_MAX)
     if not nick:
-        raise ProtocolError("닉네임을 입력해 주세요")
+        raise ProtocolError("닉네임을 입력하세요")
     return nick
 
 
