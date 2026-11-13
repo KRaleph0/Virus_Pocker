@@ -143,7 +143,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
                     waitingLogin = false;
                     start(msg.optBoolean("new_account"));
                 } else if (msg.optBoolean("account_expired")) {
-                    say("로그인이 만료되었습니다. 다시 로그인해 주세요");
+                    say("로그인이 만료되었습니다. 다시 로그인하세요");
                 }
                 break;
             case "profile":
@@ -271,7 +271,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     private void startAsGuest() {
         String nick = nickname.getText().toString().trim();
         if (nick.isEmpty()) {
-            say("닉네임을 입력해 주세요");
+            say("닉네임을 입력하세요");
             return;
         }
         conn.setNickname(nick);

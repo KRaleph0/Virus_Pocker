@@ -31,7 +31,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
         connected = false;
         ready = false;
         opening = false;
-        problem = "서버에 다시 연결하는 중입니다. 잠시 기다려 주세요.";
+        problem = "서버에 다시 연결하는 중입니다. 잠시만 기다리세요.";
     }
 
     public void welcome() {
@@ -68,7 +68,7 @@ public final class AiSession implements AiWalletManager.MessageSender {
             transport.send(AiProtocolMessages.listAiModels());
         } catch (RuntimeException ignored) {
             opening = false;
-            problem = "AI 지갑을 열지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.";
+            problem = "AI 지갑을 열지 못했습니다. 연결 상태를 확인한 뒤 다시 시도하세요.";
         }
     }
 
@@ -85,13 +85,13 @@ public final class AiSession implements AiWalletManager.MessageSender {
         } else if ("error".equals(type) && "ai_wallet_open".equals(AiJson.str(message, "request", ""))) {
             ready = false;
             opening = false;
-            problem = "서버에서 AI 지갑을 열지 못했습니다. AI 기능 활성화 및 지갑 상태를 확인해 주세요.";
+            problem = "서버에서 AI 지갑을 열지 못했습니다. 서버의 AI 설정과 지갑 상태를 확인하세요.";
         }
     }
 
     @Override public void sendJson(String message) {
         if (!isReady() || !transport.send(message)) {
-            throw new IllegalStateException("AI 지갑이 연결되지 않았습니다. 연결 후 다시 시도해 주세요.");
+            throw new IllegalStateException("AI 지갑이 연결되지 않았습니다. 연결된 뒤 다시 시도하세요.");
         }
     }
 }

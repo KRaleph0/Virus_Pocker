@@ -598,7 +598,7 @@ class AiLobbyHooks(NullHooks):
     def _handle_wallet_open(self, s: Session, msg: Message) -> Outbox:
         from ..lobby import ProtocolError
         if self.lobby is not None and self.lobby.accounts is not None and s.account_id is None:
-            raise ProtocolError("AI 인증 정보를 사용하려면 구글 로그인이 필요합니다")
+            raise ProtocolError("내 AI 지갑을 사용하려면 구글 로그인이 필요합니다")
         from .credentials import CredentialError, decode_key_bytes
 
         store = self._require_store()
@@ -634,7 +634,7 @@ class AiLobbyHooks(NullHooks):
             key = decode_key_bytes(msg.get("device_key"), name="device_key")
             count = self.credential_store.migrate(wallet, msg.get("wallet_id"), key)
         except CredentialError:
-            raise ProtocolError("기존 지갑을 가져오지 못했습니다. 기기 키 또는 이전 여부를 확인해 주세요.") from None
+            raise ProtocolError("기존 지갑을 가져오지 못했습니다. 기기 키 또는 이전 여부를 확인하세요.") from None
         return [self._wallet_msg(s.id, wallet, {"migration_complete": True, "imported_count": count})]
 
     def _handle_list_models(self, s: Session, msg: Message) -> Outbox:
@@ -649,7 +649,7 @@ class AiLobbyHooks(NullHooks):
         raw_secret = msg.get("secret")
         provider = detect_provider_from_secret(raw_secret if isinstance(raw_secret, str) else None)
         if provider is None:
-            raise ProtocolError("키 형식에서 공급자를 자동으로 판별할 수 없습니다. 공급자를 직접 선택해 주세요.")
+            raise ProtocolError("키 형식에서 공급자를 자동으로 판별할 수 없습니다. 공급자를 직접 선택하세요.")
         quick = recommend_quick_setup(provider, catalog=self.catalog)
         return [(s.id, {"type": "ai_provider_detected", **quick})]
 
@@ -700,7 +700,7 @@ class AiLobbyHooks(NullHooks):
 
         clean_mid = (model_id or "").strip()
         if not clean_mid:
-            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력하세요.")
         if clean_mid.startswith(f"{provider}/"):
             clean_mid = clean_mid[len(provider) + 1 :]
         if clean_mid.startswith("models/"):
@@ -743,20 +743,20 @@ class AiLobbyHooks(NullHooks):
         wallet = self._require_wallet(s.id)
         raw_secret = msg.get("secret")
         if not isinstance(raw_secret, str) or not raw_secret.strip():
-            raise ProtocolError("인증 비밀 값을 입력해 주세요")
+            raise ProtocolError("API 키 또는 서비스 계정 JSON을 입력하세요")
 
         provider = msg.get("provider")
         if not isinstance(provider, str) or not provider.strip() or provider.strip().lower() == "auto":
             detected = detect_provider_from_secret(raw_secret)
             if detected is None:
-                raise ProtocolError("공급자를 지정하거나 유효한 형식의 키를 입력해 주세요")
+                raise ProtocolError("공급자를 선택하거나 올바른 형식의 키를 입력하세요")
             provider = detected
         else:
             provider = provider.strip().lower()
 
         alias = msg.get("alias")
         if not isinstance(alias, str) or not alias.strip():
-            raise ProtocolError("인증 정보 별칭을 입력해 주세요")
+            raise ProtocolError("AI 키 별칭을 입력하세요")
 
         location = msg.get("location")
         meta_in = {"location": location.strip()} if isinstance(location, str) and location.strip() else None
@@ -818,11 +818,11 @@ class AiLobbyHooks(NullHooks):
         if not isinstance(cred_id, str) or not cred_id.strip():
             raise ProtocolError("credential_id가 필요합니다")
         if not isinstance(model_id, str) or not model_id.strip():
-            raise ProtocolError("검증할 model_id를 입력해 주세요")
+            raise ProtocolError("검증할 모델 ID를 입력하세요")
 
         cred = self.credential_store.get(wallet, cred_id.strip())
         if cred is None:
-            raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
+            raise ProtocolError("등록된 AI 키를 찾을 수 없습니다")
 
         clean_model_id = model_id.strip()
         if clean_model_id.startswith(cred.provider + "/"):
@@ -884,11 +884,11 @@ class AiLobbyHooks(NullHooks):
         wallet = self._require_wallet(s.id)
         cred_id = msg.get("id") or msg.get("credential_id")
         if not isinstance(cred_id, str) or not cred_id.strip():
-            raise ProtocolError("인증 정보 id가 필요합니다")
+            raise ProtocolError("AI 키 ID가 필요합니다")
 
         cred = self.credential_store.get(wallet, cred_id.strip())
         if cred is None:
-            raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
+            raise ProtocolError("등록된 AI 키를 찾을 수 없습니다")
 
         # 이전 클라이언트가 보내는 호출 한도(limits) 필드는 더 이상 쓰지 않으므로 무시한다.
         alias = msg.get("alias") if "alias" in msg else None
@@ -912,7 +912,7 @@ class AiLobbyHooks(NullHooks):
         wallet = self._require_wallet(s.id)
         cred_id = msg.get("id") or msg.get("credential_id")
         if not isinstance(cred_id, str) or not cred_id.strip():
-            raise ProtocolError("인증 정보 id가 필요합니다")
+            raise ProtocolError("AI 키 ID가 필요합니다")
         target_id = cred_id.strip()
 
         rooms = list(self.lobby.rooms.values()) if self.lobby else []
@@ -920,7 +920,7 @@ class AiLobbyHooks(NullHooks):
             return seat.owner_wallet == wallet.wallet_id and seat.credential_id == target_id
         for room in rooms:
             if room.state is RoomState.PLAYING and any(matches(seat) for seat in self._room_ai_seats.get(room.code, [])):
-                raise ProtocolError("게임 진행 중에 사용 중인 인증 정보는 삭제할 수 없습니다")
+                raise ProtocolError("게임 진행 중에 사용 중인 AI 키는 삭제할 수 없습니다")
 
         try:
             self.credential_store.remove(wallet, target_id)
@@ -948,11 +948,11 @@ class AiLobbyHooks(NullHooks):
         wallet = self._require_wallet(s.id)
         cred_id = msg.get("id") or msg.get("credential_id")
         if not isinstance(cred_id, str) or not cred_id.strip():
-            raise ProtocolError("인증 정보 id가 필요합니다")
+            raise ProtocolError("AI 키 ID가 필요합니다")
 
         cred = self.credential_store.get(wallet, cred_id.strip())
         if cred is None:
-            raise ProtocolError("해당 인증 정보를 찾을 수 없습니다")
+            raise ProtocolError("등록된 AI 키를 찾을 수 없습니다")
 
         try:
             secret = self.credential_store.open_secret(wallet, cred.id)
@@ -1007,12 +1007,12 @@ class AiLobbyHooks(NullHooks):
             raise ProtocolError("credential_id가 필요합니다")
         cred = self.credential_store.get(wallet, cred_id.strip())
         if cred is None:
-            raise ProtocolError("본인 지갑의 인증 정보만 사용할 수 있습니다")
+            raise ProtocolError("본인 지갑의 AI 키만 사용할 수 있습니다")
 
         try:
             spec = validate_connection(model_key, cred, catalog=self.catalog)
             if spec.key not in exposed_model_keys(cred.provider, list(cred.models)):
-                raise ValueError("현재 지원하는 모델을 기본 연결로 선택해 주세요")
+                raise ValueError("사용 가능한 모델을 기본 AI 모델로 선택하세요")
             self.credential_store.set_default_connection(wallet, cred.id, spec.key)
         except (ValueError, CredentialError) as exc:
             raise ProtocolError(str(exc)) from None
@@ -1044,7 +1044,7 @@ class AiLobbyHooks(NullHooks):
 
         room = self.lobby._room_of(s)
         if room.state is not RoomState.WAITING:
-            raise ProtocolError("게임 중에는 실행 연결을 바꿀 수 없습니다")
+            raise ProtocolError("게임 중에는 AI 모델을 변경할 수 없습니다")
 
         wallet = self._require_wallet(s.id)
         cred_id = msg.get("credential_id")
@@ -1052,13 +1052,13 @@ class AiLobbyHooks(NullHooks):
             raise ProtocolError("credential_id가 필요합니다")
         cred = self.credential_store.get(wallet, cred_id.strip())
         if cred is None:
-            raise ProtocolError("본인 지갑의 인증 정보만 사용할 수 있습니다")
+            raise ProtocolError("본인 지갑의 AI 키만 사용할 수 있습니다")
 
         model_key = msg.get("model_key")
         try:
             spec = validate_connection(model_key, cred, catalog=self.catalog)
             if spec.key not in exposed_model_keys(cred.provider, list(cred.models)):
-                raise ValueError("현재 지원하는 모델을 방 연결로 선택해 주세요")
+                raise ValueError("사용 가능한 AI 모델을 선택하세요")
         except ValueError as exc:
             raise ProtocolError(str(exc)) from None
 
@@ -1082,7 +1082,7 @@ class AiLobbyHooks(NullHooks):
 
         room = self.lobby._room_of(s)
         if room.state is not RoomState.WAITING:
-            raise ProtocolError("게임 중에는 AI 좌석을 추가할 수 없습니다")
+            raise ProtocolError("게임 중에는 NPC를 추가할 수 없습니다")
         if self.occupied_count(room) >= room.max_players:
             raise ProtocolError("방이 가득 찼습니다")
 
@@ -1123,7 +1123,7 @@ class AiLobbyHooks(NullHooks):
 
         cred = self.credential_store.get(wallet, cred_id.strip())
         if cred is None:
-            raise ProtocolError("본인 지갑의 인증 정보만 사용할 수 있습니다")
+            raise ProtocolError("본인 지갑의 AI 키만 사용할 수 있습니다")
 
         if not model_key:
             default_conn = self._valid_default_connection(wallet)
@@ -1188,15 +1188,15 @@ class AiLobbyHooks(NullHooks):
         seats = self._room_ai_seats.get(room.code, [])
         target = next((st for st in seats if st.ai_id == ai_id.strip()), None)
         if target is None:
-            raise ProtocolError("AI 좌석을 찾을 수 없습니다")
+            raise ProtocolError("해당 NPC를 찾을 수 없습니다")
         if target.owner_sid != s.id:
-            raise ProtocolError("AI 소유자만 설정을 변경할 수 있습니다")
+            raise ProtocolError("소유자만 NPC 설정을 변경할 수 있습니다")
 
         if room.state is RoomState.PLAYING:
             if "model_key" in msg or "credential_id" in msg or "npc_id" in msg:
-                raise ProtocolError("게임 중에는 모델이나 인증 정보를 바꿀 수 없습니다")
+                raise ProtocolError("게임 중에는 모델이나 AI 키를 변경할 수 없습니다")
             if "reasoning" not in msg and "persona" not in msg:
-                raise ProtocolError("변경할 설정(reasoning 또는 persona)을 지정해 주세요")
+                raise ProtocolError("변경할 설정(추론 수준 또는 페르소나)을 선택하세요")
 
             if "reasoning" in msg and msg["reasoning"] is not None:
                 try:
@@ -1264,7 +1264,7 @@ class AiLobbyHooks(NullHooks):
 
         cred = self.credential_store.get(wallet, new_cred_id.strip())
         if cred is None:
-            raise ProtocolError("본인 지갑의 인증 정보만 사용할 수 있습니다")
+            raise ProtocolError("본인 지갑의 AI 키만 사용할 수 있습니다")
 
         new_model_key = msg.get("model_key") or target.model_key
         new_reasoning = msg.get("reasoning") or target.reasoning
@@ -1296,7 +1296,7 @@ class AiLobbyHooks(NullHooks):
 
         room = self.lobby._room_of(s)
         if room.state is not RoomState.WAITING:
-            raise ProtocolError("게임 중에는 AI 좌석을 삭제할 수 없습니다")
+            raise ProtocolError("게임 중에는 NPC를 제외할 수 없습니다")
 
         ai_id = msg.get("ai_id")
         if not isinstance(ai_id, str) or not ai_id.strip():
@@ -1305,11 +1305,11 @@ class AiLobbyHooks(NullHooks):
         seats = self._room_ai_seats.get(room.code, [])
         target = next((st for st in seats if st.ai_id == ai_id.strip()), None)
         if target is None:
-            raise ProtocolError("AI 좌석을 찾을 수 없습니다")
+            raise ProtocolError("해당 NPC를 찾을 수 없습니다")
 
         # 소유자 또는 방장만 삭제 가능 (명세 R1-3)
         if target.owner_sid != s.id and room.host != s.id:
-            raise ProtocolError("소유자 또는 방장만 AI 좌석을 삭제할 수 있습니다")
+            raise ProtocolError("소유자 또는 방장만 NPC를 제외할 수 있습니다")
 
         self._room_ai_seats[room.code] = [st for st in seats if st.ai_id != target.ai_id]
         return self.lobby._room_update(room)
@@ -1319,7 +1319,7 @@ class AiLobbyHooks(NullHooks):
 
         room = self.lobby._room_of(s)
         if room.state is not RoomState.WAITING:
-            raise ProtocolError("게임 중에는 역할을 바꿀 수 없습니다")
+            raise ProtocolError("게임 중에는 역할을 변경할 수 없습니다")
 
         role = msg.get("role")
         if role not in ("player", "spectator"):

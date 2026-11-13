@@ -368,7 +368,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
                 "model_key": "openai/gpt-6-luna",
             },
         )
-        self.assertIn("게임 중에는 실행 연결", last(playing_err, host, "error")["message"])
+        self.assertIn("게임 중에는 AI 모델", last(playing_err, host, "error")["message"])
 
     def test_spectator_excluded_from_capacity_and_owner_leave_removes_ai_in_waiting(self) -> None:
         host, _, host_cred = self.connect_with_wallet("방장", self.DEVICE_KEY_A, self.SECRET_GEMINI)

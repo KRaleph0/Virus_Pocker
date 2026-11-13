@@ -243,14 +243,14 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
                         aiConnection.session.sendJson(walletManager.buildLegacyMigrationMessage());
                         showStatusMessage("기존 AI 키를 가져오는 중…");
                     } catch (RuntimeException ignored) {
-                        showError("기존 AI 키를 가져오지 못했습니다. 연결 상태와 기기 키를 확인해 주세요.");
+                        showError("기존 AI 키를 가져오지 못했습니다. 연결 상태와 기기 보안 키를 확인하세요.");
                     }
                 }).show());
         content.addView(migrationButton);
 
         content.addView(buildQuickSetupCard());
 
-        TextView listHeader = makeText("등록된 AI 인증 정보 · 기본 연결 설정", 15, COLOR_TEXT, true);
+        TextView listHeader = makeText("등록된 키 · 기본 AI 모델 설정", 15, COLOR_TEXT, true);
         LinearLayout.LayoutParams lhLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
@@ -259,7 +259,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         content.addView(listHeader, lhLp);
 
         defaultConnBannerView = makeText(
-                "★ 기본 실행 연결: 없음 (아래 인증 정보 카드에서 사용할 모델 칩을 탭해 기본 연결로 지정하세요)",
+                "★ 기본 AI 모델: 없음 (아래 카드에서 사용할 모델 칩을 눌러 지정하세요)",
                 12, COLOR_HINT, true
         );
         defaultConnBannerView.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -326,7 +326,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             card.setBackground(roundedBox(COLOR_BG_PANEL, COLOR_ACCENT_BLUE, dp(8)));
         }
 
-        TextView title = makeText("⚡ 원탭 빠른 AI 연결 추가", 15, COLOR_HINT, true);
+        TextView title = makeText("⚡ 빠른 AI 키 등록", 15, COLOR_HINT, true);
         card.addView(title);
 
         TextView desc = makeText(
@@ -459,7 +459,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         subLp.topMargin = dp(10);
         submitRow.setLayoutParams(subLp);
 
-        Button registerBtn = makePixelButton("🚀 원탭 연결 및 모델 불러오기", PixelUi.Tone.BLUE);
+        Button registerBtn = makePixelButton("🚀 키 등록 및 모델 불러오기", PixelUi.Tone.BLUE);
         registerBtn.setOnClickListener(v -> {
             String rawSecret = secretInput.getText() != null ? secretInput.getText().toString() : "";
             String alias = aliasInput.getText() != null ? aliasInput.getText().toString() : "";
@@ -540,7 +540,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             secretInput.setText(jsonContent);
             selectedProvider = "vertex";
             rebuildProviderChips();
-            showStatusMessage("서비스 계정 JSON을 불러왔습니다. [원탭 연결]을 눌러 등록하세요.");
+            showStatusMessage("서비스 계정 JSON을 불러왔습니다. [키 등록 및 모델 불러오기]를 눌러 등록하세요.");
         } catch (IOException e) {
             showError("파일을 읽는 중 오류가 발생했습니다.");
         }
@@ -551,7 +551,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     private void renderEmptyCredentialsPlaceholder() {
         credentialsContainer.removeAllViews();
         TextView empty = makeText(
-                "아직 등록된 AI 인증 정보가 없습니다. 위에서 API 키를 붙여넣거나 Vertex JSON 파일을 선택해 원탭으로 등록해 보세요.",
+                "아직 등록된 AI 키가 없습니다. 위에서 API 키를 붙여넣거나 Vertex JSON 파일을 선택해 등록하세요.",
                 12, COLOR_TEXT_DIM, false
         );
         empty.setPadding(dp(12), dp(14), dp(12), dp(14));
@@ -601,8 +601,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         List<ModelInfo> models = cred.resolveExposedModels(currentCatalog);
         TextView modelGuideTv = makeText(
                 models.isEmpty()
-                        ? "연결된 지원 모델: 없음 ([모델 직접 검증] 또는 [연결 확인]을 실행해 주세요)"
-                        : "지원 모델 (" + models.size() + "개) — 탭하여 기본 연결로 지정:",
+                        ? "연결된 지원 모델: 없음 ([모델 직접 검증] 또는 [연결 확인]을 실행하세요)"
+                        : "지원 모델 (" + models.size() + "개) — 눌러서 기본 AI 모델로 지정:",
                 12, COLOR_TEXT_DIM, false
         );
         LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
@@ -620,7 +620,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             for (final ModelInfo m : models) {
                 boolean isDefault = defaultConn != null && defaultConn.matches(cred.id, m.key);
                 String chipLabel = isDefault
-                        ? "★ 기본 연결 · " + m.label
+                        ? "★ 기본 모델 · " + m.label
                         : m.label + " (기본으로 지정)";
                 TextView modelChip = makeChip(chipLabel, isDefault);
                 if (ok) {
@@ -651,6 +651,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         // 3행: 액션 버튼 (가로 스크롤로 큰 화면 배율에서도 잘림 방지)
         HorizontalScrollView actionsScroll = new HorizontalScrollView(this);
         actionsScroll.setHorizontalScrollBarEnabled(false);
+        actionsScroll.setFillViewport(true);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -766,7 +767,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         ScrollView dialogScroll = new ScrollView(this);
         dialogScroll.addView(box);
         new AlertDialog.Builder(this)
-                .setTitle("인증 정보 별칭 수정")
+                .setTitle("AI 키 별칭 수정")
                 .setView(dialogScroll)
                 .setPositiveButton("저장", (d, w) -> {
                     controller.updateCredential(cred.id, aliasEdit.getText().toString());
@@ -777,8 +778,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
     private void showDeleteConfirmDialog(CredentialSummary cred) {
         new AlertDialog.Builder(this)
-                .setTitle("인증 정보 삭제")
-                .setMessage("'" + cred.alias + "' (" + cred.hint + ") 인증 정보를 지갑에서 삭제할까요?")
+                .setTitle("AI 키 삭제")
+                .setMessage("'" + cred.alias + "' (" + cred.hint + ") 키를 내 AI 지갑에서 삭제할까요?")
                 .setPositiveButton("삭제", (d, w) -> controller.removeCredential(cred.id))
                 .setNegativeButton("취소", null)
                 .show();
@@ -813,7 +814,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             credentialsContainer.removeAllViews();
             if (wallet == null || wallet.credentials.isEmpty()) {
                 defaultConnBannerView.setText(
-                        "★ 기본 실행 연결: 없음 (인증 정보를 등록하면 기본 연결이 자동으로 설정됩니다)"
+                        "★ 기본 AI 모델: 없음 (AI 키를 등록하면 기본 모델이 자동으로 설정됩니다)"
                 );
                 renderEmptyCredentialsPlaceholder();
                 return;
@@ -821,11 +822,11 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             CredentialSummary.DefaultConnection defConn = wallet.defaultConnection;
             CredentialSummary.ConnectionOption activeDefault = wallet.resolveDefaultConnection(currentCatalog);
             if (activeDefault != null) {
-                defaultConnBannerView.setText("★ 현재 기본 실행 연결: " + activeDefault.chipLabel() + "  (모델 칩을 탭해 원탭 변경)");
+                defaultConnBannerView.setText("★ 현재 기본 AI 모델: " + activeDefault.chipLabel() + "  (모델 칩을 눌러 변경)");
             } else if (defConn != null) {
-                defaultConnBannerView.setText("★ 기본 실행 연결: 다시 선택 필요 (사용 가능한 모델 칩을 탭해 지정하세요)");
+                defaultConnBannerView.setText("★ 기본 AI 모델: 다시 선택 필요 (사용 가능한 모델 칩을 눌러 지정하세요)");
             } else {
-                defaultConnBannerView.setText("★ 기본 실행 연결: 미지정 (아래 인증 정보 카드의 모델 칩을 탭해 지정하세요)");
+                defaultConnBannerView.setText("★ 기본 AI 모델: 미지정 (아래 카드에서 모델 칩을 눌러 지정하세요)");
             }
             for (CredentialSummary cred : wallet.credentials) {
                 credentialsContainer.addView(buildCredentialCard(cred, defConn));
@@ -847,7 +848,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     @Override
     public void onQuickSetupReady(String addedCredentialId, CredentialSummary.QuickSetup quickSetup) {
         runOnUiThread(() -> {
-            String msg = "인증 정보를 등록했습니다. 기본 연결은 아래에서 확인해 주세요.";
+            String msg = "AI 키를 등록했습니다. 아래에서 기본 AI 모델을 확인하세요.";
             showStatusMessage(msg);
         });
     }

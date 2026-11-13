@@ -248,7 +248,7 @@ def classify_gemini_http_error(status_code: int, body_text: str) -> AiError:
         if "api_key_invalid" in combined_lower or "api key not valid" in combined_lower:
             return AiError(
                 AiErrorKind.AUTH,
-                "Gemini API 키가 유효하지 않습니다. 키를 확인해 주세요.",
+                "Gemini API 키가 유효하지 않습니다. 키를 확인하세요.",
             )
         return AiError(
             AiErrorKind.MODEL,
@@ -646,7 +646,7 @@ class GeminiProvider:
     ) -> DiscoveredModel:
         """단건 생성 요청을 보내 모델 호출 가능 여부, 추론 파라미터 지원 여부 및 정상 종료(STOP)를 검증한다."""
         if not isinstance(model_id, str) or not model_id.strip():
-            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력하세요.")
 
         clean_mid = model_id.strip()
         if clean_mid.startswith("models/"):
@@ -742,9 +742,9 @@ class GeminiProvider:
             return error
         messages = {
             400: "Vertex AI 요청 옵션이 모델과 호환되지 않습니다(HTTP 400).",
-            401: "Vertex AI 인증이 만료되었거나 거부되었습니다. 다시 연결해 주세요(HTTP 401).",
-            403: "Vertex AI 모델 사용 설정 또는 서비스 계정 권한을 확인해 주세요(HTTP 403).",
-            404: "Vertex AI 모델 ID·리전 또는 모델 제공 여부를 확인해 주세요(HTTP 404).",
+            401: "Vertex AI 인증이 만료되었거나 거부되었습니다. 다시 연결하세요(HTTP 401).",
+            403: "Vertex AI 모델 사용 설정 또는 서비스 계정 권한을 확인하세요(HTTP 403).",
+            404: "Vertex AI 모델 ID·리전 또는 모델 제공 여부를 확인하세요(HTTP 404).",
             429: "Vertex AI 호출 한도 또는 가용 처리량을 초과했습니다(HTTP 429).",
         }
         return AiError(error.kind, messages.get(resp.status_code,

@@ -94,6 +94,7 @@ public class GameOverlay extends FrameLayout {
         panel.addView(banner, wrap(0, dp(10)));
 
         title = text(context, 17, 0xFFFFD54F, true);
+        title.setGravity(Gravity.CENTER);
         panel.addView(title, wrap(0, dp(6)));
         applyTheme(Theme.DEFAULT);
 
@@ -243,6 +244,13 @@ public class GameOverlay extends FrameLayout {
     private static void setPart(TextView tv, String text) {
         tv.setVisibility(text == null || text.isEmpty() ? GONE : VISIBLE);
         tv.setText(text);
+    }
+
+    /** 이미 떠 있는 안내창의 제목과 본문만 애니메이션 없이 바꾼다. */
+    public void updateText(String titleText, String bodyText) {
+        setPart(title, titleText);
+        setPart(body, bodyText);
+        bodyScroll.setVisibility(body.getVisibility());
     }
 
     private TextView text(Context c, float sp, int color, boolean isBold) {

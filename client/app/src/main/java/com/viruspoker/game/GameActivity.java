@@ -337,7 +337,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             options.add(new GameOverlay.Choice(nameOf(id), id == view.you ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE,
                     () -> ((SpectatorGameClient) client).follow(id)));
         }
-        overlay.show(GameOverlay.Banner.NONE, null, "따라볼 좌석", "좌석을 누르면 그 참가자의 시점으로 전환합니다.",
+        overlay.show(GameOverlay.Banner.NONE, null, "관전할 시점", "좌석을 누르면 해당 참가자의 시점으로 전환합니다.",
                 true, options.toArray(new GameOverlay.Choice[0]));
     }
 
@@ -347,7 +347,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         overlay.show(GameOverlay.Banner.NONE, null, "관전을 나갈까요?", "게임은 계속 진행됩니다.", true,
                 new GameOverlay.Choice("나가기", PixelUi.Tone.RED, () -> {
                     if (ServerConnection.get(this).leaveRoom()) finish();
-                    else onError("연결 복구 후 다시 나가 주세요.");
+                    else onError("연결이 복구된 뒤 다시 시도하세요.");
                 }), new GameOverlay.Choice("계속 보기", PixelUi.Tone.WHITE, null));
     }
 

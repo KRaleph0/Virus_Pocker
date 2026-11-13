@@ -44,7 +44,7 @@ public final class RemoteGameClient implements GameClient, ServerConnection.List
             sent = false;
         }
         // 끊긴 동안의 행동은 다시 보내지 않는다 — 재접속 후 새 상태를 보고 다시 고르게 한다
-        if (!sent && listener != null) listener.onError("연결이 끊겨 보내지 못했습니다. 재연결되면 다시 골라 주세요");
+        if (!sent && listener != null) listener.onError("연결이 끊겨 전송하지 못했습니다. 다시 연결되면 선택하세요");
     }
 
     @Override

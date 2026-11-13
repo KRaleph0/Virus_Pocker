@@ -153,8 +153,13 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         LinearLayout panel = panel(PixelUi.PanelTone.BLACK);
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(AiBrandIcon.view(this, detail.iconKey), new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView name = text(getString(R.string.ai_result_identity, seat.nickname, seat.modelLabel, seat.personaLabel), 15, 0xFFFFFFFF);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        iconLp.rightMargin = dp(8);
+        heading.addView(AiBrandIcon.view(this, detail.iconKey), iconLp);
+        String identity = (seat.modelLabel == null || seat.modelLabel.trim().isEmpty())
+                ? seat.nickname + " · " + seat.personaLabel
+                : getString(R.string.ai_result_identity, seat.nickname, seat.modelLabel, seat.personaLabel);
+        TextView name = text(identity, 15, 0xFFFFFFFF);
         heading.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         panel.addView(heading);
         String bluff = rate(seat.bluffSuccesses, seat.bluffAttempts, seat.bluffSuccessRatePercent());

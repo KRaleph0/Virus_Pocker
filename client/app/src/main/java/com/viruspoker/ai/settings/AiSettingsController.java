@@ -121,7 +121,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
     /** 서버에 {@code detect_ai_provider} 요청을 보낸다. */
     public boolean requestServerProviderDetection(String rawSecret) {
         if (rawSecret == null || rawSecret.trim().isEmpty()) {
-            notifyError("감지할 API 키 또는 서비스 계정 JSON을 입력해 주세요.");
+            notifyError("감지할 API 키 또는 서비스 계정 JSON을 입력하세요.");
             return false;
         }
         if (sender == null) {
@@ -143,7 +143,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             CredentialSummary.LimitsConfig customLimits
     ) {
         if (rawSecret == null || rawSecret.trim().isEmpty()) {
-            notifyError("API 키 또는 서비스 계정 JSON을 입력해 주세요.");
+            notifyError("API 키 또는 서비스 계정 JSON을 입력하세요.");
             return false;
         }
         String trimmedSecret = rawSecret.trim();
@@ -189,7 +189,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
                 finalLimits
         );
         if (!sendRequest(msg)) return false;
-        notifyStatus("인증 정보 확인 및 사용 가능 모델 탐색 중…");
+        notifyStatus("등록한 키 확인 및 사용 가능한 AI 모델 탐색 중…");
         return true;
     }
 
@@ -210,7 +210,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             CredentialSummary.LimitsConfig newLimits
     ) {
         if (credentialId == null || credentialId.trim().isEmpty()) {
-            notifyError("수정할 인증 정보를 찾을 수 없습니다.");
+            notifyError("수정할 AI 키를 찾을 수 없습니다.");
             return false;
         }
         if (newLimits != null && (newLimits.rpm <= 0 || newLimits.rpd <= 0 || newLimits.perGame <= 0)) {
@@ -225,14 +225,14 @@ public final class AiSettingsController implements AiWalletManager.Listener {
                 ? SecretPatternDetector.normalizeAlias(newAlias, null)
                 : null;
         if (!sendRequest(AiProtocolMessages.updateCredential(credentialId.trim(), cleanAlias, newLimits))) return false;
-        notifyStatus("인증 정보 설정 변경을 요청했습니다…");
+        notifyStatus("AI 키 설정 변경을 요청했습니다…");
         return true;
     }
 
     /** 등록된 인증 정보를 삭제한다 ({@code remove_credential}). */
     public boolean removeCredential(String credentialId) {
         if (credentialId == null || credentialId.trim().isEmpty()) {
-            notifyError("삭제할 인증 정보를 찾을 수 없습니다.");
+            notifyError("삭제할 AI 키를 찾을 수 없습니다.");
             return false;
         }
         if (sender == null) {
@@ -240,14 +240,14 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             return false;
         }
         if (!sendRequest(AiProtocolMessages.removeCredential(credentialId.trim()))) return false;
-        notifyStatus("인증 정보 삭제를 요청했습니다…");
+        notifyStatus("AI 키 삭제를 요청했습니다…");
         return true;
     }
 
     /** 등록된 인증 정보의 연결 상태 및 모델 목록을 다시 확인한다 ({@code check_credential}). */
     public boolean checkCredential(String credentialId) {
         if (credentialId == null || credentialId.trim().isEmpty()) {
-            notifyError("확인할 인증 정보를 찾을 수 없습니다.");
+            notifyError("확인할 AI 키를 찾을 수 없습니다.");
             return false;
         }
         if (sender == null) {
@@ -263,7 +263,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
     public boolean setDefaultConnection(String credentialId, String modelKey) {
         if (credentialId == null || credentialId.trim().isEmpty()
                 || modelKey == null || modelKey.trim().isEmpty()) {
-            notifyError("기본 연결로 지정할 인증 정보와 모델을 선택해 주세요.");
+            notifyError("기본 AI 모델로 지정할 키와 모델을 선택하세요.");
             return false;
         }
         if (sender == null) {
@@ -273,7 +273,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
         if (!sendRequest(AiProtocolMessages.setDefaultConnection(credentialId.trim(), modelKey.trim()))) {
             return false;
         }
-        notifyStatus("기본 실행 연결 변경을 요청했습니다…");
+        notifyStatus("기본 AI 모델 변경을 요청했습니다…");
         return true;
     }
 
@@ -282,11 +282,11 @@ public final class AiSettingsController implements AiWalletManager.Listener {
      */
     public boolean probeModel(String credentialId, String modelId, String location) {
         if (credentialId == null || credentialId.trim().isEmpty()) {
-            notifyError("먼저 사용할 인증 정보를 선택해 주세요.");
+            notifyError("먼저 사용할 AI 키를 선택하세요.");
             return false;
         }
         if (modelId == null || modelId.trim().isEmpty()) {
-            notifyError("검증할 모델 ID(예: claude-opus-5-5, xai/grok-4.7)를 입력해 주세요.");
+            notifyError("검증할 모델 ID(예: claude-opus-5-5, xai/grok-4.7)를 입력하세요.");
             return false;
         }
         if (sender == null) {
@@ -398,7 +398,7 @@ public final class AiSettingsController implements AiWalletManager.Listener {
             return true;
         } catch (RuntimeException ignored) {
             // 전송 예외에 비밀 값이 포함되어도 화면이나 로그로 전달하지 않는다.
-            notifyError("요청을 보내지 못했습니다. AI 지갑 연결을 확인한 뒤 다시 시도해 주세요.");
+            notifyError("요청을 보내지 못했습니다. AI 지갑 연결을 확인한 뒤 다시 시도하세요.");
             return false;
         }
     }

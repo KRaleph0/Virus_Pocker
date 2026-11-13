@@ -3,10 +3,10 @@
     <string name="ai_codex_title">AI 연결 현황</string>
     <string name="ai_codex_btn_back">뒤로가기</string>
     <string name="ai_codex_btn_settings">내 AI 지갑</string>
-    <string name="ai_codex_notice">내 AI 지갑에 등록된 인증 정보와 공급자별 고정 지원 모델(6종)의 연결 상태를 확인합니다.</string>
+    <string name="ai_codex_notice">내 AI 지갑에 등록된 키와 공급자별 지원 AI 모델(6종)의 연결 상태를 확인합니다.</string>
     <string name="ai_codex_empty_models">표시할 지원 AI 모델이 없습니다.</string>
     <string name="ai_codex_loading">AI 모델 연결 현황을 불러오는 중…</string>
-    <string name="ai_codex_error_catalog">지원 모델 목록을 불러오지 못했습니다. 다시 시도해 주세요.</string>
+    <string name="ai_codex_error_catalog">지원 모델 목록을 불러오지 못했습니다. 다시 시도하세요.</string>
     <string name="ai_codex_retry">다시 시도</string>
 
     <string name="ai_codex_status_available">사용 가능</string>
@@ -21,7 +21,7 @@
 
     <string name="ai_codex_detail_argon_notice">Google AI Studio 키에서는 Gemini 3.8 Flash를 지원합니다.</string>
     <string name="ai_codex_detail_free_preset_notice">Google AI Studio 키에서는 Gemini 3.8 Flash만 사용할 수 있습니다.</string>
-    <string name="ai_codex_detail_model_notice">등록한 인증 정보에서 아직 확인되지 않은 모델입니다. 내 AI 지갑에서 연결 확인 또는 모델 직접 검증을 진행해 주세요.</string>
+    <string name="ai_codex_detail_model_notice">등록한 키에서 아직 확인되지 않은 모델입니다. 내 AI 지갑에서 연결 확인 또는 모델 직접 검증을 진행하세요.</string>
     <string name="ai_codex_detail_notice_format">※ %1$s</string>
 
     <string name="ai_codex_section_models">공급자별 지원 모델 및 연결 상태</string>

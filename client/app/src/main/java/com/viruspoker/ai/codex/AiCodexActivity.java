@@ -393,7 +393,7 @@ public final class AiCodexActivity extends AppCompatActivity
             CredentialSummary.ConnectionOption activeDefault = walletResp.resolveDefaultConnection(catalog);
             defaultSummary = activeDefault != null ? activeDefault.chipLabel() : "다시 선택 필요";
         }
-        defaultConnSummaryView.setText("등록된 인증 정보: " + credCount + "개  |  기본 실행 연결: " + defaultSummary);
+        defaultConnSummaryView.setText("등록된 키: " + credCount + "개  |  기본 AI 모델: " + defaultSummary);
 
         List<AiCodexState.ModelRow> rows = AiCodexState.computeExposedRows(
                 catalog, credentials, connected, walletAllowed, walletReady);

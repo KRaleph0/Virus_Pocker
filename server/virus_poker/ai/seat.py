@@ -225,9 +225,9 @@ def validate_connection(
 ) -> ModelSpec:
     """실행 연결(인증 정보 × 모델)이 사용 가능한지 검증하고 ModelSpec을 반환한다."""
     if credential is None or not isinstance(credential, CredentialSummary):
-        raise ValueError("유효한 AI 인증 정보가 필요합니다.")
+        raise ValueError("유효한 AI 키가 필요합니다.")
     if credential.last_status not in ("ok", "ready", ""):
-        raise ValueError("사용할 수 없는 상태의 인증 정보입니다.")
+        raise ValueError("사용할 수 없는 상태의 AI 키입니다.")
     if not isinstance(model_key, str) or not model_key.strip():
         raise ValueError("model_key가 필요합니다.")
     if not model_allowed(credential.provider, model_key.strip()):
@@ -238,7 +238,7 @@ def validate_connection(
 
     spec = _resolve_model_from_credential(model_key, credential, catalog)
     if spec is None:
-        raise ValueError(f"해당 인증 정보에서 사용할 수 없는 모델입니다: {model_key}")
+        raise ValueError(f"해당 AI 키에서 사용할 수 없는 모델입니다: {model_key}")
     return spec
 
 

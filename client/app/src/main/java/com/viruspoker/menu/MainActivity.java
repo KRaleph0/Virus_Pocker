@@ -70,7 +70,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         });
 
         if (getIntent().getBooleanExtra(TitleActivity.EXTRA_NEW_ACCOUNT, false)) {
-            say("구글 계정을 만들었습니다. 오른쪽 위 프로필에서 닉네임을 바꿀 수 있습니다");
+            say("구글 계정을 만들었습니다. 오른쪽 위 프로필에서 닉네임을 변경할 수 있습니다");
         }
         conn.connect();
     }
@@ -199,7 +199,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                     }));
         }
         options.add(new GameOverlay.Choice("뒤로", PixelUi.Tone.WHITE, this::showSettings));
-        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 바꿉니다", true,
+        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 조절합니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
     }
 

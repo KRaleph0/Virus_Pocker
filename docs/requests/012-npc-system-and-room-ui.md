@@ -44,9 +44,10 @@
 - `npc_bot.py`, `prompt.py`에서 실제 카드와 무관한 격리소 위험을 성향 유예 사유로 사용하지 않는다. 일반 전달의 탈락 압박과 HOTFIX의 직접 탈락, 행동별 방화벽 적용 범위를 구분한다. 게임 규칙 엔진은 변경하지 않는다.
 - `client/app/build.gradle.kts`에 명시적 QA 촬영 옵션 `vpQaWalletCapture`를 추가한다. 기본 debug와 release는 지갑 화면 캡처 차단을 유지하고, 가짜 인증 정보만 사용하는 별도 QA debug 빌드에서만 옵션을 켠다. Intent로는 보호를 해제할 수 없다.
 
-## 5. 블록 4-1 예정 — 대기실 연결 설정의 선택적 노출
+## 5. 블록 4-1 — 대기실 연결 설정의 선택적 노출
 
 - 상시 연결 칩 대신 기존 지갑 버튼 자리에 `NPC 설정` 진입을 둔다. 중앙 패널 안에서 연결을 선택하고 적용하며, 지갑 관리는 보조 링크로 제공한다.
 - `RoomActivity`와 대기실 레이아웃을 함께 재구성하여 전체 세로 스크롤을 제거한다. 참가 좌석 가로 스와이프는 유지하며 헤더·좌석·하단 버튼의 높이를 실제 화면과 배율에 맞춰 배정한다. 긴 관전자/직전 결과는 요약과 상세 패널로 분리한다.
 - 블록 3.5의 소유자 전용 확인 응답, 기본값/방 선택 분리, 게임 중 잠금 계약을 재사용한다. 새 모델 선택 절차를 NPC 추가의 필수 단계로 만들지 않는다.
-- 현재는 설계만 반영했으며, UI 코드는 블록 4 첫 작업으로 구현·검수한다.
+- `RoomNpcDialog`에서 선택 후 적용·취소를 처리하며, 등록된 연결이 있으면 `AiSeatSheet`에서 바로 성향을 선택한다. 같은 레이아웃을 쓰는 `SoloRoomActivity`는 기기 내 규칙 봇 대전과 비공개 NPC 대전 진입을 제공한다. 여섯 캐릭터의 초상과 캐러셀은 블록 4-2 범위다.
+- 사용자 요청에 따른 후속 다듬기에서는 모듈 경계를 구분하지 않고 클라이언트 UI/문구(`SoloRoomActivity`, `OnlineActivity`, `GameActivity`, `GameOverlay`, `MainActivity`, `TitleActivity`, `ProfileActivity`, `GoogleLogin`, `RemoteGameClient`, `AiSession`, `AiSettingsController`, `AiSettingsActivity`, `AiCodexActivity`, `AiResultActivity`, `TableTalkDialog`, 레이아웃·문자열 리소스)와 서버 사용자 응답(`lobby.py`, `google_auth.py`, `ai/` 모듈)의 한국어 표현·정렬을 비기능 범위로 함께 정비했고, 이에 맞춰 `test_ai_lobby.py` 단언 1건을 갱신했다.

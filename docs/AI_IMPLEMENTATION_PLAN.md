@@ -20,7 +20,8 @@
 | 블록 2 | 서버 NPC 행동 엔진(`npc_bot.py`) · 대국 상태 · 프롬프트 통합 | `docs/NPC_OPPONENT_DESIGN.md` 2, 3장 | 완료 |
 | 블록 3 | Android 지갑 간소화 · `AI 연결 현황` · 대기실 인라인 연결 칩 | `docs/NPC_OPPONENT_DESIGN.md` 4장 | 완료 |
 | 블록 3.5 | NPC 예외 판정과 연결 상태 정합성 보완 · 배율별 화면 검증 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장, `012` | 완료 |
-| 블록 4 | 4-1 대기실·NPC 설정 패널 → 4-2 NPC 초상·캐러셀 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 대기 |
+| 블록 4-1 | 대기실 좌석 가로 탐색 · NPC 설정 패널 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
+| 블록 4-2 | NPC 6인 초상 · 캐릭터 선택 캐러셀 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 대기 |
 | 블록 5 | Android 인게임 NPC 프로필 · 말풍선 · 관전/결산 통합 | `docs/NPC_OPPONENT_DESIGN.md` 3.2절 | 대기 |
 
 ## 이전 기반 인프라 진행 현황 (v0.1 ~ v0.5 완료 이력)

@@ -3,13 +3,13 @@
     <string name="ai_result_return">대기실로</string>
     <string name="ai_result_open">AI 결산 보기</string>
     <string name="ai_result_loss">%1$s 패배 · 매치 결산</string>
-    <string name="ai_result_waiting">종료 결과를 기다리고 있습니다. 연결 복구 후에도 결과가 없으면 대기실에서 확인해 주세요.</string>
+    <string name="ai_result_waiting">종료 결과를 기다리는 중입니다. 연결 복구 후에도 결과가 보이지 않으면 대기실에서 확인하세요.</string>
     <string name="ai_result_no_ai">이 판에는 AI 참가자가 없었습니다.</string>
     <string name="ai_result_awards">이번 판의 하이라이트</string>
     <string name="ai_result_no_awards">이번 판에는 칭호 획득 조건을 충족한 AI가 없습니다.</string>
     <string name="ai_result_records">AI별 플레이 기록</string>
     <string name="ai_result_identity">%1$s · %2$s · %3$s</string>
-    <string name="ai_result_performance">블러핑 성공  %1$s     의심 적중  %2$s</string>
+    <string name="ai_result_performance">블러핑 성공 %1$s · 의심 적중 %2$s</string>
     <string name="ai_result_calls">AI 응답 %1$d회 · 평균 응답 %2$s</string>
     <string name="ai_result_latency">%1$.1f초</string>
     <string name="ai_result_no_measurement">측정 없음</string>
@@ -19,5 +19,5 @@
     <string name="ai_result_no_thought">이 AI는 공개할 판단 근거를 남기지 않았습니다.</string>
     <string name="ai_result_tokens">내 AI 토큰 · 입력 %1$d / 출력 %2$d / 합계 %3$d</string>
     <string name="ai_result_usage_unavailable">토큰 사용량은 소유자에게만 제공됩니다. 미수신 또는 재접속 후에는 표시되지 않습니다.</string>
-    <string name="ai_result_usage_note">토큰은 내 AI만 표시합니다. 같은 키를 공유한 좌석의 토큰은 서버 배분 추정치이며, 결제 금액이 아닙니다.</string>
+    <string name="ai_result_usage_note">토큰 사용량은 내가 추가한 NPC만 표시합니다. 같은 키를 공유한 NPC의 토큰은 서버 배분 추정치이며, 실제 결제 금액이 아닙니다.</string>
 </resources>

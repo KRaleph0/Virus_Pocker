@@ -53,10 +53,16 @@ public final class RoomInfo {
     public static final class Result {
         public final String nickname;
         public final String reason;
+        public final boolean hasAi;
 
         public Result(String nickname, String reason) {
+            this(nickname, reason, false);
+        }
+
+        public Result(String nickname, String reason, boolean hasAi) {
             this.nickname = nickname;
             this.reason = reason;
+            this.hasAi = hasAi;
         }
     }
 

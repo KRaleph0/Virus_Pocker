@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room_npc_settings">NPC 설정</string>
+    <string name="room_npc_scope">내가 추가한 모든 NPC가 공통으로 사용할 AI 모델을 선택하세요.</string>
+    <string name="room_npc_wallet">내 AI 지갑 관리</string>
+    <string name="room_npc_register">AI 지갑에 키 등록</string>
+    <string name="room_npc_missing">NPC를 추가하려면 먼저 내 AI 지갑에 API 키를 등록하세요.</string>
+    <string name="room_npc_unusable">사용 가능한 AI 모델이 없습니다. 내 AI 지갑에서 키 상태를 확인하세요.</string>
+    <string name="room_npc_choose">이 방의 NPC에게 적용할 AI 모델을 선택하세요.</string>
+    <string name="room_npc_loading">NPC의 AI 모델 설정을 불러오는 중…</string>
+    <string name="room_npc_saving">선택한 AI 모델을 적용하는 중…</string>
+    <string name="room_npc_cancel">취소</string>
+    <string name="room_npc_close">닫기</string>
+    <string name="room_npc_apply">적용</string>
+    <string name="room_npc_offline">서버에 다시 연결하면 변경할 수 있습니다.</string>
+    <string name="room_npc_check_error">적용 결과를 확인하지 못해 현재 설정을 다시 불러옵니다.</string>
+    <string name="room_npc_saved">내가 추가한 NPC의 AI 모델을 변경했습니다.</string>
+    <string name="room_spectators">관전자 %1$d명</string>
+    <string name="room_spectators_title">관전자 (%1$d명)</string>
+    <string name="room_seats">좌석 %1$d/%2$d</string>
+    <string name="room_result_ai_link">· AI 결산 보기</string>
+</resources>

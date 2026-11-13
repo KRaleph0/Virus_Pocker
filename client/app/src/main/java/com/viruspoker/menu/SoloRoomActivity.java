@@ -27,8 +27,8 @@ import org.json.JSONObject;
 
 /**
  * 혼자 하기 대기실: 봇 자리를 더하고 빼고, 익스플로잇을 정한 뒤 시작한다.
- * 봇은 서버 없이 기기 안에서 도는 규칙 봇이다. [AI 연결]은 온라인이 필요하다고 알린 뒤 비공개 방을 만들어
- * 같은 모양의 대기실(RoomActivity 혼자 하기 표시)로 넘어가며, 거기서 모델·성격을 골라 AI 참가자를 넣는다.
+ * 봇은 서버 없이 기기 안에서 도는 규칙 봇이다. [NPC와 대전]은 온라인이 필요하다고 알린 뒤 비공개 방을 만들어
+ * 같은 모양의 대기실(RoomActivity 혼자 하기 표시)로 넘어가며, 거기서 NPC 참가자를 넣는다.
  */
 public class SoloRoomActivity extends AppCompatActivity implements ServerConnection.Listener {
     private static final int MAX_PLAYERS = 6;
@@ -61,6 +61,8 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         btnStart = findViewById(R.id.btnStart);
         overlay = findViewById(R.id.overlay);
         note = findViewById(R.id.publicNote);
+        ((LinearLayout) findViewById(R.id.infoRow)).setGravity(Gravity.CENTER);
+        note.setGravity(Gravity.CENTER);
         message = findViewById(R.id.message);
         connStatus = findViewById(R.id.connStatus);
 
@@ -72,14 +74,15 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         findViewById(R.id.btnPublic).setVisibility(View.GONE);
         findViewById(R.id.btnReveal).setVisibility(View.GONE);
         off(R.id.btnRole, "관전자로 전환", PixelUi.Tone.WHITE);
-        ((TextView) findViewById(R.id.spectators)).setText("관전자가 없습니다");
+        findViewById(R.id.spectatorButton).setVisibility(View.GONE);
+        ((Button) findViewById(R.id.btnNpcSettings)).setText("NPC와 대전");
         MenuUi.button(btnExploits, PixelUi.Tone.PURPLE);
         MenuUi.button(btnStart, PixelUi.Tone.BLUE);
-        MenuUi.button(findViewById(R.id.btnAiSettings), PixelUi.Tone.BLUE);
+        MenuUi.button(findViewById(R.id.btnNpcSettings), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnLeave), PixelUi.Tone.RED);
 
         findViewById(R.id.btnLeave).setOnClickListener(v -> finish());
-        findViewById(R.id.btnAiSettings).setOnClickListener(v -> confirmAiRoom());
+        findViewById(R.id.btnNpcSettings).setOnClickListener(v -> confirmAiRoom());
         btnExploits.setOnClickListener(v -> {
             exploits = !exploits;
             render();
@@ -128,10 +131,10 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         }
     }
 
-    /** AI 참가자는 서버에서 돌아가므로 온라인이 필요하다고 먼저 알린다. */
+    /** NPC 참가자는 서버에서 돌아가므로 온라인이 필요하다고 먼저 알린다. */
     private void confirmAiRoom() {
         overlay.show(GameOverlay.Banner.NONE, null, "이 모드는 온라인이 필요합니다",
-                "AI 참가자는 서버에서 진행합니다. 다른 사람은 들어올 수 없고, 넣어 둔 규칙 봇은 빠집니다", true,
+                "NPC 대전은 온라인 서버에서 진행합니다. 다른 사람은 들어올 수 없으며, 추가한 규칙 봇은 제외됩니다.", true,
                 new GameOverlay.Choice("계속", PixelUi.Tone.BLUE, this::createAiRoom),
                 new GameOverlay.Choice("취소", PixelUi.Tone.WHITE, null));
     }
@@ -140,7 +143,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
     private void createAiRoom() {
         try {
             if (conn.send(Protocol.simple("create_room"))) showLoading();
-            else message.setText("AI 추가는 서버 접속이 필요합니다");
+            else message.setText("NPC 대전은 서버 연결이 필요합니다");
         } catch (JSONException ignored) {
             // 문자열 값만 넣으므로 실패하지 않는다.
         }
@@ -161,7 +164,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
 
     private void onConnectTimeout() {
         hideLoading();
-        message.setText("서버 응답이 없습니다. 잠시 후 다시 시도해 주세요");
+        message.setText("서버 응답이 없습니다. 잠시 후 다시 시도하세요");
     }
 
     private void hideLoading() {
@@ -187,13 +190,13 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
     private void render() {
         btnExploits.setText(exploits ? "익스플로잇 켬" : "익스플로잇 끔");
         btnStart.setEnabled(bots > 0);
-        note.setText("좌석 " + (bots + 1) + "/" + MAX_PLAYERS + " · 규칙 봇과 기기 안에서 진행 · 봇을 누르면 뺍니다");
+        note.setText("좌석 " + (bots + 1) + "/" + MAX_PLAYERS + " · 기기 내 규칙 봇 대전 · 봇을 누르면 제외됩니다");
         message.setText(bots > 0 ? "" : "봇을 1명 이상 추가하면 시작할 수 있습니다");
 
         seatRow.removeAllViews();
-        seatRow.addView(seatCard(conn.nickname(), "나", "준비됨", PixelUi.SeatTone.ACTIVE, 1f));
+        seatRow.addView(MenuUi.seatCard(this, conn.nickname(), "나", "준비됨", 0xFF69F0AE, PixelUi.SeatTone.ACTIVE, 1f));
         for (int i = 1; i <= bots; i++) {
-            LinearLayout card = seatCard("봇 " + i, "규칙 봇", "눌러서 빼기", PixelUi.SeatTone.TARGET, 1f);
+            LinearLayout card = MenuUi.seatCard(this, "봇 " + i, "규칙 봇", "눌러서 제외", 0xFF69F0AE, PixelUi.SeatTone.TARGET, 1f);
             card.setOnClickListener(v -> {
                 bots--;
                 render();
@@ -201,35 +204,13 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
             seatRow.addView(card);
         }
         for (int i = bots + 1; i < MAX_PLAYERS; i++) {
-            LinearLayout card = seatCard("+ AI 추가", "빈 자리", "규칙 봇 추가", PixelUi.SeatTone.NORMAL, 0.7f);
+            LinearLayout card = MenuUi.seatCard(this, "+ 봇 추가", "빈 자리", "", 0xFF69F0AE, PixelUi.SeatTone.NORMAL, 0.7f);
             card.setOnClickListener(v -> {
                 bots++;
                 render();
             });
             seatRow.addView(card);
         }
-    }
-
-    /** 온라인 대기실(RoomActivity)과 같은 좌석 카드. */
-    private LinearLayout seatCard(String name, String tag, String status, PixelUi.SeatTone tone, float alpha) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(8), dp(10), dp(8), dp(10));
-        card.setAlpha(alpha);
-        if (!PixelUi.apply(card, PixelUi.seat(getResources(), tone))) card.setBackgroundColor(0xE61E2A33);
-
-        TextView n = text(name, 15, 0xFFFFFFFF);
-        PixelUi.boldText(n);
-        n.setMaxLines(2);
-        card.addView(n);
-        card.addView(text(tag, 12, 0xFFFFD54F));
-        card.addView(text(status, 12, 0xFF69F0AE));
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), dp(130));
-        lp.setMargins(dp(4), 0, dp(4), 0);
-        card.setLayoutParams(lp);
-        return card;
     }
 
     private TextView text(String s, float sp, int color) {
@@ -239,9 +220,5 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         tv.setTextColor(color);
         tv.setGravity(Gravity.CENTER);
         return tv;
-    }
-
-    private int dp(float v) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 }

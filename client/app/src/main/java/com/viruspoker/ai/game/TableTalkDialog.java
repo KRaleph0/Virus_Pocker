@@ -24,14 +24,16 @@ public final class TableTalkDialog extends Dialog {
         panel.setPadding(dp(16), dp(12), dp(16), dp(12));
         PixelUi.apply(panel, PixelUi.panel(context.getResources(), PixelUi.PanelTone.GOLD));
         TextView title = new TextView(context);
-        title.setText("테이블 토크 · 대사 선택"); title.setTextSize(18); title.setTextColor(0xFFFFD54F);
+        title.setText("대사 선택"); title.setTextSize(18); title.setTextColor(0xFFFFD54F);
         title.setTypeface(PixelUi.bold(context));
         panel.addView(title);
         TextView note = new TextView(context);
         note.setText(view.transfer == null ? "주장 대사는 카드가 전달 중일 때 사용할 수 있습니다."
                 : "현재 공개 주장: " + view.transfer.claim.displayName);
         note.setTextColor(0xFFB0BEC5); note.setTextSize(12);
-        panel.addView(note);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
+        noteLp.bottomMargin = dp(8);
+        panel.addView(note, noteLp);
         ScrollView scroll = new ScrollView(context);
         LinearLayout choices = new LinearLayout(context);
         choices.setOrientation(LinearLayout.VERTICAL);
@@ -42,15 +44,24 @@ public final class TableTalkDialog extends Dialog {
                 Button button = button(talk.label);
                 button.setEnabled(talk.available(view));
                 button.setOnClickListener(v -> { dismiss(); selected.accept(talk); });
-                row.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1));
+                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+                if (j == 0) cellLp.rightMargin = dp(4);
+                else cellLp.leftMargin = dp(4);
+                row.addView(button, cellLp);
             }
-            choices.addView(row);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            rowLp.bottomMargin = dp(6);
+            choices.addView(row, rowLp);
         }
         scroll.addView(choices);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         Button close = button("닫기");
+        close.setMinWidth(dp(96));
         close.setOnClickListener(v -> dismiss());
-        panel.addView(close);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(-2, -2);
+        closeLp.gravity = Gravity.CENTER_HORIZONTAL;
+        closeLp.topMargin = dp(8);
+        panel.addView(close, closeLp);
         setContentView(panel);
     }
     @Override protected void onStart() {
