@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.viruspoker.R;
 import com.viruspoker.ai.codex.AiCodexActivity;
+import com.viruspoker.ai.codex.NpcCodexActivity;
 import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.game.CardView;
 import com.viruspoker.game.GameActivity;
@@ -23,7 +24,7 @@ import org.json.JSONObject;
 /**
  * 모드 선택(시작 화면).
  * - 위: 게임 이름·연결 상태, 프로필 칩(닉네임·계정·전적 — 누르면 프로필 화면), 설정(톱니).
- * - 본문: 왼쪽 게임하기 / 튜토리얼 / AI 등록 · 연결 현황.
+ * - 본문: 왼쪽 게임하기 / 튜토리얼 / NPC 도감 / AI 등록 · 연결 현황.
  * 계정 선택(구글 로그인 / 게스트)은 타이틀 화면에서 하고, 뒤로 가면 타이틀로 돌아간다.
  */
 public class MainActivity extends AppCompatActivity implements ServerConnection.Listener {
@@ -57,6 +58,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         menuItem(R.id.modePlay, v -> showPlayMenu());
         menuItem(R.id.modeTutorial, v -> startActivity(new Intent(this, GameActivity.class)
                 .putExtra(GameActivity.EXTRA_TUTORIAL, true)));
+        menuItem(R.id.modeNpcCodex, v -> startActivity(new Intent(this, NpcCodexActivity.class)));
         menuItem(R.id.modeAi, v -> showAiMenu());
 
         findViewById(R.id.profileChip).setOnClickListener(v -> startActivity(new Intent(this, ProfileActivity.class)));

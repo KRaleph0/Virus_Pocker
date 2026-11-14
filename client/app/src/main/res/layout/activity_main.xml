@@ -123,38 +123,51 @@
                 android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
-                android:paddingTop="8dp"
+                android:paddingTop="5dp"
                 android:paddingEnd="32dp"
-                android:paddingBottom="8dp"
+                android:paddingBottom="5dp"
                 android:text="@string/main_menu_play"
                 android:textColor="@color/menu_text"
-                android:textSize="30sp" />
+                android:textSize="24sp" />
             <TextView
                 android:id="@+id/modeTutorial"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="6dp"
                 android:clickable="true"
                 android:focusable="true"
-                android:paddingTop="8dp"
+                android:paddingTop="5dp"
                 android:paddingEnd="32dp"
-                android:paddingBottom="8dp"
+                android:paddingBottom="5dp"
                 android:text="@string/main_menu_tutorial"
                 android:textColor="@color/menu_text"
-                android:textSize="30sp" />
+                android:textSize="24sp" />
+            <TextView
+                android:id="@+id/modeNpcCodex"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingTop="5dp"
+                android:paddingEnd="32dp"
+                android:paddingBottom="5dp"
+                android:text="@string/main_menu_npc_codex"
+                android:textColor="@color/menu_text"
+                android:textSize="24sp" />
             <TextView
                 android:id="@+id/modeAi"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="6dp"
                 android:clickable="true"
                 android:focusable="true"
-                android:paddingTop="8dp"
+                android:paddingTop="5dp"
                 android:paddingEnd="32dp"
-                android:paddingBottom="8dp"
+                android:paddingBottom="5dp"
                 android:text="@string/ai_menu_entry"
                 android:textColor="@color/menu_text"
-                android:textSize="30sp" />
+                android:textSize="24sp" />
         </LinearLayout>
 
         <!-- 아래: 안내·오류 한 줄 (팝업 대신) -->

@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1~7 구현 완료 · 블록 8~10 예정) |
+| 상태 | 진행 중 (블록 1~8 구현 완료 · 블록 9~10 예정) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적
@@ -71,9 +71,9 @@
   - 소유자 전용 AI 통계(호출 횟수·평균 응답 시간·토큰 사용량)는 결산 화면 하단 접이식 `[내 AI 사용량 상세 보기 ▾]`(기본 접힘) 영역으로 분리해 은닉한다.
 - **블록 7 (대기실 NPC 캐러셀 `AiSeatSheet` 인터랙티브 스와이프 · 전환 애니메이션 고도화) — 구현 완료:**
   - `AiSeatSheet`를 `stageWidth` 기반 5슬롯(`-2..+2`) 연속 2D 스케일 슬라이드 트랙(`CarouselStageView`)으로 개편해 드래그 추적, 탄성 복귀(Snap-back), 슬라이드 안착(Snap-to-card) 및 `◀`/`▶` 애니메이션(`CardView.isAnimated` 존중)을 제공한다.
-- **블록 8 (메인 화면 `NPC 도감` 메뉴 추가 및 전용 `NpcCodexActivity` 신설) — 다음 작업:**
-  - `MainActivity`, `activity_main.xml`, `ai_menu_strings.xml`, `MenuUi.fullscreen`을 갱신해 4줄 메뉴(`NPC 도감` 3번째 배치)를 구성하고, `NpcProfile` 확장(`codeName`, `keywords`, `tacticalProfile`, `signatureQuotes`)과 `NpcCodexActivity`(`AndroidManifest.xml` 등록)를 신설한다.
-- **블록 9 (최종 NPC 6인 초상 에셋 교체 및 전 화면 · 관전 E2E 검수) — 대기:**
+- **블록 8 (메인 화면 `NPC 도감` 메뉴 추가 및 전용 `NpcCodexActivity` 신설) — 구현 완료:**
+  - `MainActivity`, `activity_main.xml`, `ai_menu_strings.xml`, `MenuUi.fullscreen`을 갱신해 4줄 메뉴(`NPC 도감` 3번째 배치)를 구성하고, `NpcProfile` 확장(`codeName`, `keywords`, `tacticalProfile`, `signatureQuotes`)과 `NpcCodexActivity`(`AndroidManifest.xml` 등록)를 신설했다.
+- **블록 9 (최종 NPC 6인 초상 에셋 교체 및 전 화면 · 관전 E2E 검수) — 다음 작업 (원화 수령 시):**
   - 팀원으로부터 최종 초상 에셋 수령 시 1:1 리소스 교체를 수행하고, `SpectatorActivity` / `GameActivity` 관전 전체 흐름의 NPC 초상·성향 일관성 및 AI 메타 정보 비노출을 포함한 전 화면을 최종 검증한다.
 - **블록 10 (사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감) — 대기:**
   - 실플레이 피드백 반영 및 전체 테스트 통과 후 프로젝트를 최종 마감한다.

@@ -21,11 +21,11 @@ import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
 
 /** 메뉴·대기실 화면 공통: 전체 화면, 픽셀 배경 씌우기, 연결 상태 표시. */
-final class MenuUi {
+public final class MenuUi {
     private MenuUi() {
     }
 
-    static void fullscreen(Activity a) {
+    public static void fullscreen(Activity a) {
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(a.getWindow(), a.getWindow().getDecorView());
         c.hide(WindowInsetsCompat.Type.systemBars());
         c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);

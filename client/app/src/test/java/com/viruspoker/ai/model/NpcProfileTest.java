@@ -78,4 +78,30 @@ public class NpcProfileTest {
         assertSame(NpcProfile.CIPHER, NpcProfile.firstAvailable(
                 Arrays.asList("cipher", "raven", "luke", "byte", "jet", "mocha")));
     }
+
+    @Test
+    public void codexMetadataProvidesCodeNamesKeywordsTacticalProfilesAndThreeCleanQuotes() {
+        String[] expectedCodes = {"CIPHER", "RAVEN", "LUKE", "BYTE", "JET", "MOCHA"};
+        Set<String> seenCodes = new HashSet<>();
+        for (int i = 0; i < NpcProfile.CATALOG.size(); i++) {
+            NpcProfile p = NpcProfile.CATALOG.get(i);
+            assertEquals(expectedCodes[i], p.codeName);
+            assertTrue(seenCodes.add(p.codeName));
+
+            assertEquals(3, p.keywords.size());
+            for (String kw : p.keywords) {
+                assertTrue("키워드는 #으로 시작해야 함: " + kw, kw != null && kw.startsWith("#") && kw.length() > 1);
+            }
+
+            assertTrue("전술 프로파일이 비어 있음: " + p.npcId,
+                    p.tacticalProfile != null && p.tacticalProfile.trim().length() >= 20);
+
+            assertEquals(3, p.signatureQuotes.size());
+            for (String quote : p.signatureQuotes) {
+                assertTrue(quote != null && !quote.trim().isEmpty());
+                assertTrue("도감 대표 대사에 치환 토큰이 남지 않아야 함: " + quote,
+                        !quote.contains("{claim}") && !quote.contains("{target}"));
+            }
+        }
+    }
 }
