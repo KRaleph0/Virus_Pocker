@@ -27,7 +27,7 @@
 | 블록 6 | 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리 | `docs/NPC_OPPONENT_DESIGN.md` 4.6절 | 완료 |
 | 블록 7 | 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
 | 블록 8 | 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설 | `docs/NPC_OPPONENT_DESIGN.md` 4.2, 5장 | 완료 |
-| 블록 9 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 | `docs/NPC_OPPONENT_DESIGN.md` 4.7절, `013` | 다음 작업 |
+| 블록 9 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 | `docs/NPC_OPPONENT_DESIGN.md` 4.7절, `013` | 완료 |
 | 블록 10 | 최종 NPC 6인 초상 에셋 교체 및 전 화면 시각 정합성 검수 (AI 에이전트) | `docs/NPC_OPPONENT_DESIGN.md` 4.4, 5장 | 대기 (원화 수령 시) |
 | 블록 11 | 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |
 
@@ -127,6 +127,9 @@
   - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`
   - `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`
   - `client/app/src/main/res/layout/activity_game.xml`
+  - `client/app/src/main/res/drawable/bg_transfer_slot.xml` (신설)
+  - `client/app/src/main/res/values/themes.xml`
+  - `client/app/src/test/java/com/viruspoker/game/SeatLayoutTest.java`
 - **구현 내용:**
   1. **픽셀 사이버 카드 뒷면 (`CardView.java`):** 회색 단색 + `?` 뒷면을 제거하고 픽셀 프레임(`frameNormal`) + 다크 네이비(`#121C26`) + 사이버 청록 내곽선(`#2B4C62`)·코너 도트 + 중앙 마름모/육각 코어 엠블럼을 렌더링한다. `width >= 28dp`에서는 `PixelFrame.draw` + 풀 디테일 및 뒷면 묶음(`count > 1`, 일반 관전 `hiddenHand`) 스택 두께·`×N` 배지를 그리고, `width < 28dp`에서는 **`PixelFrame.draw`를 호출하지 않고** Canvas 직접 1~1.5dp 외곽 보더 + 네이비 바탕 + 중앙 청록 마름모 코어만 그리는 경량 LOD 헬퍼를 공용 제공한다. 앞면 묶음(`count >= 4`) 3겹 확장 시 `48×48` 아트가 `2x→1x`로 축소되지 않게 스택 오프셋을 `2dp`(총 `<= 6dp`, 유효 폭 `>= 44dp`)로 제한한다.
   2. **상대 미니 손패 부채꼴 (`OpponentHandFanView.java`, `OpponentView.java`, `FirewallBadge.java`):** `"손패 10"` 텍스트 줄을 제거하고, 좌석 중단 좌측에 미니 카드 뒷면을 부채꼴(`-18° ~ +18°`)로 펼친 `OpponentHandFanView` + 장수 알약 배지(`10`, `32` 등)를 배치한다(`OpponentHandFanView`·`tableRow`·`OpponentView` `clipChildren=false` 유지). `1 <= handCount <= maxFanCards`는 실제 장수만큼 부채꼴을 그리고, `handCount >= 15`(2~4인전 초반)는 부채꼴 하단에 덱 두께 그림자(1~2겹)를 추가한다. `OpponentView`는 **① 상단 `SeatProfileView`(`MATCH_PARENT` · 가로 중앙 정렬 · 좌석 폭 비례 `name.maxWidth`) → ② 중단 `[OpponentHandFanView | QuarantineChips]` → ③ 하단 `[인라인 상태 배지(차례/고민/EX/방화벽) | DangerMeter]`(고정 높이 `13dp`)** 3단 구조로 설계해 높이 점프를 `0px`로 유지하고, `FirewallBadge.append`가 빈 버퍼에 `" · "`를 선행 삽입하던 버그(`sb.length() > 0` 조건 추가)를 수정한다.

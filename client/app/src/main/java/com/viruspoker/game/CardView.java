@@ -187,13 +187,21 @@ public class CardView extends View {
     protected void onDraw(Canvas canvas) {
         float inset = dp(2);
         float radius = dp(8);
-        // 묶음이면 뒤 카드들을 오른쪽 위로 살짝 비켜 그려 두께를 보여 준다 (최대 2장분)
-        int layers = card == null ? 0 : Math.min(count - 1, 2);
-        float off = dp(3);
+        // 묶음이면 뒤 카드들을 오른쪽 위로 살짝 비켜 그려 두께를 보여 준다 (최대 3장분)
+        int layers = exploit != null ? 0 : Math.min(Math.max(count - 1, 0), 3);
+        float off = layers >= 3 ? dp(2f) : dp(2.5f);
         boolean pixel = frameNormal.isAvailable();
         for (int k = layers; k >= 1; k--) {
-            rect.set(inset + k * off, inset, getWidth() - inset - (layers - k) * off, getHeight() - inset - k * off);
-            int back = darker(card.virus.color, 0.55f + 0.15f * (layers - k));
+            rect.set(inset + k * off, inset + (layers - k) * off,
+                    getWidth() - inset - (layers - k) * off, getHeight() - inset - k * off);
+            if (card == null) {
+                int shade = 0xFF081220;
+                int dimBorder = k == layers ? 0x881C6E8C : 0xAA26A6C9;
+                drawCyberBack(canvas, fill, rect, dp(1), pixel ? frameNormal : null, pixelScale,
+                        shade, 0x5500E5FF, dimBorder);
+                continue;
+            }
+            int back = darker(card.virus.color, 0.55f + 0.13f * (layers - k));
             if (pixel) {
                 drawPixelFace(canvas, frameNormal, back);
             } else {
@@ -210,7 +218,18 @@ public class CardView extends View {
             return;
         }
 
-        int face = card == null ? BACK_COLOR : card.virus.color;
+        if (card == null) {
+            PixelFrame frame = selected ? frameSelected : playable ? framePlayable : frameNormal;
+            int borderColor = selected ? SELECT_COLOR : playable ? PLAYABLE_COLOR : 0xFF29B6F6;
+            drawCyberBack(canvas, fill, rect, dp(1), pixel ? frame : null, pixelScale,
+                    0xFF0D1B2E, 0xFF00E5FF, borderColor);
+            if (count > 1) {
+                drawBackCountBadge(canvas);
+            }
+            return;
+        }
+
+        int face = card.virus.color;
         if (pixel) {
             // 상태는 테두리 색으로: 선택 = 금색, 낼 수 있음 = 파랑, 평소 = 검정
             drawPixelFace(canvas, selected ? frameSelected : playable ? framePlayable : frameNormal, face);
@@ -220,15 +239,6 @@ public class CardView extends View {
             stroke.setStrokeWidth(selected ? dp(3) : playable ? dp(2) : dp(1));
             stroke.setColor(selected ? SELECT_COLOR : playable ? PLAYABLE_COLOR : 0x66FFFFFF);
             canvas.drawRoundRect(rect, radius, radius, stroke);
-        }
-
-        if (card == null) {
-            text.clearShadowLayer();
-            text.setColor(0xFF90A4AE);
-            text.setTextAlign(Paint.Align.CENTER);
-            text.setTextSize(rect.height() * 0.38f);
-            canvas.drawText("?", rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text);
-            return;
         }
         // 카드 그림: 약자와 이름 사이 가운데, 픽셀이 고르게 보이도록 정수배로 확대
         Bitmap art = art(card.virus);
@@ -319,6 +329,119 @@ public class CardView extends View {
                 rect.right - PixelFrame.px(3, pixelScale), rect.bottom - PixelFrame.px(3, pixelScale));
         fill.setColor(fillColor);
         canvas.drawRect(inner, fill);
+    }
+
+    /** 뒷면 묶음 카드(관전 손패 등) 우하단에 장수 배지를 그린다. */
+    private void drawBackCountBadge(Canvas canvas) {
+        String label = "×" + count;
+        text.clearShadowLayer();
+        text.setTextSize(Math.max(dp(9), rect.height() * 0.21f));
+        text.setTextAlign(Paint.Align.CENTER);
+        float tw = text.measureText(label);
+        float bw = tw + dp(6);
+        float bh = text.getFontSpacing() + dp(1);
+        float pad = dp(4);
+        inner.set(rect.right - pad - bw, rect.bottom - pad - bh, rect.right - pad, rect.bottom - pad);
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(0xD907101C);
+        canvas.drawRoundRect(inner, dp(3), dp(3), fill);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(0xAA00E5FF);
+        canvas.drawRoundRect(inner, dp(3), dp(3), stroke);
+        text.setColor(0xFFE0F7FA);
+        canvas.drawText(label, inner.centerX(),
+                inner.centerY() - (text.descent() + text.ascent()) / 2f, text);
+    }
+
+    /**
+     * 사이버 픽셀 카드 뒷면을 그린다.
+     * 폭이 28dp 미만인 미니 카드에서는 9-패치 테두리가 내부를 가리지 않도록 캔버스 직선으로 LOD 처리한다.
+     */
+    public static void drawCyberBack(Canvas canvas, android.graphics.Paint paint, android.graphics.RectF rect,
+            float dp, PixelFrame frame, int pixelScale, int bgColor, int accentColor, int borderColor) {
+        boolean usePixelFrame = frame != null && frame.isAvailable() && rect.width() >= 28f * dp;
+        if (usePixelFrame) {
+            frame.draw(canvas, rect, pixelScale);
+            float l = rect.left + PixelFrame.px(3, pixelScale);
+            float t = rect.top + PixelFrame.px(4, pixelScale);
+            float r = rect.right - PixelFrame.px(3, pixelScale);
+            float b = rect.bottom - PixelFrame.px(3, pixelScale);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(bgColor);
+            canvas.drawRect(l, t, r, b, paint);
+            drawCyberBackDetail(canvas, paint, l, t, r, b, dp, accentColor, true);
+        } else {
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(bgColor);
+            canvas.drawRect(rect, paint);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            float sw = Math.max(1f, dp * 1.1f);
+            paint.setStrokeWidth(sw);
+            paint.setColor(borderColor);
+            float half = sw / 2f;
+            canvas.drawRect(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half, paint);
+            drawCyberBackDetail(canvas, paint, rect.left + dp * 1.5f, rect.top + dp * 1.5f,
+                    rect.right - dp * 1.5f, rect.bottom - dp * 1.5f, dp, accentColor, false);
+        }
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+    }
+
+    private static void drawCyberBackDetail(Canvas canvas, android.graphics.Paint paint,
+            float l, float t, float r, float b, float dp, int accentColor, boolean detailed) {
+        float w = r - l;
+        float h = b - t;
+        if (w <= 2f || h <= 2f) return;
+        float cx = (l + r) / 2f;
+        float cy = (t + b) / 2f;
+        int rgb = accentColor & 0x00FFFFFF;
+
+        if (detailed) {
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, dp * 0.75f));
+            paint.setColor(0x24000000 | rgb);
+            canvas.drawLine(l + w * 0.33f, t, l + w * 0.33f, b, paint);
+            canvas.drawLine(l + w * 0.67f, t, l + w * 0.67f, b, paint);
+            canvas.drawLine(l, t + h * 0.25f, r, t + h * 0.25f, paint);
+            canvas.drawLine(l, t + h * 0.50f, r, t + h * 0.50f, paint);
+            canvas.drawLine(l, t + h * 0.75f, r, t + h * 0.75f, paint);
+
+            float outPad = dp * 2.5f;
+            paint.setColor(0x88000000 | rgb);
+            paint.setStrokeWidth(Math.max(1f, dp));
+            canvas.drawRect(l + outPad, t + outPad, r - outPad, b - outPad, paint);
+
+            float inPad = dp * 4.5f;
+            if (w > inPad * 2 && h > inPad * 2) {
+                paint.setColor(0x38000000 | rgb);
+                canvas.drawRect(l + inPad, t + inPad, r - inPad, b - inPad, paint);
+            }
+
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(accentColor);
+            float dot = Math.max(1.5f, dp * 1.5f);
+            float dotPad = outPad + dp * 1.5f;
+            canvas.drawRect(l + dotPad, t + dotPad, l + dotPad + dot, t + dotPad + dot, paint);
+            canvas.drawRect(r - dotPad - dot, t + dotPad, r - dotPad, t + dotPad + dot, paint);
+            canvas.drawRect(l + dotPad, b - dotPad - dot, l + dotPad + dot, b - dotPad, paint);
+            canvas.drawRect(r - dotPad - dot, b - dotPad - dot, r - dotPad, b - dotPad, paint);
+        } else {
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, dp * 0.7f));
+            paint.setColor(0x44000000 | rgb);
+            canvas.drawRect(l + dp * 0.8f, t + dp * 0.8f, r - dp * 0.8f, b - dp * 0.8f, paint);
+        }
+
+        float core = Math.min(w, h) * (detailed ? 0.16f : 0.22f);
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        canvas.save();
+        canvas.rotate(45f, cx, cy);
+        paint.setColor(accentColor);
+        canvas.drawRect(cx - core, cy - core, cx + core, cy + core, paint);
+        float innerCore = core * 0.45f;
+        paint.setColor(0xFFD6FBFF);
+        canvas.drawRect(cx - innerCore, cy - innerCore, cx + innerCore, cy + innerCore, paint);
+        canvas.restore();
     }
 
     private static int darker(int color, float factor) {

@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 합의 및 명세 확정 (블록 9 구현 대상) |
+| 상태 | 완료 (블록 9 구현 및 검증 완료) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` (4.7절, 5장), `docs/AI_IMPLEMENTATION_PLAN.md` |
 
 ## 1. 배경 및 목적
@@ -33,8 +33,10 @@
 - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`
 - `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`
 - `client/app/src/main/res/layout/activity_game.xml`
+- `client/app/src/main/res/drawable/bg_transfer_slot.xml` (신설)
+- `client/app/src/main/res/values/themes.xml` (`ActionButton` 컴팩트 높이 조정)
 - `docs/requests/README.md`
-- 단위 테스트: `client/app/src/test/java/com/viruspoker/game/` 내 레이아웃·스케일·부채꼴·충돌 보정 단위 테스트 신설
+- 단위 테스트: `client/app/src/test/java/com/viruspoker/game/SeatLayoutTest.java` (2~6인 배치·스케일·부채꼴·충돌 보정 단위 테스트)
 
 ---
 

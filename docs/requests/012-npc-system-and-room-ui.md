@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1~8 구현 완료 · 블록 9는 요청서 `013` 참조 · 블록 10~11 예정) |
+| 상태 | 진행 중 (블록 1~9 구현 완료 · 블록 10~11 예정) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적
@@ -73,7 +73,7 @@
   - `AiSeatSheet`를 `stageWidth` 기반 5슬롯(`-2..+2`) 연속 2D 스케일 슬라이드 트랙(`CarouselStageView`)으로 개편해 드래그 추적, 탄성 복귀(Snap-back), 슬라이드 안착(Snap-to-card) 및 `◀`/`▶` 애니메이션(`CardView.isAnimated` 존중)을 제공한다.
 - **블록 8 (메인 화면 `NPC 도감` 메뉴 추가 및 전용 `NpcCodexActivity` 신설) — 구현 완료:**
   - `MainActivity`, `activity_main.xml`, `ai_menu_strings.xml`, `MenuUi.fullscreen`을 갱신해 4줄 메뉴(`NPC 도감` 3번째 배치)를 구성하고, `NpcProfile` 확장(`codeName`, `keywords`, `tacticalProfile`, `signatureQuotes`)과 `NpcCodexActivity`(`AndroidManifest.xml` 등록)를 신설했다.
-- **블록 9 (인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편) — 다음 작업:**
+- **블록 9 (인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편) — 구현 완료:**
   - 인게임 카드 뒷면(`CardView`), 상대 미니 손패 부채꼴(`OpponentHandFanView`), 미니 카드 스택형 격리소(`QuarantineChips`), 2~6인 반응형 좌석 배치(`GameActivity.positionSeats`), 사이버 테이블 매트(`TableMatDrawable`) 개편 명세는 `docs/requests/013-ingame-card-table-visual-overhaul.md`를 따른다.
 - **블록 10 (최종 NPC 6인 초상 에셋 교체 및 전 화면 · 관전 E2E 검수) — 대기 (원화 수령 시):**
   - 팀원으로부터 최종 초상 에셋 수령 시 1:1 리소스 교체를 수행하고, `SpectatorActivity` / `GameActivity` 관전 전체 흐름의 NPC 초상·성향 일관성 및 AI 메타 정보 비노출을 포함한 전 화면을 최종 검증한다.

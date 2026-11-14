@@ -113,6 +113,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private final GradientDrawable myTurnBg = new GradientDrawable();
     private ObjectAnimator myTurnPulse;
     private TextView statusText;
+    private View transferSlot;
     private TextView transferLabel;
     private CardView transferCard;
     private TextView resultText;
@@ -191,11 +192,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         enterFullscreen();
 
         safeArea = findViewById(R.id.safeArea);
+        safeArea.setBackground(new TableMatDrawable(this, getColor(R.color.table)));
         myTurnBadge = findViewById(R.id.myTurnBadge);
         myTurnBg.setCornerRadius(dp(3));
         myTurnBadge.setBackground(myTurnBg);
         PixelUi.boldText(myTurnBadge);
         statusText = findViewById(R.id.statusText);
+        transferSlot = findViewById(R.id.transferSlot);
         transferLabel = findViewById(R.id.transferLabel);
         transferCard = findViewById(R.id.transferCard);
         resultText = findViewById(R.id.resultText);
@@ -228,6 +231,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             // 관전 속마음은 본문 전체를 줄바꿈한다. 긴 내용은 스크롤해 테이블을 밀어 올리지 않는다.
             hintText.setMaxLines(Integer.MAX_VALUE);
             hintText.setEllipsize(null);
+            hintText.setGravity(android.view.Gravity.START);
             hintText.setTextSize(12);
             hintText.setIncludeFontPadding(false);
             android.view.ViewGroup hintParent = (android.view.ViewGroup) hintText.getParent();
@@ -268,9 +272,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         btnPass.setOnClickListener(v -> send(Action.peek()));
         logText.setOnClickListener(v -> overlay.showLog("진행 기록", new ArrayList<>(log)));
 
-        // 화면 크기가 정해지거나 바뀌면 좌석을 다시 배치
+        // 화면 크기나 중앙 패널 높이가 바뀌면 상단·측면 좌석 간격을 다시 맞춘다
         safeArea.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::positionSeats);
+        });
+        findViewById(R.id.centerPanel).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (t != ot || b != ob) safeArea.post(this::positionSeats);
         });
 
         online = isSpectator() || getIntent().getBooleanExtra(EXTRA_ONLINE, false);
@@ -816,45 +823,53 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void buildSeats() {
         int n = view.players.size();
+        SeatLayout.SeatSpec spec = SeatLayout.specFor(n);
         int[] angles = SeatLayout.anglesFor(n);
         for (int k = 0; k < n - 1; k++) {
             int id = (view.you + 1 + k) % n;
             OpponentView seat = new OpponentView(this);
             seat.setId(View.generateViewId());
+            seat.setPlayerCount(n);
             seat.setOnClickListener(v -> onSeatClick(id));
             safeArea.addView(seat, new ConstraintLayout.LayoutParams(
-                    ConstraintLayout.LayoutParams.WRAP_CONTENT, ConstraintLayout.LayoutParams.WRAP_CONTENT));
+                    Math.round(dp(spec.outerWidthDp)), ConstraintLayout.LayoutParams.WRAP_CONTENT));
             seats.put(id, seat);
             seatAngles.put(id, angles[k]);
         }
         safeArea.post(this::positionSeats);
     }
 
-    /** 테이블 중심을 둘러싼 타원 위에 상대를 앉힌다. 좌석 크기 여유를 빼고 가로/세로 반경을 잡는다. */
+    /** 테이블 중심을 둘러싼 타원 위에 상대를 앉힌다. 좌석 크기와 중앙 패널 간격을 반영해 겹침을 막는다. */
     private void positionSeats() {
         View center = findViewById(R.id.center);
+        View centerPanel = findViewById(R.id.centerPanel);
+        View myArea = findViewById(R.id.myArea);
         if (seats.isEmpty() || safeArea.getWidth() == 0) return;
+        int n = view != null ? view.players.size() : seats.size() + 1;
         int width = 0, height = 0;
         for (OpponentView seat : seats.values()) {
             width = Math.max(width, seat.getMeasuredWidth());
             height = Math.max(height, seat.getMeasuredHeight());
         }
-        float a = Math.max(0, safeArea.getWidth() / 2f - Math.max(dp(80), width / 2f) - dp(8));
-        // 좌석 밖으로 나오는 40dp 말풍선과 상단 상태 줄의 공간을 확보한다.
-        float profileTop = dp(74);
+        float a = Math.max(0, safeArea.getWidth() / 2f - Math.max(dp(72), width / 2f) - dp(8));
+        boolean panelVisible = centerPanel != null && centerPanel.getVisibility() == View.VISIBLE;
+        float panelTop = panelVisible ? centerPanel.getTop() : 0f;
+        // 상단 말풍선 공간을 확보하되, 1.15x 등 짧은 화면에서는 중앙 패널 위로 당겨 충돌을 막는다.
+        float profileTop = SeatLayout.profileTopPx(center.getTop(), panelTop, panelVisible,
+                height, dp(52), dp(30), dp(4));
         float b = Math.max(0, center.getTop() - height / 2f - profileTop);
+        float myAreaTop = myArea != null ? myArea.getTop() : 0f;
+        float wingY = SeatLayout.wingCenterY(n, profileTop, height, myAreaTop, dp(1));
+
         ConstraintSet set = new ConstraintSet();
         set.clone(safeArea);
         for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
             int angle = seatAngles.get(e.getKey());
-            // 북서·북·북동 프로필의 윗선을 맞춰 중앙 전달 카드 영역을 확보한다.
-            float verticalRadius = angle == 315 || angle == 45 ? b * (float) Math.sqrt(2) : b;
-            float[] circle = SeatLayout.toCircle(angle, a, verticalRadius);
-            set.constrainCircle(e.getValue().getId(), R.id.center, (int) circle[0], circle[1]);
-            // 좌우 좌석은 상단 세 좌석 아래에 둬 6인 테이블에서도 카드가 겹치지 않게 한다.
-            if (angle == 90 || angle == 270) {
-                set.setTranslationY(e.getValue().getId(), profileTop + height * 1.5f + dp(44) - center.getTop());
-            }
+            float[] radii = SeatLayout.ellipseRadii(angle, a, b, n);
+            float[] circle = SeatLayout.toCircle(angle, radii[0], radii[1]);
+            set.constrainCircle(e.getValue().getId(), R.id.center, Math.round(circle[0]), circle[1]);
+            set.setTranslationY(e.getValue().getId(),
+                    (angle == 90 || angle == 270) ? (wingY - center.getTop()) : 0f);
         }
         set.applyTo(safeArea);
     }
@@ -1039,10 +1054,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (!isSpectator() && v.canPlay()) showTurnBadge("▶ 내 차례", GameColors.TURN);
         else if (!isSpectator() && v.canRespond()) showTurnBadge("▶ 응답할 차례", GameColors.HOLDING);
         else showTurnBadge(null, 0);
-        SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전" : "나") + " · 손패 " + me.handCount);
+        SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전 · " : "") + "손패 " + me.handCount);
         FirewallBadge.append(this, info, me, myInfo.getTextSize());
-        myInfo.setText(info.append(" · 격리소"));
-        QuarantineChips.bind(myQuarantine, me, 22);
+        myInfo.setText(info);
+        QuarantineChips.bind(myQuarantine, me, 20, 28, 96);
         myDanger.setLevel(DangerMeter.levelOf(me));
 
         // 패배 직전 경고: 같은 종류 3장 / 7종 수집
@@ -1117,9 +1132,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 case "CARD_PASSED": {
                     int s = e.i("sender");
                     int r = e.i("receiver");
-                    View from = s == view.you ? handView : seatView(s);
+                    View from = handAnchorView(s);
+                    View to = handAnchorView(r);
+                    float endScale = r == view.you ? 0.85f : 0.45f;
                     pre.add(TableFx.together(fx.pulse(seatView(s), SENDER_COLOR),
-                            fx.flyCard(from, seatView(r), null, 0.85f, 560)));
+                            fx.flyCard(from, to, null, endScale, 560)));
                     GameEvent next = i + 1 < es.size() ? es.get(i + 1) : null;
                     if (next != null && next.kind.equals("FIREWALL_TRIGGERED")) {
                         // 방화벽: 받는 자리에서 카드가 공개되고 낸 사람에게 되돌아간다
@@ -1128,7 +1145,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                         pre.add(TableFx.together(done -> fx.sprite(held[0], FxSprite.FIREWALL, 120, false, true).run(done),
                                 fx.banner(nameOf(r) + " 방화벽 차단!", "카드를 공개하고 " + nameOf(s) + "에게 반송",
                                         GOOD_COLOR, 700)));
-                        pre.add(fx.flyGhost(held, seatView(s), 0.85f, 450));
+                        pre.add(fx.flyGhost(held, handAnchorView(s), s == view.you ? 0.85f : 0.45f, 450));
                         i++;
                     } else {
                         pre.add(fx.pulse(seatView(r), RECEIVER_COLOR));
@@ -1160,8 +1177,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 case "CARD_QUARANTINED": {
                     int q = e.i("player");
                     Card card = e.card("card");
-                    View from = hotfixFrom >= 0 ? quarantineView(hotfixFrom) : transferCard;
-                    if (from == transferCard) {
+                    View from = hotfixFrom >= 0 ? quarantineView(hotfixFrom) : transferSlot;
+                    if (from == transferSlot) {
                         pre.add(TableFx.instant(() -> transferCard.setVisibility(View.INVISIBLE)));
                     }
                     pre.add(fx.flyCard(from, quarantineView(q), card, 0.45f, 560));
@@ -1212,15 +1229,19 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     break;
                 }
                 case "P2P_SHARED": {
-                    List<View> holders = new ArrayList<>(seats.values());
+                    List<View> holders = new ArrayList<>();
+                    for (OpponentView seat : seats.values()) {
+                        holders.add(seat.handAnchor());
+                    }
                     if (!isSpectator()) holders.add(handView);
                     pre.add(fx.shuffleHands(holders, isSpectator() ? null : handView));
                     break;
                 }
                 case "SYSTEM_RESTORED": {
                     int p = e.i("player");
-                    View to = p == view.you ? handView : seatView(p);
-                    pre.add(TableFx.together(fx.flyCard(quarantineView(p), to, e.card("card"), 1f, 600),
+                    View to = handAnchorView(p);
+                    float endScale = p == view.you ? 1f : 0.45f;
+                    pre.add(TableFx.together(fx.flyCard(quarantineView(p), to, e.card("card"), endScale, 600),
                             fx.floatText(quarantineView(p), "격리소 → 손패", Exploit.SYSTEM_RESTORE.color)));
                     break;
                 }
@@ -1253,10 +1274,22 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         return view != null && id == view.you ? myProfile : seats.get(id);
     }
 
-    /** 카드가 빨려 들어갈 격리소 자리 (나는 내 격리소 칩 줄, 비어 있으면 내 정보 줄). */
+    /** 카드가 오가는 손패 자리 (나는 부채꼴 손패, 상대는 미니 손패 팬). */
+    private View handAnchorView(int id) {
+        if (view != null && id == view.you) return handView;
+        OpponentView seat = seats.get(id);
+        if (seat == null) return null;
+        View anchor = seat.handAnchor();
+        return anchor.getWidth() > 0 ? anchor : seat;
+    }
+
+    /** 카드가 빨려 들어갈 격리소 자리 (나는 내 격리소 카드 줄, 상대는 좌석 내 격리소 영역). */
     private View quarantineView(int id) {
         if (view != null && id == view.you) return myQuarantine.getWidth() > 0 ? myQuarantine : myInfo;
-        return seats.get(id);
+        OpponentView seat = seats.get(id);
+        if (seat == null) return null;
+        View anchor = seat.quarantineAnchor();
+        return anchor.getWidth() > 0 ? anchor : seat;
     }
 
     // ---- 익스플로잇 ----

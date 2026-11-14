@@ -33,10 +33,10 @@ public class HandView extends FrameLayout {
     private static final float MAX_STEP_DEG = 6f;      // 이웃 카드 사이 최대 기울기 차이
     private static final float MAX_SPREAD_DEG = 36f;   // 양 끝 카드 사이 최대 기울기 차이
     private static final float MAX_GAP_RATIO = 0.8f;   // 묶음이 적을 때 최대 간격 (카드 폭 대비)
-    private static final float ARC_DROP_DP = 10;       // 양 끝 카드가 가운데보다 내려가는 정도
+    private static final float ARC_DROP_DP = 7;        // 양 끝 카드가 가운데보다 내려가는 정도
     private static final float SELECT_LIFT_DP = 40;
     private static final float SELECT_SCALE = 1.45f;
-    private static final float BOTTOM_PAD_DP = 4;
+    private static final float BOTTOM_PAD_DP = 2;
     private static final long MOVE_MS = 180;
 
     /** 같은 종류 카드 묶음. 탭하면 그중 첫 장을 고른 것으로 본다 (같은 종류는 어느 장이든 같다). */
@@ -128,7 +128,7 @@ public class HandView extends FrameLayout {
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        int h = (int) (dp(CARD_H_DP) + dp(ARC_DROP_DP) + dp(BOTTOM_PAD_DP) + dp(6));
+        int h = (int) (dp(CARD_H_DP) + dp(ARC_DROP_DP) + dp(BOTTOM_PAD_DP) + dp(1));
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(resolveSize(h, heightSpec), MeasureSpec.EXACTLY));
     }
 

@@ -31,6 +31,8 @@ public final class SeatProfileView extends LinearLayout {
     private ObjectAnimator pulse;
     private boolean thinking;
     private boolean centerIdentity;
+    private int numPlayers = 6;
+    private int identityMaxWidthDp = 84;
 
     public SeatProfileView(Context context) { this(context, null); }
     public SeatProfileView(Context context, AttributeSet attrs) {
@@ -55,8 +57,8 @@ public final class SeatProfileView extends LinearLayout {
                 setMeasuredDimension(MeasureSpec.getSize(widthSpec), 0);
                 android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
                 float tableWidth = Math.min(metrics.widthPixels, metrics.heightPixels * 16f / 9f);
-                // 6인 테이블의 상단 세 좌석 간격을 고려해 작은 화면에서는 폭을 줄인다.
-                int width = Math.max(dp(112), Math.min(dp(176), (int) (tableWidth / 4)));
+                // 인원수별 상단 좌석 간격을 고려해 말풍선 최대 폭을 맞춘다.
+                int width = com.viruspoker.game.SeatLayout.bubbleWidthPx(tableWidth, numPlayers, metrics.density);
                 // 좁은 테이블에서도 상단 세 말풍선 사이 간격과 본문 읽기 크기를 함께 확보한다.
                 float textSize = width < dp(168) ? 10f : 11f;
                 if (Math.abs(bubble.getTextSize() - textSize * metrics.scaledDensity) > 0.5f) {
@@ -100,9 +102,34 @@ public final class SeatProfileView extends LinearLayout {
         subtitle.setSingleLine(true);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         subtitle.setIncludeFontPadding(false);
-        subtitle.setMinimumHeight(dp(14));
+        subtitle.setMinimumHeight(dp(12));
         subtitle.setVisibility(GONE);
         addView(subtitle, new LayoutParams(-1, LayoutParams.WRAP_CONTENT));
+        setClipChildren(false);
+        setClipToPadding(false);
+    }
+
+    /** 인원수별 말풍선 최대 폭과 이름 최대 폭을 한 번에 설정한다. */
+    public void setPlayerCount(int numPlayers) {
+        this.numPlayers = Math.max(2, Math.min(6, numPlayers));
+        setIdentityMaxWidthDp(com.viruspoker.game.SeatLayout.specFor(this.numPlayers).nameMaxWidthDp);
+        requestLayout();
+    }
+
+    /** 상단 행 좌석 수(1~3)에 맞춰 말풍선 폭 규격을 맞춘다. */
+    public void setTopRowSeats(int topRowSeats) {
+        this.numPlayers = topRowSeats <= 1 ? 2 : (topRowSeats == 2 ? 5 : 6);
+        requestLayout();
+    }
+
+    /** 상대 좌석 카드의 이름 최대 폭(dp)을 설정한다. */
+    public void setIdentityMaxWidthDp(int maxWidthDp) {
+        if (this.identityMaxWidthDp == maxWidthDp) return;
+        this.identityMaxWidthDp = maxWidthDp;
+        if (centerIdentity) {
+            name.setMaxWidth(dp(identityMaxWidthDp));
+            identity.requestLayout();
+        }
     }
 
     /** 상대 좌석 카드처럼 부제와 함께 초상화+이름 행을 가로 가운데로 맞춘다. */
@@ -111,7 +138,7 @@ public final class SeatProfileView extends LinearLayout {
         centerIdentity = center;
         if (center) {
             identity.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-            name.setMaxWidth(dp(84));
+            name.setMaxWidth(dp(identityMaxWidthDp));
             name.setLayoutParams(new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         } else {
             identity.setLayoutParams(new LayoutParams(-1, LayoutParams.WRAP_CONTENT));

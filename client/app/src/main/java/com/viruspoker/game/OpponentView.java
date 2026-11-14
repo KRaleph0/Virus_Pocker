@@ -1,23 +1,29 @@
 package com.viruspoker.game;
 
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
-import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.viruspoker.ai.game.SeatProfileView;
 import com.viruspoker.model.GameView;
 import com.viruspoker.model.SeatInfo;
-import com.viruspoker.ai.game.SeatProfileView;
 
-/** 상대 플레이어 압축 표시: 이름, 손패 수 + 익스플로잇·방화벽 표시(한 줄), 격리소 칩, 위험도. 탭하면 상세 보기 또는 대상 선택. */
+/**
+ * 상대 플레이어 좌석 뷰: 3단 압축 구조.
+ * 상단(프로필/이름/말풍선) → 중단(미니 손패 팬 | 미니 격리소 카드 스택) → 하단(턴·EX·방화벽 상태 + 위험도 게이지).
+ */
 public class OpponentView extends LinearLayout {
     private static final int BG_COLOR = 0xE61E2A33;
     private static final int IDLE_STROKE = 0xFF455A64;
@@ -26,8 +32,11 @@ public class OpponentView extends LinearLayout {
     private static final int SELECTABLE_STROKE = 0xFF66BB6A;
 
     private final SeatProfileView profile;
-    private final TextView info;
+    private final LinearLayout tableRow;
+    private final OpponentHandFanView handFan;
     private final LinearLayout chips;
+    private final LinearLayout footerRow;
+    private final TextView info;
     private final DangerMeter danger;
     private final GradientDrawable bg = new GradientDrawable();
     /** 픽셀 UI 좌석 테두리 (팩이 없으면 null → 단색 테두리) — 상태별로 미리 만들어 둔다. */
@@ -35,17 +44,15 @@ public class OpponentView extends LinearLayout {
     private final boolean pixel;
     /** 상태 테두리 — 픽셀 패널 색만으로는 눈에 잘 안 띄어 굵게 덧그린다. */
     private final Glow glow;
+    private SeatLayout.SeatSpec spec = SeatLayout.specFor(4);
 
     public OpponentView(Context context) {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        int pad = dp(6);
-        setPadding(pad, dp(4), pad, dp(4));
-        setMinimumWidth(dp(112));
-        // 프로필 말풍선이 좌석 위쪽 바깥으로 삐져나와 그려진다
         setClipChildren(false);
         setClipToPadding(false);
+
         bg.setColor(BG_COLOR);
         bg.setCornerRadius(dp(10));
         for (PixelUi.SeatTone tone : PixelUi.SeatTone.values()) {
@@ -53,10 +60,10 @@ public class OpponentView extends LinearLayout {
         }
         pixel = pixelBg[0] != null;
         if (pixel) {
-            int p = dp(10);
-            setPadding(p, dp(4), p, dp(4));
+            setPadding(dp(8), dp(3), dp(8), dp(3));
             setBackground(pixelBg[0]);
         } else {
+            setPadding(dp(6), dp(3), dp(6), dp(3));
             setBackground(bg);
         }
 
@@ -64,27 +71,77 @@ public class OpponentView extends LinearLayout {
 
         profile = new SeatProfileView(context);
         profile.setCenterIdentity(true);
-        addView(profile, new LayoutParams(dp(112), LayoutParams.WRAP_CONTENT));
+        addView(profile, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        info = new TextView(context);
-        info.setTextColor(0xFFB0BEC5);
-        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        info.setIncludeFontPadding(false);
-        info.setSingleLine(true);
-        addView(info, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(16)));
+        tableRow = new LinearLayout(context);
+        tableRow.setOrientation(HORIZONTAL);
+        tableRow.setGravity(Gravity.CENTER_VERTICAL);
+        tableRow.setClipChildren(false);
+        tableRow.setClipToPadding(false);
+        handFan = new OpponentHandFanView(context);
+        tableRow.addView(handFan, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         chips = new LinearLayout(context);
         chips.setOrientation(HORIZONTAL);
-        chips.setMinimumHeight(dp(16));
-        LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(2);
-        addView(chips, lp);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        chips.setClipChildren(false);
+        chips.setClipToPadding(false);
+        LayoutParams clp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(4);
+        tableRow.addView(chips, clp);
+
+        LayoutParams rowLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(2);
+        addView(tableRow, rowLp);
+
+        footerRow = new LinearLayout(context);
+        footerRow.setOrientation(HORIZONTAL);
+        footerRow.setGravity(Gravity.CENTER_VERTICAL);
+        footerRow.setMinimumHeight(dp(13));
+
+        info = new TextView(context);
+        info.setTextColor(0xFFB0BEC5);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        info.setIncludeFontPadding(false);
+        info.setSingleLine(true);
+        info.setEllipsize(TextUtils.TruncateAt.END);
+        footerRow.addView(info, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
 
         // 격리소 위험도 — 카드가 들어오면 차오른다
         danger = new DangerMeter(context);
-        LayoutParams dlp = new LayoutParams(dp(96), dp(5));
-        dlp.topMargin = dp(3);
-        addView(danger, dlp);
+        LayoutParams dlp = new LayoutParams(dp(40), dp(5));
+        dlp.leftMargin = dp(4);
+        footerRow.addView(danger, dlp);
+
+        LayoutParams flp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        flp.topMargin = dp(2);
+        addView(footerRow, flp);
+
+        setPlayerCount(4);
+    }
+
+    /** 인원수(2~6명)에 맞춰 좌석 폭·손패 팬·격리소 미니 카드·말풍선 규격을 일괄 적용한다. */
+    public void setPlayerCount(int numPlayers) {
+        this.spec = SeatLayout.specFor(Math.max(2, Math.min(6, numPlayers)));
+        int outerW = dp(spec.outerWidthDp);
+        setMinimumWidth(outerW);
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp != null && lp.width != outerW) {
+            lp.width = outerW;
+            setLayoutParams(lp);
+        }
+        profile.setPlayerCount(spec.numPlayers);
+        handFan.setSpec(spec);
+    }
+
+    /** 비행/흔들림 연출용 손패 팬 앵커 뷰를 돌려준다. */
+    public View handAnchor() {
+        return handFan;
+    }
+
+    /** 비행 연출용 격리소 스택 앵커 뷰를 돌려준다. */
+    public View quarantineAnchor() {
+        return chips;
     }
 
     /**
@@ -93,14 +150,22 @@ public class OpponentView extends LinearLayout {
      * @param selectable 내가 카드를 줄/넘길 대상으로 고를 수 있음
      */
     public void bind(String displayName, GameView.PlayerView p, boolean active, boolean holding, boolean selectable) {
-        String status = holding ? " · 고민 중" : active ? " · 차례" : "";
-        // 손패 수 뒤에 익스플로잇 보유(종류는 비공개)·방화벽 설치를 붙인다 — 둘 다 공개 정보
-        SpannableStringBuilder sb = new SpannableStringBuilder("손패 " + p.handCount + status);
-        if (p.hasExploit) tag(sb, "EX", 0xFFB388FF);
+        handFan.bind(p.handCount, active, holding);
+
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        if (holding) {
+            tag(sb, "고민 중", 0xFFFFD54F);
+        } else if (active) {
+            tag(sb, "차례", 0xFF40E0FF);
+        }
+        if (p.hasExploit) {
+            tag(sb, "EX", 0xFFB388FF);
+        }
         FirewallBadge.append(getContext(), sb, p, info.getTextSize());
         info.setText(sb);
+
         danger.setLevel(DangerMeter.levelOf(p));
-        QuarantineChips.bind(chips, p, 16);
+        QuarantineChips.bind(chips, p, spec.chipCardWidthDp, spec.chipCardHeightDp, spec.chipsMaxRowWidthDp);
 
         if (selectable) glow.show(GameColors.TARGET, true);
         else if (holding) glow.show(GameColors.HOLDING, false);
@@ -129,7 +194,7 @@ public class OpponentView extends LinearLayout {
     public void stopProfileAnimation() { profile.stopAnimation(); }
 
     private static void tag(SpannableStringBuilder sb, String text, int color) {
-        sb.append(" · ");
+        if (sb.length() > 0) sb.append(" · ");
         int start = sb.length();
         sb.append(text);
         sb.setSpan(new ForegroundColorSpan(color), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

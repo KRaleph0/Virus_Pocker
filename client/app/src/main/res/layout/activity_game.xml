@@ -52,11 +52,19 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent">
 
-            <com.viruspoker.game.CardView
-                android:id="@+id/transferCard"
-                android:layout_width="52dp"
-                android:layout_height="74dp"
-                android:layout_marginEnd="8dp" />
+            <FrameLayout
+                android:id="@+id/transferSlot"
+                android:layout_width="56dp"
+                android:layout_height="78dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_transfer_slot"
+                android:padding="2dp">
+
+                <com.viruspoker.game.CardView
+                    android:id="@+id/transferCard"
+                    android:layout_width="52dp"
+                    android:layout_height="74dp" />
+            </FrameLayout>
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -66,13 +74,13 @@
 
                 <TextView
                     android:id="@+id/transferLabel"
-                    android:layout_width="250dp"
+                    android:layout_width="236dp"
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:maxLines="2"
                     android:ellipsize="end"
                     android:textColor="@color/text"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
 
                 <TextView
                     android:id="@+id/resultText"
@@ -207,7 +215,7 @@
             android:orientation="vertical"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:paddingBottom="6dp"
+            android:paddingBottom="4dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/exploitSlot"
             app:layout_constraintStart_toEndOf="@id/myProfile">
@@ -216,6 +224,8 @@
                 android:id="@+id/hintText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textColor="@color/hint"
@@ -223,19 +233,22 @@
                 android:textStyle="bold" />
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
                 android:layout_marginTop="2dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/myInfo"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:layout_marginEnd="6dp"
                     android:maxLines="1"
+                    android:maxWidth="136dp"
                     android:ellipsize="end"
                     android:textColor="@color/text"
                     android:textSize="12sp" />
@@ -243,7 +256,10 @@
                 <LinearLayout
                     android:id="@+id/myQuarantine"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
+                    android:layout_height="30dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal" />
 
                 <!-- 격리소 위험도 (같은 종류 4장 / 8종 중 가까운 쪽) -->
@@ -267,11 +283,12 @@
             <TextView
                 android:id="@+id/myWarning"
                 android:layout_width="match_parent"
-                android:layout_height="18dp"
+                android:layout_height="15dp"
+                android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textColor="@color/danger"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <!-- 부채꼴 손패. 고른 카드는 위 힌트 줄까지 떠오른다 -->
