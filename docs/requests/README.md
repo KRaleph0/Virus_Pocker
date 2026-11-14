@@ -19,4 +19,5 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 009 | AI 도감 및 페르소나 안내 화면 추가 (4-8a) | semplicevita | semplicevita | 완료 (012로 대체) |
 | 010 | AI 기기 전적 집계 및 Vertex AI 모델 라우팅 사양 | semplicevita | semplicevita | 완료 (전적 UI는 012로 비노출, 라우팅은 유지) |
 | 011 | 메인 화면 AI 메뉴 진입 분리 | semplicevita | semplicevita, KRaleph0 | 완료 (메뉴명은 012로 갱신) |
-| 012 | 고정 6인 NPC 대전 상대 전환 및 대기실·인게임 UI 개편 | semplicevita | semplicevita, KRaleph0 | 진행 중 (블록 1~5) |
+| 012 | 고정 6인 NPC 대전 상대 전환 및 대기실·인게임 UI 개편 | semplicevita | semplicevita, KRaleph0 | 진행 중 (블록 1~8 완료 · 블록 9는 013 참조) |
+| 013 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 (블록 9) | semplicevita | semplicevita, KRaleph0 | 합의 및 명세 확정 |
