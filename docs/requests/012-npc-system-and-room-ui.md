@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1~6 구현 완료 · 블록 7 대기) |
+| 상태 | 진행 중 (블록 1~6 구현 완료 · 블록 7~10 확장 계획 반영) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적
@@ -18,8 +18,9 @@
    - `lobby.py`의 `_auto_play()`에서 `bot.decide(room.game.view(seat), self.rng)`를 직접 호출하던 부분을 `self.hooks.decide_auto_play(room, seat)`로 위임한다 (`NullHooks`는 기존 `bot.decide` 그대로 호출하여 인간 이탈 봇 동작을 100% 보존하고, `AiLobbyHooks`는 NPC 좌석일 때 `npc_bot.decide`와 NPC 대사 이벤트를 적용).
    - `seat.py`, `hooks.py`에 `npc_id` 필드를 도입하고 한 방 내 동일 `npc_id` 중복 추가를 차단하며, 고정 NPC 이름을 그대로 사용한다.
    - 애플리케이션 자체의 `RPM`, `RPD`, `per_game` 누적 호출 제한과 `LIMIT` 전환을 제거한다.
-2. **메인 화면 메뉴 (`client/.../menu/MainActivity.java`, `res/values/strings.xml`)**:
-   - 기존 `AI 등록 · 도감` 메뉴 및 팝업 버튼 명칭을 **`AI 등록 · 연결 현황`**(`내 AI 지갑` / `AI 연결 현황`)으로 변경한다.
+2. **메인 화면 메뉴 및 전용 `NPC 도감` (`client/.../menu/MainActivity.java`, `MenuUi.java`, `res/layout/activity_main.xml`, `res/values/ai_menu_strings.xml`, `ai/codex/NpcCodexActivity.java`, `AndroidManifest.xml`)**:
+   - 기존 `AI 등록 · 도감` 메뉴 및 팝업 버튼 명칭을 **`AI 등록 · 연결 현황`**(`내 AI 지갑` / `AI 연결 현황`)으로 변경한다 (`블록 3`).
+   - `블록 8`에서 왼쪽 메뉴 순서를 `게임하기` → `튜토리얼` → **`NPC 도감`** → `AI 등록 · 연결 현황` 4줄로 개편(`24sp`, `1.15x` 배율 대응)하고 `NpcCodexActivity`를 신설·등록하며, `MenuUi.fullscreen(Activity)`를 타 패키지에서도 재사용할 수 있도록 공개 메서드로 연다.
 3. **대기실 화면 (`client/.../menu/RoomActivity.java`, `res/layout/activity_room.xml`, `ai/lobby/AiSeatSheet.java`)**:
    - 대기실 상단에 본인 지갑의 활성 실행 연결(`credential_id + model_key`)을 원탭으로 전환하는 인라인 선택 칩 바를 배치한다.
    - 대기실 좌석 카드를 `+ NPC 추가 (캐릭터 선택)` 및 배치된 NPC의 `초상 + 고정 이름 + 성향` 표시로 개편하고, 예상 대기 시간 안내 문구를 제거한다.
@@ -68,5 +69,11 @@
   - 서버 `runner.py`에서 `SPEED_DEMON`(`번개 두뇌`) 칭호를 제거하고 `SHARP_DETECTIVE`를 `"거짓말 탐지기"`로 순화하며, `hooks.py`의 기본 판단 라벨을 `"마지막 속마음"`으로 변경한다.
   - 클라이언트 결산 진입/화면 명칭을 `"NPC 결산 보기"` / `"NPC 대국 결산"` / `"NPC별 대국 기록"`으로 개편하고, `AiResultActivity` 좌석 카드 본문에는 `NPC 초상 + 고정 이름 · 성향 + 블러핑/의심 성적 + 속마음`만 표시한다.
   - 소유자 전용 AI 통계(호출 횟수·평균 응답 시간·토큰 사용량)는 결산 화면 하단 접이식 `[내 AI 사용량 상세 보기 ▾]`(기본 접힘) 영역으로 분리해 은닉한다.
-- **블록 7 (관전 정합성 및 최종 마감) — 다음 작업:**
-  - `SpectatorActivity` / `GameActivity` 관전 흐름 전반의 NPC 초상·성향 일관성 및 AI 메타 정보 비노출을 검증하고, 아티스트 최종 초상 에셋 수령 시 1:1 리소스 교체로 마감한다.
+- **블록 7 (대기실 NPC 캐러셀 `AiSeatSheet` 인터랙티브 스와이프 · 전환 애니메이션 고도화) — 다음 작업:**
+  - `AiSeatSheet`를 `stageWidth` 기반 5슬롯(`-2..+2`) 연속 2D 스케일 슬라이드 트랙(`CarouselStageView`)으로 개편해 드래그 추적, 탄성 복귀(Snap-back), 슬라이드 안착(Snap-to-card) 및 `◀`/`▶` 애니메이션(`CardView.isAnimated` 존중)을 제공한다.
+- **블록 8 (메인 화면 `NPC 도감` 메뉴 추가 및 전용 `NpcCodexActivity` 신설) — 대기:**
+  - `MainActivity`, `activity_main.xml`, `ai_menu_strings.xml`, `MenuUi.fullscreen`을 갱신해 4줄 메뉴(`NPC 도감` 3번째 배치)를 구성하고, `NpcProfile` 확장(`codeName`, `keywords`, `tacticalProfile`, `signatureQuotes`)과 `NpcCodexActivity`(`AndroidManifest.xml` 등록)를 신설한다.
+- **블록 9 (최종 NPC 6인 초상 에셋 교체 및 전 화면 · 관전 E2E 검수) — 대기:**
+  - 팀원으로부터 최종 초상 에셋 수령 시 1:1 리소스 교체를 수행하고, `SpectatorActivity` / `GameActivity` 관전 전체 흐름의 NPC 초상·성향 일관성 및 AI 메타 정보 비노출을 포함한 전 화면을 최종 검증한다.
+- **블록 10 (사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감) — 대기:**
+  - 실플레이 피드백 반영 및 전체 테스트 통과 후 프로젝트를 최종 마감한다.

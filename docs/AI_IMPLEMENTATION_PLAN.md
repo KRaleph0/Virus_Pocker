@@ -91,34 +91,34 @@
 
 #### 블록 7: 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 (A안)
 - **대상 파일:**
-  - `client/app/src/main/java/com/viruspoker/ai/lobby/AiSeatSheet.java` (필요 시 `AiSeatSelection.java`)
+  - `client/app/src/main/java/com/viruspoker/ai/lobby/AiSeatSheet.java`, `AiSeatSelection.java`
   - `client/app/src/test/java/com/viruspoker/ai/lobby/AiSeatSelectionTest.java`
 - **구현 내용:**
-  1. `AiSeatSheet`의 정적 3카드 교체 구조를 **`FrameLayout` 기반 5슬롯(`k ∈ {-2, -1, 0, +1, +2}`) 연속 2D 스케일 슬라이드 스테이지(`CarouselStageView`)**로 전환한다.
-  2. **실시간 드래그 추적 (`ACTION_MOVE`):** 손가락 이동 거리(`progress = dx / stepX`)에 맞춰 각 슬롯의 상대 위치 `pos = k + progress`를 기준으로 가로 이동(`translationX`), 크기(`scaleX`/`scaleY`: 중앙 `1.0` ↔ 좌우 미리보기 `0.62~0.66`), 투명도(`alpha`), 상세 문구(`badge`·`trait`·`intro`) 페이드가 매 프레임 연속 보간되어 "카드가 넘어갈랑 말랑 하는" 손맛을 구현한다. 한 칸 이상(`|progress| ≥ 1.0`) 계속 끌면 포커스를 즉시 한 칸 시프트해 연속 넘김을 지원한다.
+  1. `AiSeatSheet`의 정적 3카드 교체 구조를 **`FrameLayout` 기반 5슬롯(`k ∈ {-2, -1, 0, +1, +2}`) 연속 2D 스케일 슬라이드 스테이지(`CarouselStageView`)**로 전환한다 (`stageWidth` 실측 폭 비율로 `cardWidth`/`stepX` 동적 계산, 슬롯 내부 `minLines = 2` 및 `noticeView` 1줄 자리 유지로 드래그 중 높이 출렁임 방지).
+  2. **실시간 드래그 추적 (`ACTION_MOVE`):** 손가락 이동 거리(`progress = dx / stepX`)에 맞춰 각 슬롯의 상대 위치 `pos = k + progress`를 기준으로 가로 이동(`translationX`), 크기(`scaleX`/`scaleY`: 중앙 `1.0` ↔ 좌우 미리보기 `0.64`), 투명도(`alpha`), 상세 문구(`badge`·`trait`·`intro`) 페이드가 매 프레임 가볍게 보간(인덱스 확정 시에만 이미지/배경 바인딩, `|pos| < 0.5f` 경계 교차 시에만 톤 교체)된다. 한 칸 이상(`|progress| ≥ 1.0`) 계속 끌면 포커스를 즉시 한 칸 시프트해 연속 넘김을 지원하며, 도중 `"room"` 브로드캐스트가 와도 드래그/애니메이션을 끊지 않는다.
   3. **탄성 복귀(Snap-back) vs 넘김 확정(Snap-to-card) (`ACTION_UP`):**
      - `|progress| < 0.30`이고 Fling 속도가 낮으면 `progress → 0.0`(`180~220ms`, `DecelerateInterpolator`)으로 원래 자리에 부드럽게 복귀한다.
-     - `|progress| ≥ 0.30`이거나 Fling 속도가 충분하면 남은 거리 비례(`140~230ms`)로 `progress → ±1.0`까지 슬라이드한 뒤 `selection.movePrev/Next()` 및 `progress = 0`으로 점프 없이 안착한다.
-  4. **`◀` / `▶` 화살표 버튼 및 좌우 미리보기 탭 연동:** 버튼 클릭이나 미리보기 카드 탭 시에도 즉시 텍스트만 바꾸지 않고 동일한 `220ms` 슬라이드 애니메이션(`0.0 → ±1.0`)을 재생한다 (`Settings.animations` 꺼짐 시에만 즉시 전환).
-- **완료 조건:** Android JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 드래그 중간 프레임(`progress ≈ ±0.40`) 및 전환 완료 화면 캡처 검수 통과.
+     - `|progress| ≥ 0.30`이거나 `VelocityTracker` Fling 속도(`≥ dp(500)/s`, 진행 방향 일치)가 충분하면 남은 거리 비례(`140~230ms`)로 `progress → ±1.0`까지 슬라이드한 뒤 `selection.movePrev/Next()` 및 `progress = 0`으로 점프 없이 안착한다.
+  4. **`◀` / `▶` 화살표 버튼 및 좌우 미리보기 탭 연동:** 버튼 클릭이나 미리보기 카드 탭 시에도 즉시 텍스트만 바꾸지 않고 동일한 `220ms` 슬라이드 애니메이션(`0.0 → ±1.0`)을 재생한다 (`CardView.isAnimated(context)` 꺼짐 시에만 즉시 전환).
+- **완료 조건:** 순수 보간/임계치 계산 단위 테스트 포함 Android JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 드래그 중간 프레임(`progress ≈ ±0.40`) 및 전환 완료 화면 캡처 검수 통과.
 
 #### 블록 8: 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설
 - **대상 파일:**
-  - `client/app/src/main/java/com/viruspoker/menu/MainActivity.java`, `res/layout/activity_main.xml`, `res/values/ai_menu_strings.xml`
+  - `client/app/src/main/java/com/viruspoker/menu/MainActivity.java`, `MenuUi.java`, `res/layout/activity_main.xml`, `res/values/ai_menu_strings.xml`
   - `client/app/src/main/java/com/viruspoker/ai/model/NpcProfile.java`
   - `client/app/src/main/java/com/viruspoker/ai/codex/NpcCodexActivity.java` (신설) 및 `AndroidManifest.xml`
 - **구현 내용:**
-  1. `MainActivity`의 왼쪽 메뉴 순서를 `게임하기` → `튜토리얼` → **`NPC 도감`** → `AI 등록 · 연결 현황` 4줄로 개편하고(`26sp`, `paddingVertical=6dp`, `marginTop=8dp`), `NPC 도감` 탭 시 즉시 `NpcCodexActivity`를 실행한다.
-  2. `NpcProfile`에 영문 코드네임(`codeName`), 핵심 키워드 3종(`keywords`), 실제 행동 규칙과 예외 조건을 풀어쓴 전술 프로파일(`tacticalProfile`), 대표 대사 3종(`signatureQuotes`)을 확장한다.
-  3. `NpcCodexActivity`는 `16:9 safeArea`(`@drawable/lobby_pattern`) 위에 ① 상단 헤더(`◀ 로비`, `NPC 도감`, `NO. 01 / 06 · CIPHER`), ② 중앙 가로 2단 쇼케이스 패널(좌측 `80~88dp` 대형 도트 초상·이름·성향 배지·소개 / 우측 키워드 캡슐 칩·전술 프로파일·탭 순환형 대표 대사 인용 박스 + 좌우 `◀`/`▶` 버튼 및 스와이프 전환), ③ 하단 6인 로스터 독(미니 초상+이름 탭 바)으로 구성한다.
+  1. `MainActivity`의 왼쪽 메뉴 순서를 `게임하기` → `튜토리얼` → **`NPC 도감`** → `AI 등록 · 연결 현황` 4줄로 개편하고(`24sp`, `paddingVertical=5dp`, `marginTop=6dp`), `NPC 도감` 탭 시 즉시 `NpcCodexActivity`를 실행한다 (`MenuUi.fullscreen` 공용 공개).
+  2. `NpcProfile`에 영문 코드네임(`codeName`), 핵심 키워드 3종(`keywords`), 실제 `npc_bot.py` 규칙과 예외 조건에 맞춘 전술 프로파일(`tacticalProfile`), 대표 대사 3종(`signatureQuotes`)을 확장한다.
+  3. `NpcCodexActivity`는 `16:9 safeArea`(`@drawable/lobby_pattern`) 위에 ① 상단 헤더(`◀ 로비`, `NPC 도감`, `NO. 01 / 06 · CIPHER`), ② 중앙 가로 2단 쇼케이스 패널(좌측 `68~72dp` 대형 도트 초상·이름·성향 배지·소개 / 우측 자동 줄바꿈 키워드 캡슐 칩·전술 프로파일·탭 순환형 대표 대사 인용 박스 + `ScrollView` + 가로 스와이프/`◀`/`▶` 전환, `CardView.isAnimated` 반영), ③ 하단 6인 콤팩트 로스터 독(`24dp` 초상 + `11sp` 이름)으로 구성해 `1.15x` 배율에서도 세로 잘림 없이 동작하게 한다.
 - **완료 조건:** `NpcProfileTest` JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 메인 화면 4줄 메뉴 및 `NpcCodexActivity` 전환 캡처 검수 통과.
 
-#### 블록 9: 최종 NPC 6인 초상 에셋 교체 및 전 화면 시각 정합성 검수 (AI 에이전트)
+#### 블록 9: 최종 NPC 6인 초상 에셋 교체 및 전 화면·관전 E2E 검수 (AI 에이전트)
 - **대상 파일:**
   - `client/app/src/main/res/drawable-nodpi/npc_portrait_*.png`
 - **구현 내용:**
   1. 팀원으로부터 최종 6인 초상 PNG 수령 시 `npc_portrait_cipher` ~ `npc_portrait_mocha` 리소스를 1:1 교체하고, 필요 시 슬롯별 여백/크기 비율을 미세 보정한다.
-  2. 튜토리얼(`72dp`) · 대기실 좌석 카드(`36dp`) · 캐러셀(`56dp`) · `NPC 도감`(`88dp`/`28dp`) · 인게임/관전 좌석 프로필(`24dp`) · `NPC 대국 결산`(`36dp`) 전 화면을 AVD `1.0x`/`1.15x`에서 캡처 검수한다.
+  2. 튜토리얼(`72dp`) · 대기실 좌석 카드(`36dp`) · 캐러셀(`56dp`) · `NPC 도감`(`68~72dp`/`24dp`) · 인게임/관전 좌석 프로필(`24dp`) · `NPC 대국 결산`(`36dp`) 전 화면 및 `SpectatorActivity` 관전 E2E 흐름(관전 진입 → 대사/속마음 → 판 종료 `NPC 결산 보기` → 대기실 복귀)을 AVD `1.0x`/`1.15x`에서 캡처 검수한다.
 
 #### 블록 10: 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감
 - **대상 파일:**
