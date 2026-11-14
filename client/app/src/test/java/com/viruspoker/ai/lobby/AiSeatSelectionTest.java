@@ -145,4 +145,52 @@ public final class AiSeatSelectionTest {
         assertEquals("cred_2", withConn.get("credential_id"));
         assertEquals("openai/gpt-6-luna", withConn.get("model_key"));
     }
+
+    @Test public void offsetAndPreviewHelpersTrackContinuousCarouselProgress() {
+        AiSeatSelection selection = new AiSeatSelection(null);
+        // CIPHER is at ordinal 0
+        assertEquals(NpcProfile.CIPHER, selection.npcAtOffset(0));
+        assertEquals(NpcProfile.MOCHA, selection.npcAtOffset(-1));
+        assertEquals(NpcProfile.JET, selection.npcAtOffset(-2));
+        assertEquals(NpcProfile.RAVEN, selection.npcAtOffset(1));
+        assertEquals(NpcProfile.LUKE, selection.npcAtOffset(2));
+        assertEquals(1, selection.numberOf(NpcProfile.CIPHER));
+        assertEquals(6, selection.numberOf(NpcProfile.MOCHA));
+
+        // 우측 드래그(progress >= +0.5)는 왼쪽 카드(-1, MOCHA)를, 좌측 드래그(<= -0.5)는 오른쪽 카드(+1, RAVEN)를 프리뷰
+        assertEquals(NpcProfile.CIPHER, selection.previewFocused(0.49f));
+        assertEquals(NpcProfile.MOCHA, selection.previewFocused(0.50f));
+        assertEquals(NpcProfile.CIPHER, selection.previewFocused(-0.49f));
+        assertEquals(NpcProfile.RAVEN, selection.previewFocused(-0.50f));
+    }
+
+    @Test public void parameterizedAvailabilityMatchesPreviewTargetInEditAndAddModes() {
+        AiSeatInfo mySeat = seat("ai_2", NpcProfile.RAVEN, "me");
+        AiSeatInfo otherSeat = seat("ai_5", NpcProfile.JET, "other");
+        AiSeatSelection edit = new AiSeatSelection(
+                mySeat,
+                java.util.Arrays.asList(mySeat, otherSeat),
+                true,
+                null
+        );
+        assertTrue(edit.isShowingCurrentSeat(NpcProfile.RAVEN));
+        assertFalse(edit.isShowingCurrentSeat(NpcProfile.CIPHER));
+        assertTrue(edit.canRemove(NpcProfile.RAVEN));
+        assertFalse(edit.canRemove(NpcProfile.CIPHER));
+        assertFalse(edit.canSwapTo(NpcProfile.RAVEN));
+        assertFalse(edit.canSwapTo(NpcProfile.JET));
+        assertTrue(edit.canSwapTo(NpcProfile.CIPHER));
+        assertFalse(edit.canAdd(NpcProfile.CIPHER));
+
+        AiSeatSelection add = new AiSeatSelection(
+                null,
+                Collections.singletonList(otherSeat),
+                true,
+                null
+        );
+        assertFalse(add.canAdd(NpcProfile.JET));
+        assertTrue(add.canAdd(NpcProfile.CIPHER));
+        assertFalse(add.canSwapTo(NpcProfile.CIPHER));
+        assertFalse(add.canRemove(NpcProfile.CIPHER));
+    }
 }
