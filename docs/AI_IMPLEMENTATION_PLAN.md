@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **v0.7 (고정 6인 NPC 대전 상대 체제 전환) 구현 로드맵 안내**
 > - 기존 1~4단계(이중 키 계정 지갑, 4대 공급자 어댑터 및 Vertex 라우팅, 공통 관전, 기본 대기실/인게임 연동)는 모두 구현 및 검증 완료되었습니다.
-> - 현재 진행 중인 **6인 고정 NPC 시스템 전환(`블록 1` ~ `블록 7`)의 상세 명세와 완료 기준은 `docs/NPC_OPPONENT_DESIGN.md` (4~5장) 및 `docs/requests/012-npc-system-and-room-ui.md`를 최우선 기준으로 따릅니다.**
+> - 현재 진행 중인 **6인 고정 NPC 시스템 전환(`블록 1` ~ `블록 10`)의 상세 명세와 완료 기준은 `docs/NPC_OPPONENT_DESIGN.md` (4~5장) 및 `docs/requests/012-npc-system-and-room-ui.md`를 최우선 기준으로 따릅니다.**
 
 - 작성: semplicevita
 - 명세: `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_FEATURE_SPEC.md`
@@ -22,12 +22,15 @@
 | 블록 3.5 | NPC 예외 판정과 연결 상태 정합성 보완 · 배율별 화면 검증 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장, `012` | 완료 |
 | 블록 4-1 | 대기실 좌석 가로 탐색 · `NPC 설정` 패널 · 전역 문구/정렬 정비 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
 | 블록 4-2 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | `docs/NPC_OPPONENT_DESIGN.md` 4.4절 | 완료 |
-| 블록 4-3 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 다음 작업 |
-| 블록 5 | Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비 | `docs/NPC_OPPONENT_DESIGN.md` 3.2, 4.5절 | 대기 |
-| 블록 6 | 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리 | `docs/NPC_OPPONENT_DESIGN.md` 4.6절 | 대기 |
-| 블록 7 | 관전 모드(`SpectatorActivity`) 정합성 · 최종 초상 교체 대응 · E2E 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |
+| 블록 4-3 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
+| 블록 5 | Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비 | `docs/NPC_OPPONENT_DESIGN.md` 3.2, 4.5절 | 완료 |
+| 블록 6 | 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리 | `docs/NPC_OPPONENT_DESIGN.md` 4.6절 | 완료 |
+| 블록 7 | 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 다음 작업 |
+| 블록 8 | 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설 | `docs/NPC_OPPONENT_DESIGN.md` 4.2, 5장 | 대기 |
+| 블록 9 | 최종 NPC 6인 초상 에셋 교체 및 전 화면 시각 정합성 검수 (AI 에이전트) | `docs/NPC_OPPONENT_DESIGN.md` 4.4, 5장 | 대기 |
+| 블록 10 | 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |
 
-### 블록 4-2 ~ 블록 7 세부 구현 명세
+### 블록 4-2 ~ 블록 10 세부 구현 명세
 
 #### 블록 4-2: 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동
 - **대상 파일:**
@@ -86,13 +89,43 @@
      - 펼쳤을 때만 내 소유 NPC별 `닉네임 · 모델명 · 호출 N회 · 평균 응답 N.N초 · 입력/출력/합계 토큰`과 추정치 안내 문구를 보여 준다.
 - **완료 조건:** 서버 `unittest` 및 Android JUnit 통과 + AVD `1.0x`/`1.15x` 결산 화면(접힘 기본 상태 및 소유자 사용량 펼침 상태) 캡처 확인.
 
-#### 블록 7: 관전 모드(`SpectatorActivity`) 정합성 · 최종 초상 교체 대응 · E2E 마감
+#### 블록 7: 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 (A안)
 - **대상 파일:**
-  - `client/app/src/main/java/com/viruspoker/ai/spectator/*`, `GameActivity.java`
-  - `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_IMPLEMENTATION_PLAN.md`, `server/PROTOCOL.md`, `private_docs/WORK_HANDOFF.md`
+  - `client/app/src/main/java/com/viruspoker/ai/lobby/AiSeatSheet.java` (필요 시 `AiSeatSelection.java`)
+  - `client/app/src/test/java/com/viruspoker/ai/lobby/AiSeatSelectionTest.java`
 - **구현 내용:**
-  1. 관전 화면(`SpectatorActivity`)에서 좌석 따라가기, 하단 프로필(`myProfile`), 좌석 상세창, 전체 공개 속마음, 판 종료 후 `NPC 결산 보기` 진입까지 전 구간에서 NPC 초상·고정 이름·성향이 일관되고 AI 모델명이 노출되지 않음을 검증한다.
-  2. 팀원으로부터 최종 6인 초상 PNG 수령 시 `npc_portrait_*` 리소스를 1:1 교체하고 전체 테스트 및 AVD E2E 완주 검증으로 마감한다.
+  1. `AiSeatSheet`의 정적 3카드 교체 구조를 **`FrameLayout` 기반 5슬롯(`k ∈ {-2, -1, 0, +1, +2}`) 연속 2D 스케일 슬라이드 스테이지(`CarouselStageView`)**로 전환한다.
+  2. **실시간 드래그 추적 (`ACTION_MOVE`):** 손가락 이동 거리(`progress = dx / stepX`)에 맞춰 각 슬롯의 상대 위치 `pos = k + progress`를 기준으로 가로 이동(`translationX`), 크기(`scaleX`/`scaleY`: 중앙 `1.0` ↔ 좌우 미리보기 `0.62~0.66`), 투명도(`alpha`), 상세 문구(`badge`·`trait`·`intro`) 페이드가 매 프레임 연속 보간되어 "카드가 넘어갈랑 말랑 하는" 손맛을 구현한다. 한 칸 이상(`|progress| ≥ 1.0`) 계속 끌면 포커스를 즉시 한 칸 시프트해 연속 넘김을 지원한다.
+  3. **탄성 복귀(Snap-back) vs 넘김 확정(Snap-to-card) (`ACTION_UP`):**
+     - `|progress| < 0.30`이고 Fling 속도가 낮으면 `progress → 0.0`(`180~220ms`, `DecelerateInterpolator`)으로 원래 자리에 부드럽게 복귀한다.
+     - `|progress| ≥ 0.30`이거나 Fling 속도가 충분하면 남은 거리 비례(`140~230ms`)로 `progress → ±1.0`까지 슬라이드한 뒤 `selection.movePrev/Next()` 및 `progress = 0`으로 점프 없이 안착한다.
+  4. **`◀` / `▶` 화살표 버튼 및 좌우 미리보기 탭 연동:** 버튼 클릭이나 미리보기 카드 탭 시에도 즉시 텍스트만 바꾸지 않고 동일한 `220ms` 슬라이드 애니메이션(`0.0 → ±1.0`)을 재생한다 (`Settings.animations` 꺼짐 시에만 즉시 전환).
+- **완료 조건:** Android JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 드래그 중간 프레임(`progress ≈ ±0.40`) 및 전환 완료 화면 캡처 검수 통과.
+
+#### 블록 8: 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/menu/MainActivity.java`, `res/layout/activity_main.xml`, `res/values/ai_menu_strings.xml`
+  - `client/app/src/main/java/com/viruspoker/ai/model/NpcProfile.java`
+  - `client/app/src/main/java/com/viruspoker/ai/codex/NpcCodexActivity.java` (신설) 및 `AndroidManifest.xml`
+- **구현 내용:**
+  1. `MainActivity`의 왼쪽 메뉴 순서를 `게임하기` → `튜토리얼` → **`NPC 도감`** → `AI 등록 · 연결 현황` 4줄로 개편하고(`26sp`, `paddingVertical=6dp`, `marginTop=8dp`), `NPC 도감` 탭 시 즉시 `NpcCodexActivity`를 실행한다.
+  2. `NpcProfile`에 영문 코드네임(`codeName`), 핵심 키워드 3종(`keywords`), 실제 행동 규칙과 예외 조건을 풀어쓴 전술 프로파일(`tacticalProfile`), 대표 대사 3종(`signatureQuotes`)을 확장한다.
+  3. `NpcCodexActivity`는 `16:9 safeArea`(`@drawable/lobby_pattern`) 위에 ① 상단 헤더(`◀ 로비`, `NPC 도감`, `NO. 01 / 06 · CIPHER`), ② 중앙 가로 2단 쇼케이스 패널(좌측 `80~88dp` 대형 도트 초상·이름·성향 배지·소개 / 우측 키워드 캡슐 칩·전술 프로파일·탭 순환형 대표 대사 인용 박스 + 좌우 `◀`/`▶` 버튼 및 스와이프 전환), ③ 하단 6인 로스터 독(미니 초상+이름 탭 바)으로 구성한다.
+- **완료 조건:** `NpcProfileTest` JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 메인 화면 4줄 메뉴 및 `NpcCodexActivity` 전환 캡처 검수 통과.
+
+#### 블록 9: 최종 NPC 6인 초상 에셋 교체 및 전 화면 시각 정합성 검수 (AI 에이전트)
+- **대상 파일:**
+  - `client/app/src/main/res/drawable-nodpi/npc_portrait_*.png`
+- **구현 내용:**
+  1. 팀원으로부터 최종 6인 초상 PNG 수령 시 `npc_portrait_cipher` ~ `npc_portrait_mocha` 리소스를 1:1 교체하고, 필요 시 슬롯별 여백/크기 비율을 미세 보정한다.
+  2. 튜토리얼(`72dp`) · 대기실 좌석 카드(`36dp`) · 캐러셀(`56dp`) · `NPC 도감`(`88dp`/`28dp`) · 인게임/관전 좌석 프로필(`24dp`) · `NPC 대국 결산`(`36dp`) 전 화면을 AVD `1.0x`/`1.15x`에서 캡처 검수한다.
+
+#### 블록 10: 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감
+- **대상 파일:**
+  - 사용자 실플레이 피드백 대상 파일 및 `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_IMPLEMENTATION_PLAN.md`, `private_docs/WORK_HANDOFF.md`
+- **구현 내용:**
+  1. 사용자가 직접 로컬 서버 및 실제 AI 모델을 연결해 대기실·캐러셀·`NPC 도감`·대국·관전·결산을 플레이하며 조작감·대사·연출을 최종 점검한다.
+  2. 피드백 수정 사항을 반영하고 전체 테스트 통과 및 최신 `app-debug.apk` 빌드·문서 정합화로 최종 마감한다.
 
 ## 이전 기반 인프라 진행 현황 (v0.1 ~ v0.5 완료 이력)
 | 단계 | 내용 | 선행 조건 | 상태 |
