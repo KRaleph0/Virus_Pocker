@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **v0.7 (고정 6인 NPC 대전 상대 체제 전환) 구현 로드맵 안내**
 > - 기존 1~4단계(이중 키 계정 지갑, 4대 공급자 어댑터 및 Vertex 라우팅, 공통 관전, 기본 대기실/인게임 연동)는 모두 구현 및 검증 완료되었습니다.
-> - 현재 진행 중인 **6인 고정 NPC 시스템 전환(`블록 1` ~ `블록 5`)의 상세 명세와 완료 기준은 `docs/NPC_OPPONENT_DESIGN.md` (5장) 및 `docs/requests/012-npc-system-and-room-ui.md`를 최우선 기준으로 따릅니다.**
+> - 현재 진행 중인 **6인 고정 NPC 시스템 전환(`블록 1` ~ `블록 7`)의 상세 명세와 완료 기준은 `docs/NPC_OPPONENT_DESIGN.md` (4~5장) 및 `docs/requests/012-npc-system-and-room-ui.md`를 최우선 기준으로 따릅니다.**
 
 - 작성: semplicevita
 - 명세: `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_FEATURE_SPEC.md`
@@ -20,9 +20,79 @@
 | 블록 2 | 서버 NPC 행동 엔진(`npc_bot.py`) · 대국 상태 · 프롬프트 통합 | `docs/NPC_OPPONENT_DESIGN.md` 2, 3장 | 완료 |
 | 블록 3 | Android 지갑 간소화 · `AI 연결 현황` · 대기실 인라인 연결 칩 | `docs/NPC_OPPONENT_DESIGN.md` 4장 | 완료 |
 | 블록 3.5 | NPC 예외 판정과 연결 상태 정합성 보완 · 배율별 화면 검증 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장, `012` | 완료 |
-| 블록 4-1 | 대기실 좌석 가로 탐색 · NPC 설정 패널 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
-| 블록 4-2 | NPC 6인 초상 · 캐릭터 선택 캐러셀 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 대기 |
-| 블록 5 | Android 인게임 NPC 프로필 · 말풍선 · 관전/결산 통합 | `docs/NPC_OPPONENT_DESIGN.md` 3.2절 | 대기 |
+| 블록 4-1 | 대기실 좌석 가로 탐색 · `NPC 설정` 패널 · 전역 문구/정렬 정비 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
+| 블록 4-2 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | `docs/NPC_OPPONENT_DESIGN.md` 4.4절 | 다음 작업 |
+| 블록 4-3 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 대기 |
+| 블록 5 | Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비 | `docs/NPC_OPPONENT_DESIGN.md` 3.2, 4.5절 | 대기 |
+| 블록 6 | 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리 | `docs/NPC_OPPONENT_DESIGN.md` 4.6절 | 대기 |
+| 블록 7 | 관전 모드(`SpectatorActivity`) 정합성 · 최종 초상 교체 대응 · E2E 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |
+
+### 블록 4-2 ~ 블록 7 세부 구현 명세
+
+#### 블록 4-2: 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/model/NpcProfile.java` (신설)
+  - `client/app/src/main/res/drawable*/npc_portrait_*.png` (또는 픽셀 Drawable 신설: `cipher`, `raven`, `luke`, `byte`, `jet`, `mocha`)
+  - `client/app/src/main/java/com/viruspoker/ai/model/AiSeatInfo.java`, `AiProtocolMessages.java`, `UsageSummary.java`
+  - `client/app/src/main/java/com/viruspoker/ai/result/AiMatchResult.java`
+  - `client/app/src/main/java/com/viruspoker/game/TutorialScript.java`
+- **구현 내용:**
+  1. 서버 `npc.py`의 `NPC_CATALOG`와 1:1 대응하는 불변 `NpcProfile` enum/카탈로그 신설 (`npcId`, `name`, `trait`, `intro`, `accentColor`, `portraitRes`).
+  2. 기존 범용 도트 사이버 마스크(`20×25` ~ `32×32 px`)를 기반으로 6인 고유 테마 컬러(`#CE93D8`, `#EF5350`, `#4FC3F7`, `#FFD54F`, `#69F0AE`, `#FF8A65`)를 입힌 임시 도트 초상 6종 등록 (`FilterBitmap=false` 도트 유지, 추후 아티스트 원화 1:1 교체 가능 구조).
+  3. `AiSeatInfo`에서 `npc_id`, `npc_name`, `npc_trait`를 파싱하고(`npcProfile()` 헬퍼 제공), `AiProtocolMessages.addAiSeat`/`updateAiSeat`에 `npc_id` 전송 오버로드를 추가하며, `UsageSummary.SeatUsage`와 `AiMatchResult.Detail`에도 `npcId`, `npcTrait`를 보존한다.
+  4. `TutorialScript.java`의 `LUKE_SAYS`, `BYTE_SAYS` 생성자에 `NpcProfile.LUKE.portraitRes`, `NpcProfile.BYTE.portraitRes`를 연결한다.
+- **완료 조건:** Android JUnit(`AiSeatInfo`, `AiProtocolMessages`, `UsageSummary`, `NpcProfile` 테스트) 통과 + AVD 튜토리얼 진입 시 루크·바이트 코치마크 초상 표시 캡처 확인.
+
+#### 블록 4-3: 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/lobby/AiSeatSheet.java`, `AiSeatSelection.java`
+  - `client/app/src/main/java/com/viruspoker/menu/MenuUi.java`, `RoomActivity.java`
+- **구현 내용:**
+  1. `AiSeatSheet`에서 구 4성향(`정석파/승부사/탐정/교란꾼`) 라디오 버튼과 AI 모델/키 연결 상태 안내를 완전히 제거하고, **6인 무한 순환(`1→2→3→4→5→6→1`) 카드 캐러셀**로 교체한다.
+  2. 중앙 포커스 카드는 `NPC 초상(56~64dp) + 고정 이름 + 성향 태그 + 한 줄 소개`로 압축하고, 좌우에는 이전·다음 NPC 카드(축소·감광된 초상 + 이름)가 일부 노출(Peek)되도록 배치한다. `<` `>` 버튼, 좌우 카드 탭, 좌우 스와이프로 순환한다.
+  3. **통합 캐러셀(방안 A):**
+     - 빈 좌석(`+ NPC 추가`) 탭 시: 아직 방에 없는 첫 번째 NPC에 포커스하여 열고 하단 `[NPC 추가]`(`add_ai_seat` + `npc_id`) 제공. 이미 방에 있는 NPC로 넘기면 `참가 중` 배지를 표시하고 주 버튼을 비활성화한다.
+     - 이미 배치된 내 NPC 좌석 탭 시: 해당 NPC에 포커스된 채로 캐러셀을 열어, 현재 NPC에서는 `[좌석에서 제외]`(`remove_ai_seat`), 다른 가용 NPC로 넘기면 `[이 NPC로 변경]`(`update_ai_seat` + `npc_id`)으로 동작한다 (방장이 타인 소유 NPC 좌석을 탭한 경우에는 제외만 가능).
+  4. `MenuUi.seatCard`에 선택적 초상 리소스 슬롯(`36~40dp`)을 추가하고, `RoomActivity.renderSeats()`에서 배치된 NPC 좌석 카드에 초상·고정 이름·성향(`npcTrait`)·상태(`눌러서 변경` / `참가 중`)를 표시한다.
+- **완료 조건:** `AiSeatSelectionTest` 등 JUnit 통과 + AVD `1.0x`/`1.15x`에서 캐러셀 순환·추가·변경·제외·중복 방지 및 대기실 좌석 카드 초상 잘림 없음 캡처 확인.
+
+#### 블록 5: Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`, `InGamePresentation.java`
+  - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`
+  - `client/app/src/main/res/values/ai_game_strings.xml`
+- **구현 내용:**
+  1. `SeatProfileView`에서 `AiBrandIcon`과 `modelLabel`을 제거하고, NPC 좌석일 때 `NPC 소형 초상(24dp) + 고정 이름 + 성향 부제(집착형 / 대리 시 집착형 · 자동 대리)`를 표시한다.
+  2. `InGamePresentation.hint()`에서 `"규칙 봇이 대신 진행 중"` 및 `"AI 생각 중…"` 메타 문구를 제거하고, `"수를 읽는 중…"` 또는 서버가 보낸 단계별 행동 힌트만 표시한다.
+  3. `GameActivity.showPlayerDetail(id)`에서 `ai.modelLabel` 출력과 인게임 구 `페르소나 변경`(`canEditPersona`, `showPersonaPicker`)을 완전히 제거하고, NPC의 `성향: <npcTrait>\n"<한 줄 소개>"`를 표시한다.
+  4. `GameActivity.onBack()`의 나가기 안내 문구를 `"나가면 이 판이 끝날 때까지 자동으로 대리 진행됩니다"`로 정비한다.
+- **완료 조건:** `InGamePresentationTest` 등 JUnit 통과 + AVD `1.0x`/`1.15x` 인게임 2인/6인 좌석 프로필·말풍선·좌석 상세창 캡처 확인.
+
+#### 블록 6: 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리
+- **대상 파일:**
+  - `server/virus_poker/ai/runner.py`, `hooks.py` 및 서버 테스트(`test_ai_*.py`)
+  - `client/app/src/main/java/com/viruspoker/ai/result/AiResultActivity.java`, `AiMatchResult.java`
+  - `client/app/src/main/res/values/ai_result_strings.xml`, `room_npc_strings.xml`
+- **구현 내용:**
+  1. **서버 개편:**
+     - `runner.py` `compute_post_game_awards()`에서 `SPEED_DEMON`(`번개 두뇌`, `평균 응답 Nms`) 칭호를 제거하고, `SHARP_DETECTIVE`의 칭호명을 `"인간 거짓말 탐지기"`에서 **`"거짓말 탐지기"`**로 변경한다.
+     - `hooks.py` `on_game_finish()`의 기본 하이라이트 라벨을 `"마지막 AI 판단"`에서 **`"마지막 속마음"`**으로 변경한다 (`AiMatchResult.Detail` 기본값도 `"결정적 속마음"`으로 변경).
+  2. **클라이언트 문구·헤더·카드 개편:**
+     - `room_result_ai_link` → `· NPC 결산 보기`, `ai_result_open` → `NPC 결산 보기`, `ai_result_title` → `NPC 대국 결산`, `ai_result_records` → `NPC별 대국 기록`, `ai_result_no_ai` → `이 판에는 참가한 NPC가 없었습니다.`, `ai_result_no_awards` → `이번 판에는 칭호를 획득한 NPC가 없습니다.`, `ai_result_no_thought` → `남겨진 속마음 기록이 없습니다.`로 전면 교체한다.
+     - `AiResultActivity.addSeat()`에서 `AiBrandIcon` 대신 **`NPC 초상(36dp)`**을 부착하고, 헤더는 `modelLabel`을 제외한 **`<고정 이름> · <성향 라벨>`**(예: `사이퍼 · 집착형`)만 표시한다.
+     - NPC 카드 본문에서는 호출 횟수·평균 응답 시간·토큰 줄을 제거하고, **`블러핑 성공률 · 의심 적중률`**과 **`속마음(highlight_label + highlight_reason)`**만 표시한다.
+  3. **소유자 전용 AI 사용량 하단 접이식 은닉:**
+     - 본인에게 수신된 `store.usage()`에 내가 추가한 NPC 항목이 존재할 때만, 화면 최하단에 **`[내 AI 사용량 상세 보기 ▾]`** 토글 버튼과 접이식 컨테이너(초기 `View.GONE`)를 둔다.
+     - 펼쳤을 때만 내 소유 NPC별 `닉네임 · 모델명 · 호출 N회 · 평균 응답 N.N초 · 입력/출력/합계 토큰`과 추정치 안내 문구를 보여 준다.
+- **완료 조건:** 서버 `unittest` 및 Android JUnit 통과 + AVD `1.0x`/`1.15x` 결산 화면(접힘 기본 상태 및 소유자 사용량 펼침 상태) 캡처 확인.
+
+#### 블록 7: 관전 모드(`SpectatorActivity`) 정합성 · 최종 초상 교체 대응 · E2E 마감
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/spectator/*`, `GameActivity.java`
+  - `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_IMPLEMENTATION_PLAN.md`, `server/PROTOCOL.md`, `private_docs/WORK_HANDOFF.md`
+- **구현 내용:**
+  1. 관전 화면(`SpectatorActivity`)에서 좌석 따라가기, 하단 프로필(`myProfile`), 좌석 상세창, 전체 공개 속마음, 판 종료 후 `NPC 결산 보기` 진입까지 전 구간에서 NPC 초상·고정 이름·성향이 일관되고 AI 모델명이 노출되지 않음을 검증한다.
+  2. 팀원으로부터 최종 6인 초상 PNG 수령 시 `npc_portrait_*` 리소스를 1:1 교체하고 전체 테스트 및 AVD E2E 완주 검증으로 마감한다.
 
 ## 이전 기반 인프라 진행 현황 (v0.1 ~ v0.5 완료 이력)
 | 단계 | 내용 | 선행 조건 | 상태 |
