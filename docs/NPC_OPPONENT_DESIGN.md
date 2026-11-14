@@ -130,8 +130,8 @@ LLM에는 위 원칙과 현재 대국 상태(`focus_target`, `revenge_target`, `
 ### 4.4 NPC 6인 초상 규격 및 튜토리얼 연동 (`블록 4-2`)
 
 - **초상 에셋 규격:**
-  - 기존 픽셀 에셋(`private_docs/Pixel UI & HUD/Sprites/Portraits/`의 `20×25 px` ~ `22×35 px` 도트 흉상) 및 `CoachMarkView.java`(`PORTRAIT_DP = 56`, `setFilterBitmap(false)`)와 호환되도록 **`32×32 px` (또는 `24×24 px`) 1:1 정사각형 투명 배경 도트 PNG(또는 픽셀 Drawable)** 규격을 사용한다.
-  - Nearest-Neighbor(`FilterBitmap=false`) 렌더링을 통해 원본 1종으로 캐러셀(`56~64dp`), 튜토리얼(`56dp`), 대기실 좌석 카드·결산 카드(`36dp`), 인게임 좌석 프로필(`24dp`)에 공통 사용한다.
+  - 기존 픽셀 에셋(`private_docs/Pixel UI & HUD/Sprites/Portraits/`의 `20×25 px` ~ `22×35 px` 도트 흉상) 및 `CoachMarkView.java`(`PORTRAIT_DP = 72`, `setFilterBitmap(false)`)와 호환되도록 **`32×32 px` (또는 `24×24 px`) 1:1 정사각형 투명 배경 도트 PNG(또는 픽셀 Drawable)** 규격을 사용한다.
+  - Nearest-Neighbor(`FilterBitmap=false`) 렌더링을 통해 원본 1종으로 캐러셀(`56~64dp`), 튜토리얼(`72dp`), 대기실 좌석 카드·결산 카드(`36dp`), 인게임 좌석 프로필(`24dp`)에 공통 사용한다.
   - 아티스트 최종 원화 수령 전까지는 범용 도트 사이버 마스크 실루엣에 6인의 고유 테마 컬러를 적용한 임시 도트 초상(`npc_portrait_cipher`, `npc_portrait_raven`, `npc_portrait_luke`, `npc_portrait_byte`, `npc_portrait_jet`, `npc_portrait_mocha`)을 먼저 배치하고, 추후 동일 리소스 이름으로 1:1 파일 교체한다.
   - **6인 고유 테마 컬러:**
     - `cipher` (사이퍼 · 집착형): 퍼플 (`#CE93D8`)
@@ -140,15 +140,15 @@ LLM에는 위 원칙과 현재 대국 상태(`focus_target`, `revenge_target`, `
     - `byte` (바이트 · 허풍쟁이): 앰버 골드 (`#FFD54F` — 튜토리얼 `BYTE_SAYS` 색상과 동일)
     - `jet` (제트 · 판정광): 네온 민트 (`#69F0AE`)
     - `mocha` (모카 · 편애꾼): 코랄 오렌지 (`#FF8A65`)
-- **튜토리얼(`TutorialScript.java`) 초상 연동:**
-  - `TutorialScript.java`의 `LUKE_SAYS`, `BYTE_SAYS`(`CoachMarkView.Speaker`)에 `portraitRes`로 각각 `루크`와 `바이트`의 초상 리소스를 연결하여, 튜토리얼부터 본 게임까지 동일한 NPC 비주얼이 이어지게 한다.
+- **튜토리얼(`TutorialScript.java` · `CoachMarkView.java`) 초상 연동:**
+  - `TutorialScript.java`의 `LUKE_SAYS`, `BYTE_SAYS`(`CoachMarkView.Speaker`)에 `portraitRes`로 각각 `루크`와 `바이트`의 초상 리소스를 연결하고, `CoachMarkView`는 `PixelUi.pixelDrawable`(`setFilterBitmap(false)`)을 통해 도트 흐림 없이 `72dp`로 렌더링하여 튜토리얼부터 본 게임까지 동일한 NPC 비주얼이 이어지게 한다.
 
 ### 4.5 인게임 좌석 프로필 · 상세창 · 상태 문구 몰입도 정비 (`블록 5`)
 
 - **인게임 좌석 프로필 (`SeatProfileView.java`):**
   - 기존의 공급자 브랜드 아이콘(`AiBrandIcon`)과 모델명(`modelLabel`) 표시를 제거하고, **`NPC 소형 초상(24dp)` + `고정 이름(사이퍼)` + `성향 부제(집착형 / 대리 시 집착형 · 자동 대리)`**만 표시한다.
-- **인게임 생각 힌트 및 상태 문구 (`InGamePresentation.java`):**
-  - `FALLBACK` 상태에서 `"규칙 봇이 대신 진행 중"`을 반환하거나 기본 생각 문구로 `"AI 생각 중…"`을 띄우던 메타 표현을 제거하고, `"수를 읽는 중…"` 또는 서버가 전달한 단계별 행동 힌트(`"손패를 스캔하며 타깃을 고르는 중…"` 등)만 자연스럽게 표시한다.
+- **인게임 생각 힌트 및 상태 문구 (`InGamePresentation.java` · `AiSeatInfo.java`):**
+  - `FALLBACK` 상태에서 `"규칙 봇이 대신 진행 중"`을 반환하거나 기본 생각 문구로 `"AI 생각 중…"`을 띄우던 메타 표현을 제거하고, `"수를 읽는 중…"` 또는 서버가 전달한 단계별 행동 힌트(`"손패를 스캔하며 타깃을 고르는 중…"` 등)만 자연스럽게 표시한다 (`ai_game_strings.xml` 등의 `"최근 판단 근거"`는 `"최근 속마음"`으로 정리).
 - **인게임 좌석 상세창 및 나가기 문구 (`GameActivity.java`):**
   - 상대/내 좌석을 탭했을 때 열리는 `showPlayerDetail(id)`에서 `ai.modelLabel` 출력과 구 4종 `페르소나 변경` 버튼(`canEditPersona`, `showPersonaPicker`)을 **완전히 제거**한다.
   - 대신 NPC 좌석일 경우 **`성향: <npcTrait>\n"<한 줄 캐릭터 소개>"`**와 현재 생각 힌트/대사를 표시하여 캐릭터성을 강화한다.
@@ -196,8 +196,8 @@ LLM에는 위 원칙과 현재 대국 상태(`focus_target`, `revenge_target`, `
 | **블록 3** | 완료 | Android 지갑 간소화 · `AI 연결 현황` · 대기실 인라인 칩 | • `MainActivity` 메뉴명(`AI 등록 · 연결 현황`) 및 팝업 문구 갱신<br>• `AiSettingsActivity` 한도/추론 입력 제거 및 `기본 연결` 원탭 지정 구현<br>• `AiCodexActivity`를 `AI 연결 현황` 화면으로 간소화 (페르소나·전적 UI 비노출)<br>• `RoomActivity` + `activity_room.xml` 인라인 연결 선택 칩 바 구현 |
 | **블록 3.5** | 완료 | NPC 예외 판정 · 연결 상태 정합성 보완 | 실제 카드·행동별 예외로 범위 축소, 지갑 기본값/방 선택 분리, 소유자 전용 확인 응답, 지원 6종 일치, 지갑 화면 보호 및 배율별 검증 |
 | **블록 4-1** | 완료 | 대기실 정리 · `NPC 설정` 모달 · 전역 한국어 문구/정렬 | • 좌석 스트립(`MenuUi.seatCard` `132dp`, 가로 스와이프·페이딩 에지) 공통화 및 전체 세로 스크롤 제거<br>• 하단 `NPC 설정` 버튼 + 중앙 `RoomNpcDialog` 모달(초안 선택·적용, 빈 지갑 시 키 등록 유도 및 복귀 후 자동 재오픈)<br>• 골드 `코드 · 복사` 버튼, 평문 클릭형 `관전자 N명` 모달, 조건부 결산 링크 및 44개 파일 한국어 어조·정렬 정비 (`acbfab4`) |
-| **블록 4-2** | 다음 작업 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | • Android `NpcProfile` / `NpcCatalog` 신설 (6인 고정 ID, 이름, 성향, 한 줄 소개, 고유 테마 컬러, 초상 리소스 매핑)<br>• 범용 도트 기반 6인 임시 초상 리소스(`npc_portrait_<id>`) 추가 (추후 팀원 원화 1:1 교체 규격)<br>• `AiSeatInfo`, `AiProtocolMessages`, `UsageSummary`, `AiMatchResult`에 `npc_id` / `npc_trait` 파싱·전송 반영<br>• `TutorialScript.java`(`LUKE_SAYS`, `BYTE_SAYS`)에 루크·바이트 초상 즉시 연결 및 AVD 검증 |
-| **블록 4-3** | 대기 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) 및 좌석 카드 초상 적용 | • `AiSeatSheet` / `AiSeatSelection`을 6인 무한 순환(`1↔6`) + 중앙 포커스 카드(초상·이름·성향·한 줄 소개 압축) + 좌우 일부 노출(Peek) 통합 캐러셀로 전면 교체 (AI 모델/연결 상태 문구 완전 은닉)<br>• 빈 좌석 탭 시 `[NPC 추가]`, 이미 배치된 내 NPC 좌석 탭 시 해당 NPC 포커스 오픈 + 다른 가용 NPC로 `[이 NPC로 변경]`(`update_ai_seat`) 및 현재 NPC `[좌석에서 제외]`(`remove_ai_seat`) 통합 지원<br>• `MenuUi.seatCard` 및 `RoomActivity.renderSeats()`에 NPC 초상 표시 및 `1.0x`/`1.15x` AVD 검수 |
+| **블록 4-2** | 완료 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | • Android `NpcProfile` 신설 (6인 고정 ID, 이름, 성향, 한 줄 소개, 고유 테마 컬러, 초상 리소스 매핑)<br>• `32×32 px` 6인 임시 도트 초상(`npc_portrait_<id>`) 추가 및 `PixelUi.pixelDrawable`(`setFilterBitmap(false)`) 적용<br>• `AiSeatInfo`, `AiProtocolMessages`, `UsageSummary`, `AiMatchResult`에 `npc_id` / `npc_trait` 파싱·전송 반영<br>• `TutorialScript.java`(`LUKE_SAYS`, `BYTE_SAYS`)에 루크·바이트 초상 연결 및 AVD `1.0x`/`1.15x` 검증 완료 |
+| **블록 4-3** | 다음 작업 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) 및 좌석 카드 초상 적용 | • `AiSeatSheet` / `AiSeatSelection`을 6인 무한 순환(`1↔6`) + 중앙 포커스 카드(초상·이름·성향·한 줄 소개 압축) + 좌우 일부 노출(Peek) 통합 캐러셀로 전면 교체 (AI 모델/연결 상태 문구 완전 은닉)<br>• 빈 좌석 탭 시 `[NPC 추가]`, 이미 배치된 내 NPC 좌석 탭 시 해당 NPC 포커스 오픈 + 다른 가용 NPC로 `[이 NPC로 변경]`(`update_ai_seat`) 및 현재 NPC `[좌석에서 제외]`(`remove_ai_seat`) 통합 지원<br>• `MenuUi.seatCard` 및 `RoomActivity.renderSeats()`에 NPC 초상 표시 및 `1.0x`/`1.15x` AVD 검수 |
 | **블록 5** | 대기 | 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비 | • `SeatProfileView`에서 브랜드 아이콘(`AiBrandIcon`)·모델명 제거 → `NPC 소형 초상 + 고정 이름 + 성향 부제(집착형 / 집착형 · 자동 대리)` 표시<br>• `InGamePresentation`의 `"AI 생각 중…"` / `"규칙 봇이 대신 진행 중"` 메타 문구 제거<br>• `GameActivity.showPlayerDetail()`에서 `modelLabel` 및 구 `페르소나 변경`(`showPersonaPicker`) 제거, NPC 성향·소개 표시, 나가기 확인 문구 정비 및 `1.0x`/`1.15x` AVD 검수 |
 | **블록 6** | 대기 | 판 종료 `NPC 대국 결산` 전면 개편 및 소유자 AI 사용량 은닉·분리 | • 서버 `runner.py`에서 `SPEED_DEMON`(`번개 두뇌`) 칭호 제거 및 `SHARP_DETECTIVE`를 `거짓말 탐지기`로 변경, `hooks.py` 기본 라벨을 `"마지막 속마음"`으로 변경<br>• 클라이언트 결산 진입/화면 문구를 `"NPC 결산 보기"` / `"NPC 대국 결산"` / `"NPC별 대국 기록"`으로 전면 개편<br>• `AiResultActivity` 좌석 카드에 `NPC 초상 + 이름 · 성향 + 블러핑/의심 성적 + 속마음`만 표시하고 모델명·호출 수·응답 시간 제거<br>• 소유자 전용 AI 통계(모델·호출 수·응답 시간·토큰)는 하단 접이식 `[내 AI 사용량 상세 보기 ▾]`(기본 접힘)로 은닉·분리 및 `1.0x`/`1.15x` AVD 검수 |
 | **블록 7** | 대기 | 관전 모드(`SpectatorActivity`) 정합성 및 최종 E2E 통합 마감 | • 관전 화면(`SpectatorActivity` / `GameActivity`)에서 좌석 전환·상세창·전체 공개 속마음·결산 이동 시 NPC 초상/성향 일관성 및 AI 메타 정보 비노출 최종 검증<br>• 팀원 최종 초상 에셋 수령 시 1:1 리소스 교체 반영 및 공개/비공개 문서 최종 마감 |

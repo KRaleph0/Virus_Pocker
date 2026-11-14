@@ -277,7 +277,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `room.members[].role` | 방 전원 | `"player"` / `"spectator"` |
 | `room.ai_seats` | 방 전원 | `[{ai_id, nickname, npc_id, npc_name, npc_trait, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner, owner_nickname}]` |
 | `room.reveal_to_spectators` | 방 전원 | `bool` — 방 설정값 (실제 전체 공개는 사람 플레이어가 0명인 판에서만 활성화) |
-| `room.estimated_wait_s` | 방 전원 | 같은 키를 공유하는 AI 수와 분당 한도 기반 1수당 예상 대기 시간(초) |
+| `room.estimated_wait_s` | 방 전원 | 같은 자격 증명·키를 공유하는 AI 수와 순차 호출 대기 기반 1수당 예상 대기 시간(초) |
 | `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
 | `room.last_result.ai_stats` | 방 전원 | 판 종료 시 NPC 좌석별 통계: `[{seat, ai_id, nickname, npc_id, npc_trait, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
 | `room.last_result.ai_awards` | 방 전원 | 판 종료 하이라이트 칭호 배지 목록 (`BEST_BLUFFER`[오늘의 사기꾼], `SHARP_DETECTIVE`[거짓말 탐지기], `POKER_FACE`[무결점 포커페이스] — 블록 6에서 `SPEED_DEMON` 제거 및 명칭 반영) |

@@ -2,6 +2,7 @@ package com.viruspoker.game;
 
 import android.view.View;
 
+import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
@@ -42,9 +43,11 @@ final class TutorialScript {
     private static final int BYTE = 2;
     private static final String NL = "\n";
 
-    /** 대화하는 NPC (초상이 나오면 portraitRes에 넣는다). */
-    static final CoachMarkView.Speaker LUKE_SAYS = new CoachMarkView.Speaker("루크", 0xFF4FC3F7, 0);
-    static final CoachMarkView.Speaker BYTE_SAYS = new CoachMarkView.Speaker("바이트", 0xFFFFD54F, 0);
+    /** 대화하는 NPC (초상은 카탈로그의 루크·바이트 리소스를 쓴다). */
+    static final CoachMarkView.Speaker LUKE_SAYS = new CoachMarkView.Speaker(
+            NpcProfile.LUKE.name, NpcProfile.LUKE.accentColor, NpcProfile.LUKE.portraitRes);
+    static final CoachMarkView.Speaker BYTE_SAYS = new CoachMarkView.Speaker(
+            NpcProfile.BYTE.name, NpcProfile.BYTE.accentColor, NpcProfile.BYTE.portraitRes);
 
     /** 진실 연습에 줄 카드 (먹고 나서 핫픽스로 바이트에게 떠넘긴다). 마무리에도 한 장 더 쓴다. */
     private static final Virus WANNACRY = Virus.WANNACRY;

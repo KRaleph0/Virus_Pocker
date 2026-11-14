@@ -79,4 +79,16 @@ public class AiResultStoreTest {
         assertSame(AiBrand.GENERIC, AiBrand.fromKey("future-provider"));
         assertSame(AiBrand.GENERIC, AiBrand.fromKey(null));
     }
+
+    @Test public void detailParsesNpcIdAndNpcTraitWithNicknameFallback() {
+        receive("{\"type\":\"room\",\"code\":\"R1\",\"state\":\"WAITING\",\"last_result\":{"
+                + "\"result_id\":\"r_npc\",\"nickname\":\"Ada\",\"ai_stats\":["
+                + "{\"ai_id\":\"s1\",\"npc_id\":\"cipher\",\"npc_trait\":\"집착형\",\"calls\":2},"
+                + "{\"ai_id\":\"s2\",\"nickname\":\"바이트\",\"calls\":1}"
+                + "]}}");
+        assertEquals("cipher", store.result().detail("s1").npcId);
+        assertEquals("집착형", store.result().detail("s1").npcTrait);
+        assertEquals("byte", store.result().detail("s2").npcId);
+        assertEquals("허풍쟁이", store.result().detail("s2").npcTrait);
+    }
 }

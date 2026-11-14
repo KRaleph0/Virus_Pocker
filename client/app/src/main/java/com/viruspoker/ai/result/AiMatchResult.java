@@ -1,6 +1,7 @@
 package com.viruspoker.ai.result;
 
 import com.viruspoker.ai.model.AiJson;
+import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.ai.model.UsageSummary;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -30,12 +31,23 @@ public final class AiMatchResult {
     }
 
     public static final class Detail {
+        public final String npcId;
+        public final String npcTrait;
         public final String iconKey;
         public final String modelKey;
         public final String reason;
         public final String label;
 
         private Detail(Map<String, Object> data) {
+            String rawNpcId = AiJson.str(data, "npc_id", "");
+            String nickname = AiJson.str(data, "nickname", "");
+            npcId = NpcProfile.resolveId(rawNpcId, nickname);
+            npcTrait = NpcProfile.resolveTrait(
+                    rawNpcId,
+                    nickname,
+                    AiJson.str(data, "npc_trait", ""),
+                    AiJson.str(data, "persona_label", "")
+            );
             iconKey = AiJson.str(data, "icon_key", "generic");
             modelKey = AiJson.str(data, "model_key", "");
             reason = AiJson.str(data, "highlight_reason", "");

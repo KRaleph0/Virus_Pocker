@@ -362,4 +362,79 @@ public class AiModelParseTest {
         assertTrue(wallet.activeConnections(null).isEmpty());
     }
 
+    @Test public void aiSeatAndUsageParseNpcFieldsWithNicknameFallback() {
+        AiSeatInfo explicit = AiSeatInfo.fromJson("{"
+                + "\"ai_id\":\"ai_raven\","
+                + "\"seat\":1,"
+                + "\"nickname\":\"레이븐\","
+                + "\"npc_id\":\"raven\","
+                + "\"npc_trait\":\"복수귀\","
+                + "\"model_key\":\"openai/gpt-6-luna\","
+                + "\"model_label\":\"GPT-6 Luna\""
+                + "}");
+        assertEquals("raven", explicit.npcId);
+        assertEquals("복수귀", explicit.npcTrait);
+        assertEquals(NpcProfile.RAVEN, explicit.npcProfile());
+        assertEquals("복수귀", explicit.waitingRoomSubtitle());
+
+        AiSeatInfo fallback = AiSeatInfo.fromJson("{"
+                + "\"ai_id\":\"ai_luke\","
+                + "\"seat\":2,"
+                + "\"nickname\":\"루크\","
+                + "\"model_label\":\"Gemini 4 Argon\""
+                + "}");
+        assertEquals("luke", fallback.npcId);
+        assertEquals("원칙주의자", fallback.npcTrait);
+        assertEquals(NpcProfile.LUKE, fallback.npcProfile());
+        assertEquals("원칙주의자", fallback.waitingRoomSubtitle());
+
+        UsageSummary.SeatUsage usage = UsageSummary.SeatUsage.fromMap(AiJson.parseObject("{"
+                + "\"ai_id\":\"ai_jet\","
+                + "\"seat\":3,"
+                + "\"nickname\":\"제트\","
+                + "\"calls\":5,"
+                + "\"input_tokens\":100,"
+                + "\"output_tokens\":50"
+                + "}"));
+        assertEquals("jet", usage.npcId);
+        assertEquals("판정광", usage.npcTrait);
+        assertEquals(NpcProfile.JET, usage.npcProfile());
+    }
+
+    @Test public void protocolMessagesEncodeNpcAddAndUpdateWithOptionalConnection() {
+        Map<String, Object> addOneArg = AiJson.parseObject(
+                AiProtocolMessages.addAiSeat("byte"));
+        assertEquals("add_ai_seat", addOneArg.get("type"));
+        assertEquals("byte", addOneArg.get("npc_id"));
+        assertFalse(addOneArg.containsKey("model_key"));
+        assertFalse(addOneArg.containsKey("credential_id"));
+
+        Map<String, Object> addDefault = AiJson.parseObject(
+                AiProtocolMessages.addAiSeat("byte", (String) null, (String) null));
+        assertEquals("add_ai_seat", addDefault.get("type"));
+        assertEquals("byte", addDefault.get("npc_id"));
+        assertFalse(addDefault.containsKey("model_key"));
+        assertFalse(addDefault.containsKey("credential_id"));
+
+        Map<String, Object> addWithConn = AiJson.parseObject(
+                AiProtocolMessages.addAiSeat("cipher", "openai/gpt-6-luna", "cred_9"));
+        assertEquals("cipher", addWithConn.get("npc_id"));
+        assertEquals("openai/gpt-6-luna", addWithConn.get("model_key"));
+        assertEquals("cred_9", addWithConn.get("credential_id"));
+
+        Map<String, Object> swapOnly = AiJson.parseObject(
+                AiProtocolMessages.updateAiSeatNpc("ai_1", "mocha", null, null));
+        assertEquals("update_ai_seat", swapOnly.get("type"));
+        assertEquals("ai_1", swapOnly.get("ai_id"));
+        assertEquals("mocha", swapOnly.get("npc_id"));
+        assertFalse(swapOnly.containsKey("model_key"));
+        assertFalse(swapOnly.containsKey("credential_id"));
+
+        Map<String, Object> swapWithConn = AiJson.parseObject(
+                AiProtocolMessages.updateAiSeatNpc("ai_1", "jet", "google/gemini-4-argon", "cred_2"));
+        assertEquals("jet", swapWithConn.get("npc_id"));
+        assertEquals("google/gemini-4-argon", swapWithConn.get("model_key"));
+        assertEquals("cred_2", swapWithConn.get("credential_id"));
+    }
+
 }

@@ -12,6 +12,8 @@ public final class AiSeatInfo {
     public final String aiId;
     public final int seat;
     public final String nickname;
+    public final String npcId;
+    public final String npcTrait;
     public final String modelKey;
     public final String modelLabel;
     public final String iconKey;
@@ -42,9 +44,52 @@ public final class AiSeatInfo {
             String subtitle,
             ThinkingHint thinkingHint
     ) {
+        this(
+                aiId,
+                seat,
+                nickname,
+                NpcProfile.resolveId("", nickname),
+                NpcProfile.resolveTrait("", nickname, "", personaLabel != null && !personaLabel.isEmpty()
+                        ? personaLabel
+                        : (persona != null ? persona.label : AiPersona.BALANCED.label)),
+                modelKey,
+                modelLabel,
+                iconKey,
+                reasoning,
+                supportsReasoning,
+                persona,
+                personaLabel,
+                owner,
+                ownerNickname,
+                status,
+                subtitle,
+                thinkingHint
+        );
+    }
+
+    public AiSeatInfo(
+            String aiId,
+            int seat,
+            String nickname,
+            String npcId,
+            String npcTrait,
+            String modelKey,
+            String modelLabel,
+            String iconKey,
+            ReasoningLevel reasoning,
+            boolean supportsReasoning,
+            AiPersona persona,
+            String personaLabel,
+            String owner,
+            String ownerNickname,
+            String status,
+            String subtitle,
+            ThinkingHint thinkingHint
+    ) {
         this.aiId = aiId != null ? aiId : "";
         this.seat = seat;
         this.nickname = nickname != null ? nickname : "";
+        this.npcId = npcId != null ? npcId : "";
         this.modelKey = modelKey != null ? modelKey : "";
         this.modelLabel = modelLabel != null && !modelLabel.isEmpty() ? modelLabel : this.modelKey;
         this.iconKey = iconKey != null && !iconKey.isEmpty() ? iconKey : "generic";
@@ -56,11 +101,24 @@ public final class AiSeatInfo {
         this.personaLabel = personaLabel != null && !personaLabel.isEmpty()
                 ? personaLabel
                 : this.persona.label;
+        this.npcTrait = npcTrait != null && !npcTrait.isEmpty() ? npcTrait : this.personaLabel;
         this.owner = owner != null ? owner : "";
         this.ownerNickname = ownerNickname != null ? ownerNickname : "";
         this.status = status != null && !status.isEmpty() ? status : "READY";
         this.subtitle = subtitle != null && !subtitle.isEmpty() ? subtitle : buildDefaultSubtitle();
         this.thinkingHint = thinkingHint;
+    }
+
+    /** 좌석에 대응하는 고정 NPC 프로필을 반환한다 (미매칭 시 기본 {@link NpcProfile#CIPHER}). */
+    public NpcProfile npcProfile() {
+        return NpcProfile.fromIdOrDefault(!npcId.isEmpty() ? npcId : nickname);
+    }
+
+    /** 대기실 좌석 카드용 간결한 NPC 성향 부제를 반환한다 (모델명 비노출). */
+    public String waitingRoomSubtitle() {
+        if (!npcTrait.isEmpty()) return npcTrait;
+        if (!personaLabel.isEmpty()) return personaLabel;
+        return modelLabel;
     }
 
     private String buildDefaultSubtitle() {
@@ -111,6 +169,8 @@ public final class AiSeatInfo {
         String aiId = AiJson.str(map, "ai_id", "");
         int seat = AiJson.intVal(map, "seat", defaultSeatIndex);
         String nickname = AiJson.str(map, "nickname", "");
+        String rawNpcId = AiJson.str(map, "npc_id", "");
+        String rawNpcTrait = AiJson.str(map, "npc_trait", "");
         String modelKey = AiJson.str(map, "model_key", "");
         String modelLabel = AiJson.str(map, "model_label", modelKey);
         String iconKey = AiJson.str(map, "icon_key", "generic");
@@ -118,6 +178,8 @@ public final class AiSeatInfo {
         ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "medium"));
         AiPersona persona = AiPersona.fromWire(AiJson.str(map, "persona", "balanced"));
         String personaLabel = AiJson.str(map, "persona_label", persona.label);
+        String npcId = NpcProfile.resolveId(rawNpcId, nickname);
+        String npcTrait = NpcProfile.resolveTrait(rawNpcId, nickname, rawNpcTrait, personaLabel);
         String owner = AiJson.str(map, "owner", "");
         String ownerNickname = AiJson.str(map, "owner_nickname", "");
         String status = AiJson.str(map, "status", "READY");
@@ -128,6 +190,8 @@ public final class AiSeatInfo {
                 aiId,
                 seat,
                 nickname,
+                npcId,
+                npcTrait,
                 modelKey,
                 modelLabel,
                 iconKey,

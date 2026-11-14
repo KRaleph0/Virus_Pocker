@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -113,7 +114,9 @@ public class CoachMarkView extends FrameLayout {
         PixelUi.boldText(portraitInitial);
         portrait.addView(portraitInitial, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         portraitImage = new ImageView(context);
-        portraitImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        portraitImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int imgPad = dp(3);
+        portraitImage.setPadding(imgPad, imgPad, imgPad, imgPad);
         portrait.addView(portraitImage, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(PORTRAIT_DP), dp(PORTRAIT_DP));
         plp.gravity = Gravity.TOP;
@@ -184,7 +187,12 @@ public class CoachMarkView extends FrameLayout {
         bubbleBg.setStroke(dp(2), s.color);
         portraitBg.setStroke(dp(2), s.color);
         if (s.portraitRes != 0) {
-            portraitImage.setImageResource(s.portraitRes);
+            Drawable crisp = PixelUi.pixelDrawable(getResources(), s.portraitRes);
+            if (crisp != null) {
+                portraitImage.setImageDrawable(crisp);
+            } else {
+                portraitImage.setImageResource(s.portraitRes);
+            }
             portraitImage.setVisibility(VISIBLE);
             portraitInitial.setVisibility(GONE);
         } else {

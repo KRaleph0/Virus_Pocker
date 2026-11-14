@@ -21,8 +21,8 @@
 | 블록 3 | Android 지갑 간소화 · `AI 연결 현황` · 대기실 인라인 연결 칩 | `docs/NPC_OPPONENT_DESIGN.md` 4장 | 완료 |
 | 블록 3.5 | NPC 예외 판정과 연결 상태 정합성 보완 · 배율별 화면 검증 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장, `012` | 완료 |
 | 블록 4-1 | 대기실 좌석 가로 탐색 · `NPC 설정` 패널 · 전역 문구/정렬 정비 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
-| 블록 4-2 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | `docs/NPC_OPPONENT_DESIGN.md` 4.4절 | 다음 작업 |
-| 블록 4-3 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 대기 |
+| 블록 4-2 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | `docs/NPC_OPPONENT_DESIGN.md` 4.4절 | 완료 |
+| 블록 4-3 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 다음 작업 |
 | 블록 5 | Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비 | `docs/NPC_OPPONENT_DESIGN.md` 3.2, 4.5절 | 대기 |
 | 블록 6 | 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리 | `docs/NPC_OPPONENT_DESIGN.md` 4.6절 | 대기 |
 | 블록 7 | 관전 모드(`SpectatorActivity`) 정합성 · 최종 초상 교체 대응 · E2E 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |

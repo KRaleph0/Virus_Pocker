@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1~4-1 구현 완료 · 블록 4-2 ~ 블록 7 대기) |
+| 상태 | 진행 중 (블록 1~4-2 구현 완료 · 블록 4-3 ~ 블록 7 대기) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적
@@ -49,14 +49,14 @@
 - 상시 연결 칩 대신 기존 지갑 버튼 자리에 `NPC 설정` 진입을 둔다. 중앙 패널 안에서 연결을 선택하고 적용하며, 지갑 관리는 보조 링크로 제공한다.
 - `RoomActivity`와 대기실 레이아웃을 함께 재구성하여 전체 세로 스크롤을 제거한다. 참가 좌석 가로 스와이프는 유지하며 헤더·좌석·하단 버튼의 높이를 실제 화면과 배율에 맞춰 배정한다. 긴 관전자/직전 결과는 요약과 상세 패널로 분리한다.
 - 블록 3.5의 소유자 전용 확인 응답, 기본값/방 선택 분리, 게임 중 잠금 계약을 재사용한다. 새 모델 선택 절차를 NPC 추가의 필수 단계로 만들지 않는다.
-- `RoomNpcDialog`에서 선택 후 적용·취소를 처리하며, 등록된 연결이 있으면 `AiSeatSheet`에서 바로 성향을 선택한다. 같은 레이아웃을 쓰는 `SoloRoomActivity`는 기기 내 규칙 봇 대전과 비공개 NPC 대전 진입을 제공한다. 여섯 캐릭터의 초상과 캐러셀은 블록 4-2 범위다.
+- `RoomNpcDialog`에서 선택 후 적용·취소를 처리하며, 등록된 연결이 있으면 `AiSeatSheet`에서 바로 성향을 선택한다. 같은 레이아웃을 쓰는 `SoloRoomActivity`는 기기 내 규칙 봇 대전과 비공개 NPC 대전 진입을 제공한다. 여섯 캐릭터의 초상과 프로토콜 연결은 블록 4-2, 통합 캐러셀은 블록 4-3 범위다.
 - 사용자 요청에 따른 후속 다듬기에서는 모듈 경계를 구분하지 않고 클라이언트 UI/문구(`SoloRoomActivity`, `OnlineActivity`, `GameActivity`, `GameOverlay`, `MainActivity`, `TitleActivity`, `ProfileActivity`, `GoogleLogin`, `RemoteGameClient`, `AiSession`, `AiSettingsController`, `AiSettingsActivity`, `AiCodexActivity`, `AiResultActivity`, `TableTalkDialog`, 레이아웃·문자열 리소스)와 서버 사용자 응답(`lobby.py`, `google_auth.py`, `ai/` 모듈)의 한국어 표현·정렬을 비기능 범위로 함께 정비했고, 이에 맞춰 `test_ai_lobby.py` 단언 1건을 갱신했다.
 
 ## 6. 블록 4-2 ~ 블록 7 — NPC 초상 · 통합 캐러셀 · 인게임 · `NPC 대국 결산` 세부 범위
 
 - **블록 4-2 (클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동):**
   - `NpcProfile` 6인 정적 카탈로그 및 `32×32 px`(또는 `24×24 px`) 도트 기반 6인 임시 초상(`npc_portrait_cipher` ~ `npc_portrait_mocha`)을 추가하고, `AiSeatInfo`, `AiProtocolMessages`, `UsageSummary`, `AiMatchResult`에 `npc_id` / `npc_trait` 필드를 연결한다.
-  - `TutorialScript.java`(`LUKE_SAYS`, `BYTE_SAYS`)의 `portraitRes`에 루크·바이트 초상을 연결한다.
+  - `TutorialScript.java`(`LUKE_SAYS`, `BYTE_SAYS`)의 `portraitRes`에 루크·바이트 초상을 연결하고 `CoachMarkView`에 Nearest-Neighbor 렌더링(`setFilterBitmap(false)`)을 적용한다.
 - **블록 4-3 (대기실 NPC 선택 통합 캐러셀 및 좌석 카드 초상 적용):**
   - `AiSeatSheet`를 AI 모델/연결 상태 노출이 없는 6인 무한 순환 캐러셀(중앙 포커스 카드: 초상·이름·성향·한 줄 소개 압축, 좌우 카드 일부 노출)로 교체한다.
   - 빈 좌석 탭 시 `[NPC 추가]`, 이미 배치된 내 NPC 좌석 탭 시 같은 캐러셀에서 다른 가용 NPC로 `[이 NPC로 변경]`(`update_ai_seat`) 또는 현재 NPC `[좌석에서 제외]`(`remove_ai_seat`)를 통합 제공한다.
