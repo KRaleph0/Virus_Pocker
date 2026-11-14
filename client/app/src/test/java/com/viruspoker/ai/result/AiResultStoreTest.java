@@ -17,7 +17,7 @@ public class AiResultStoreTest {
     private void result(String room, String id) {
         receive("{\"type\":\"room\",\"code\":\"" + room + "\",\"state\":\"WAITING\",\"last_result\":{"
                 + "\"result_id\":\"" + id + "\",\"nickname\":\"Ada\",\"ai_stats\":[{\"ai_id\":\"one\",\"calls\":3,"
-                + "\"icon_key\":\"claude\",\"highlight_label\":\"마지막 AI 판단\",\"highlight_reason\":\"검증용 근거\"},"
+                + "\"icon_key\":\"claude\",\"highlight_label\":\"마지막 속마음\",\"highlight_reason\":\"검증용 근거\"},"
                 + "{\"ai_id\":\"two\",\"calls\":2}]}}");
     }
 
@@ -32,6 +32,8 @@ public class AiResultStoreTest {
         assertNull(store.ownedUsage("two"));
         assertEquals(5, store.result().summary.totalCalls());
         assertEquals("검증용 근거", store.result().detail("one").reason);
+        assertEquals("마지막 속마음", store.result().detail("one").label);
+        assertEquals("결정적 속마음", store.result().detail("two").label);
     }
 
     @Test public void mismatchedResultOrRoomIsIgnored() {

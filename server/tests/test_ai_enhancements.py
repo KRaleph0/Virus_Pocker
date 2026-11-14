@@ -276,7 +276,7 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("BLUFF", json.dumps(normal_bluff))
 
     def test_compute_post_game_awards(self) -> None:
-        """판 종료 통계 기반 AI 하이라이트 칭호 배지(사기꾼, 탐정, 번개 두뇌, 포커페이스) 산출 검증."""
+        """판 종료 통계 기반 NPC 하이라이트 칭호 배지(사기꾼, 거짓말 탐지기, 포커페이스) 산출 및 SPEED_DEMON 제외 검증."""
         stats_list = [
             {
                 "seat": 0,
@@ -305,14 +305,15 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_code["BEST_BLUFFER"]["nickname"], "사이퍼")
         self.assertEqual(by_code["POKER_FACE"]["nickname"], "사이퍼")
         self.assertEqual(by_code["SHARP_DETECTIVE"]["nickname"], "루크")
-        self.assertEqual(by_code["SPEED_DEMON"]["nickname"], "루크")
+        self.assertEqual(by_code["SHARP_DETECTIVE"]["title"], "거짓말 탐지기")
+        self.assertNotIn("SPEED_DEMON", by_code)
 
-        riki_codes = {b["code"] for b in stats_list[0]["awards"]}
-        nova_codes = {b["code"] for b in stats_list[1]["awards"]}
-        self.assertIn("BEST_BLUFFER", riki_codes)
-        self.assertIn("POKER_FACE", riki_codes)
-        self.assertIn("SHARP_DETECTIVE", nova_codes)
-        self.assertIn("SPEED_DEMON", nova_codes)
+        cipher_codes = {b["code"] for b in stats_list[0]["awards"]}
+        rook_codes = {b["code"] for b in stats_list[1]["awards"]}
+        self.assertIn("BEST_BLUFFER", cipher_codes)
+        self.assertIn("POKER_FACE", cipher_codes)
+        self.assertIn("SHARP_DETECTIVE", rook_codes)
+        self.assertNotIn("SPEED_DEMON", rook_codes)
 
     def test_detect_provider_and_recommend_quick_setup(self) -> None:
         """키 패턴 기반 공급자 자동 감지 및 원탭 빠른 시작 추천 설정(한도 미포함) 검증."""

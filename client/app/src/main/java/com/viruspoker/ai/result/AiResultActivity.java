@@ -2,10 +2,13 @@ package com.viruspoker.ai.result;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -16,7 +19,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.viruspoker.R;
-import com.viruspoker.ai.brand.AiBrandIcon;
+import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.ai.model.UsageSummary;
 import com.viruspoker.ai.session.AiConnection;
 import com.viruspoker.game.EventText;
@@ -25,13 +28,15 @@ import com.viruspoker.menu.RoomActivity;
 import com.viruspoker.net.ServerConnection;
 import org.json.JSONObject;
 
-/** 판 종료 결산. 공개 성적과 본인에게 수신된 사용량을 구분한다. */
+/** 판 종료 NPC 대국 결산. 공개 NPC 기록과 소유자 전용 AI 사용량을 구분해 표시한다. */
 public final class AiResultActivity extends AppCompatActivity implements ServerConnection.Listener {
     private ServerConnection connection;
     private AiResultStore store;
+    private ScrollView scroll;
     private LinearLayout content;
     private TextView title;
     private String expectedId;
+    private boolean usageExpanded;
     private int renderedRevision = -1;
 
     public static void open(Context context) {
@@ -43,6 +48,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         connection = ServerConnection.get(this);
         store = AiConnection.get(this).results;
         expectedId = savedInstanceState == null ? null : savedInstanceState.getString("result_id");
+        usageExpanded = savedInstanceState != null && savedInstanceState.getBoolean("usage_expanded", false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF14272D);
@@ -61,17 +67,25 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         title = text(getString(R.string.ai_result_title), 21, 0xFFFFD54F);
         title.setTypeface(PixelUi.bold(this));
-        toolbar.addView(title, new LinearLayout.LayoutParams(0, dp(46), 1));
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setMinHeight(dp(46));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1);
+        titleLp.rightMargin = dp(12);
+        toolbar.addView(title, titleLp);
         Button back = new Button(this);
+        back.setAllCaps(false);
         back.setText(R.string.ai_result_return);
         back.setTextColor(0xFFFFFFFF);
         back.setTypeface(PixelUi.bold(this));
+        back.setMinWidth(dp(132));
+        back.setMinHeight(dp(46));
+        back.setPadding(dp(16), dp(8), dp(16), dp(8));
         PixelUi.apply(back, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         back.setOnClickListener(v -> returnToRoom());
-        toolbar.addView(back, new LinearLayout.LayoutParams(dp(140), dp(46)));
+        toolbar.addView(back, new LinearLayout.LayoutParams(-2, -2));
         root.addView(toolbar);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(8), 0, dp(12));
@@ -92,6 +106,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("result_id", expectedId);
+        state.putBoolean("usage_expanded", usageExpanded);
         super.onSaveInstanceState(state);
     }
 
@@ -116,69 +131,136 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
             content.addView(text(getString(R.string.ai_result_waiting), 15, 0xFFB0BEC5));
             return;
         }
-        expectedId = result.id;
+        if (!result.id.equals(expectedId)) {
+            usageExpanded = false;
+            expectedId = result.id;
+        }
         title.setText(getString(R.string.ai_result_loss, result.loser));
         content.addView(text(EventText.lossReason(result.lossReason), 14, 0xFFB0BEC5));
         if (result.summary.items.isEmpty()) {
             content.addView(text(getString(R.string.ai_result_no_ai), 15, 0xFFECEFF1));
             return;
         }
-        content.addView(text(getString(R.string.ai_result_awards), 16, 0xFFFFD54F));
+        TextView awardsHeader = text(getString(R.string.ai_result_awards), 16, 0xFFFFD54F);
+        awardsHeader.setTypeface(PixelUi.bold(this));
+        awardsHeader.setPadding(0, dp(8), 0, dp(4));
+        content.addView(awardsHeader);
         if (result.summary.awards.isEmpty()) {
             content.addView(text(getString(R.string.ai_result_no_awards), 13, 0xFFB0BEC5));
         } else {
-            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            HorizontalScrollView awardScroll = new HorizontalScrollView(this);
+            awardScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout awards = new LinearLayout(this);
             for (UsageSummary.Award award : result.summary.awards) {
                 LinearLayout badge = panel(PixelUi.PanelTone.GOLD);
-                badge.addView(text(award.title, 15, 0xFFFFD54F));
+                badge.setMinimumWidth(dp(205));
+                TextView awardTitle = text(award.title, 15, 0xFFFFD54F);
+                awardTitle.setTypeface(PixelUi.bold(this));
+                badge.addView(awardTitle);
                 badge.addView(text(award.nickname, 14, 0xFFFFFFFF));
                 badge.addView(text(award.detail, 12, 0xFFB0BEC5));
-                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(205), -2);
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
                 size.rightMargin = dp(8);
                 awards.addView(badge, size);
             }
-            scroll.addView(awards);
-            content.addView(scroll);
+            awardScroll.addView(awards);
+            content.addView(awardScroll);
         }
-        content.addView(text(getString(R.string.ai_result_records), 16, 0xFFFFFFFF));
+        TextView recordsHeader = text(getString(R.string.ai_result_records), 16, 0xFFFFFFFF);
+        recordsHeader.setTypeface(PixelUi.bold(this));
+        recordsHeader.setPadding(0, dp(10), 0, dp(4));
+        content.addView(recordsHeader);
         for (UsageSummary.SeatUsage seat : result.summary.items) addSeat(result, seat);
-        String usageNote = store.usage() == null ? getString(R.string.ai_result_usage_unavailable)
-                : getString(R.string.ai_result_usage_note);
-        content.addView(text(usageNote, 12, 0xFFB0BEC5));
+        renderOwnerUsageSection(store.usage());
     }
 
     private void addSeat(AiMatchResult result, UsageSummary.SeatUsage seat) {
         AiMatchResult.Detail detail = result.detail(seat.aiId);
+        NpcProfile profile = seat.npcProfile();
+        String trait = seat.npcTrait == null || seat.npcTrait.trim().isEmpty() ? profile.trait : seat.npcTrait;
+
         LinearLayout panel = panel(PixelUi.PanelTone.BLACK);
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView portrait = new ImageView(this);
+        portrait.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        portrait.setContentDescription("NPC " + seat.nickname);
+        Drawable avatar = PixelUi.pixelDrawable(getResources(), profile.portraitRes);
+        if (avatar != null) {
+            portrait.setImageDrawable(avatar);
+        } else {
+            portrait.setImageResource(profile.portraitRes);
+        }
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        iconLp.rightMargin = dp(8);
-        heading.addView(AiBrandIcon.view(this, detail.iconKey), iconLp);
-        String identity = (seat.modelLabel == null || seat.modelLabel.trim().isEmpty())
-                ? seat.nickname + " · " + seat.personaLabel
-                : getString(R.string.ai_result_identity, seat.nickname, seat.modelLabel, seat.personaLabel);
-        TextView name = text(identity, 15, 0xFFFFFFFF);
+        iconLp.rightMargin = dp(10);
+        heading.addView(portrait, iconLp);
+
+        TextView name = text(getString(R.string.ai_result_identity, seat.nickname, trait), 15, 0xFFFFFFFF);
+        name.setTypeface(PixelUi.bold(this));
         heading.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         panel.addView(heading);
+
         String bluff = rate(seat.bluffSuccesses, seat.bluffAttempts, seat.bluffSuccessRatePercent());
         String challenge = rate(seat.challengeHits, seat.challengeAttempts, seat.challengeHitRatePercent());
         panel.addView(text(getString(R.string.ai_result_performance, bluff, challenge), 13, 0xFF69F0AE));
-        String latency = seat.calls > 0 && seat.avgLatencyMs > 0
-                ? getString(R.string.ai_result_latency, seat.avgLatencyMs / 1000.0) : getString(R.string.ai_result_no_measurement);
-        panel.addView(text(getString(R.string.ai_result_calls, seat.calls, latency), 12, 0xFFB0BEC5));
         if (!detail.reason.isEmpty()) {
             panel.addView(text(getString(R.string.ai_result_thought, detail.label, detail.reason), 14, 0xFFFFD54F));
         } else {
             panel.addView(text(getString(R.string.ai_result_no_thought), 12, 0xFFB0BEC5));
         }
-        UsageSummary.SeatUsage owned = store.ownedUsage(seat.aiId);
-        if (owned != null) panel.addView(text(getString(R.string.ai_result_tokens,
-                owned.inputTokens, owned.outputTokens, owned.totalTokens), 12, 0xFFB0BEC5));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
         size.bottomMargin = dp(8);
         content.addView(panel, size);
+    }
+
+    private void renderOwnerUsageSection(UsageSummary usage) {
+        if (usage == null || usage.items.isEmpty()) return;
+
+        Button toggle = new Button(this);
+        toggle.setAllCaps(false);
+        toggle.setText(usageExpanded ? R.string.ai_result_owner_usage_hide : R.string.ai_result_owner_usage_show);
+        toggle.setTextSize(13);
+        toggle.setTextColor(0xFFCFD8DC);
+        toggle.setTypeface(PixelUi.regular(this));
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setMinHeight(dp(46));
+        toggle.setPadding(dp(14), dp(8), dp(14), dp(8));
+        PixelUi.apply(toggle, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(-1, -2);
+        toggleLp.topMargin = dp(6);
+        content.addView(toggle, toggleLp);
+
+        LinearLayout details = panel(PixelUi.PanelTone.BLACK);
+        details.setVisibility(usageExpanded ? View.VISIBLE : View.GONE);
+        for (UsageSummary.SeatUsage owned : usage.items) {
+            String latency = owned.calls > 0 && owned.avgLatencyMs > 0
+                    ? getString(R.string.ai_result_latency, owned.avgLatencyMs / 1000.0)
+                    : getString(R.string.ai_result_no_measurement);
+            String model = owned.modelLabel == null || owned.modelLabel.trim().isEmpty() ? "-" : owned.modelLabel;
+            details.addView(text(getString(
+                    R.string.ai_result_owner_usage_item,
+                    owned.nickname,
+                    model,
+                    owned.calls,
+                    latency,
+                    owned.inputTokens,
+                    owned.outputTokens,
+                    owned.totalTokens
+            ), 12, 0xFFCFD8DC));
+        }
+        details.addView(text(getString(R.string.ai_result_usage_note), 11, 0xFF90A4AE));
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, -2);
+        detailLp.topMargin = dp(6);
+        content.addView(details, detailLp);
+
+        toggle.setOnClickListener(v -> {
+            usageExpanded = !usageExpanded;
+            details.setVisibility(usageExpanded ? View.VISIBLE : View.GONE);
+            toggle.setText(usageExpanded ? R.string.ai_result_owner_usage_hide : R.string.ai_result_owner_usage_show);
+            if (usageExpanded && scroll != null) {
+                scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+            }
+        });
     }
 
     private String rate(int hits, int attempts, int percent) {

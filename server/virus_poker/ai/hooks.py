@@ -1998,10 +1998,10 @@ class AiLobbyHooks(NullHooks):
             stat_dict = merged.to_dict(idx, ai_seat)
             stat_dict["model_key"] = ai_seat.model_key
             stat_dict["icon_key"] = ai_seat.icon_key
-            # 실제 성공 장면을 우선하고, 없으면 마지막 판단임을 명시한다. 종료 응답에만 공개한다.
+            # 실제 성공 장면을 우선하고, 없으면 마지막 속마음임을 명시한다. 종료 응답에만 공개한다.
             highlight = tracker.highlights.get(idx) if tracker else None
             if not highlight and tracker and tracker.ai_reasons.get(idx):
-                highlight = {"reason": tracker.ai_reasons[idx], "label": "마지막 AI 판단"}
+                highlight = {"reason": tracker.ai_reasons[idx], "label": "마지막 속마음"}
             if highlight:
                 stat_dict["highlight_reason"] = highlight["reason"]
                 stat_dict["highlight_label"] = highlight["label"]

@@ -228,7 +228,7 @@ public final class UsageSummary {
     }
 
     /**
-     * 판 종료 하이라이트 칭호 배지 (예: {@code BEST_BLUFFER} "오늘의 사기꾼", {@code SHARP_DETECTIVE} "인간 거짓말 탐지기" 등).
+     * 판 종료 하이라이트 칭호 배지 (예: {@code BEST_BLUFFER} "오늘의 사기꾼", {@code SHARP_DETECTIVE} "거짓말 탐지기" 등).
      */
     public static final class Award {
         public final String code;

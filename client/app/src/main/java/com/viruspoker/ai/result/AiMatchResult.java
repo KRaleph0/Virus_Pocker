@@ -51,7 +51,8 @@ public final class AiMatchResult {
             iconKey = AiJson.str(data, "icon_key", "generic");
             modelKey = AiJson.str(data, "model_key", "");
             reason = AiJson.str(data, "highlight_reason", "");
-            label = AiJson.str(data, "highlight_label", "AI 판단");
+            String rawLabel = AiJson.str(data, "highlight_label", "");
+            label = rawLabel.trim().isEmpty() ? "결정적 속마음" : rawLabel;
         }
     }
 }

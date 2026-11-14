@@ -253,7 +253,7 @@ public class AiModelParseTest {
                 + "],"
                 + "\"awards\":["
                 + "  {\"seat\":0,\"ai_id\":\"a1\",\"nickname\":\"클로드\",\"code\":\"BEST_BLUFFER\",\"title\":\"오늘의 사기꾼\",\"detail\":\"블러핑 성공 3/4회\"},"
-                + "  {\"seat\":0,\"ai_id\":\"a1\",\"nickname\":\"클로드\",\"code\":\"SHARP_DETECTIVE\",\"title\":\"인간 거짓말 탐지기\",\"detail\":\"거짓말 간파 2/2회\"}"
+                + "  {\"seat\":0,\"ai_id\":\"a1\",\"nickname\":\"클로드\",\"code\":\"SHARP_DETECTIVE\",\"title\":\"거짓말 탐지기\",\"detail\":\"거짓말 간파 2/2회\"}"
                 + "]"
                 + "}";
 
