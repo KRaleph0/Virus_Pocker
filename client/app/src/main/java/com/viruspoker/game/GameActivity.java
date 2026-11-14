@@ -30,9 +30,8 @@ import com.viruspoker.R;
 import com.viruspoker.ai.game.InGamePresentation;
 import com.viruspoker.ai.game.SeatProfileView;
 import com.viruspoker.ai.game.TableTalkDialog;
-import com.viruspoker.ai.model.AiJson;
-import com.viruspoker.ai.model.AiPersona;
 import com.viruspoker.ai.model.AiSeatInfo;
+import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.ai.spectator.SpectatorGameClient;
 import com.viruspoker.ai.spectator.SpectatorSnapshot;
 import com.viruspoker.ai.spectator.SpectatorSocket;
@@ -415,7 +414,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             return;
         }
         overlay.show(GameOverlay.Banner.NONE, null, "게임에서 나갈까요?",
-                "나가면 이 판이 끝날 때까지 AI가 내 자리를 대신 둡니다", true,
+                "나가면 이 판이 끝날 때까지 자동으로 대리 진행됩니다", true,
                 new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::leaveOnline),
                 new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null));
     }
@@ -1395,62 +1394,51 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void showPlayerDetail(int id) {
         GameView.PlayerView p = view.player(id);
+        AiSeatInfo ai = presentation.ai(id);
+        NpcProfile npc = ai != null ? ai.npcProfile() : null;
+        String trait = ai == null ? "" : (!ai.npcTrait.isEmpty() ? ai.npcTrait : npc.trait);
         StringBuilder sb = new StringBuilder("손패 ").append(p.handCount).append("장");
+        if (ai != null) sb.append(" · 성향: ").append(trait);
         if (p.hasExploit) sb.append(" · 익스플로잇 1장");
         sb.append(FirewallBadge.describe(p));
-        sb.append("\n\n격리소\n");
-        if (p.quarantine.isEmpty()) sb.append("  (비어 있음)");
-        for (Virus virus : Virus.values()) {
-            int count = p.countOf(virus);
-            if (count > 0) sb.append("  ").append(virus.displayName).append(" × ").append(count).append('\n');
+        if (npc != null && !npc.intro.isEmpty()) sb.append("\n“").append(npc.intro).append("”");
+        if (ai != null) {
+            String hintText = presentation.hint(id);
+            if (!hintText.isEmpty()) sb.append("\n").append(hintText);
         }
-        AiSeatInfo ai = presentation.ai(id);
-        if (ai != null) sb.append("\n").append(ai.modelLabel).append(" · ").append(ai.personaLabel)
-                .append("\n").append(presentation.hint(id));
         String speech = presentation.speech(id, SystemClock.elapsedRealtime());
         if (!speech.isEmpty()) sb.append("\n“").append(speech).append("”");
+        sb.append("\n\n격리소: ");
+        if (p.quarantine.isEmpty()) {
+            sb.append("(비어 있음)");
+        } else {
+            int qIndex = 0;
+            for (Virus virus : Virus.values()) {
+                int count = p.countOf(virus);
+                if (count > 0) {
+                    if (qIndex > 0) sb.append(qIndex % 3 == 0 ? "\n" : " · ");
+                    sb.append(virus.displayName).append(" × ").append(count);
+                    qIndex++;
+                }
+            }
+        }
         if (isSpectator() && spectatorFrame != null) {
             if (spectatorFrame.state.reveal) {
-                sb.append("\n\n손패\n");
+                sb.append("\n\n손패: ");
+                int itemIndex = 0;
                 for (Map.Entry<Virus, List<Card>> group : com.viruspoker.ai.spectator.SpectatorCards.grouped(
-                        spectatorFrame.state.players.get(id).hand).entrySet())
-                    sb.append(group.getKey().displayName).append(" × ").append(group.getValue().size()).append('\n');
+                        spectatorFrame.state.players.get(id).hand).entrySet()) {
+                    if (itemIndex > 0) sb.append(itemIndex % 3 == 0 ? "\n" : " · ");
+                    sb.append(group.getKey().displayName).append(" × ").append(group.getValue().size());
+                    itemIndex++;
+                }
+                if (itemIndex == 0) sb.append("(없음)");
                 String reason = spectatorFrame.state.reasonForSeat(id);
-                sb.append("\n최근 판단 근거\n").append(reason == null ? "아직 없음" : reason);
+                sb.append("\n\n최근 속마음: ").append(reason == null ? "아직 없음" : reason);
             } else sb.append("\n\n").append(getString(R.string.spectator_hidden));
         }
-        List<GameOverlay.Choice> choices = new ArrayList<>();
-        if (canEditPersona(id)) choices.add(new GameOverlay.Choice(getString(R.string.ai_persona_edit),
-                PixelUi.Tone.BLUE, () -> showPersonaPicker(id)));
-        choices.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, nameOf(id), sb.toString().trim(), true,
-                choices.toArray(new GameOverlay.Choice[0]));
-    }
-
-    private boolean canEditPersona(int id) {
-        if (isSpectator()) return false;
-        if (!online || view == null || view.phase == Phase.GAME_OVER) return false;
-        ServerConnection connection = ServerConnection.get(this);
-        return connection.state() == ServerConnection.State.CONNECTED && connection.lastRoom() != null
-                && InGamePresentation.canEditPersona(connection.myId(), presentation.ai(id),
-                AiJson.parseObject(connection.lastRoom().toString()));
-    }
-
-    private void showPersonaPicker(int id) {
-        if (!canEditPersona(id)) return;
-        AiSeatInfo ai = presentation.ai(id);
-        List<GameOverlay.Choice> choices = new ArrayList<>();
-        for (AiPersona persona : AiPersona.values()) {
-            choices.add(new GameOverlay.Choice(persona.label, persona == ai.persona ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE, () -> {
-                if (!canEditPersona(id)) { onError("현재 이 AI의 설정을 변경할 수 없습니다."); return; }
-                if (ServerConnection.get(this).sendJson(InGamePresentation.personaMessage(presentation.ai(id), persona))) {
-                    Toast.makeText(this, "페르소나 변경을 요청했습니다.", Toast.LENGTH_SHORT).show();
-                } else onError("연결이 끊겨 변경하지 못했습니다.");
-            }));
-        }
-        choices.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
-        overlay.show(GameOverlay.Banner.NONE, null, ai.modelLabel, getString(R.string.ai_persona_next_call), true,
-                choices.toArray(new GameOverlay.Choice[0]));
+                new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
     }
 
     private void showGameOver() {

@@ -108,7 +108,7 @@ public class GameOverlay extends FrameLayout {
                 // GONE에서 처음 열릴 때는 아직 높이가 0이므로 창 높이를 기준으로 제한한다.
                 int available = GameOverlay.this.getHeight();
                 if (available <= 0) available = GameOverlay.this.getRootView().getHeight();
-                int cap = (int) (available * 0.5f);
+                int cap = (int) (available * 0.62f);
                 if (cap > 0) heightSpec = MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST);
                 super.onMeasure(widthSpec, heightSpec);
             }

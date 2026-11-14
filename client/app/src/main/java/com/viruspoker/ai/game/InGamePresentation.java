@@ -1,8 +1,6 @@
 package com.viruspoker.ai.game;
 
 import com.viruspoker.ai.model.AiJson;
-import com.viruspoker.ai.model.AiPersona;
-import com.viruspoker.ai.model.AiProtocolMessages;
 import com.viruspoker.ai.model.AiSeatInfo;
 import com.viruspoker.model.GameEvent;
 import com.viruspoker.model.SeatInfo;
@@ -85,24 +83,10 @@ public final class InGamePresentation {
 
     public String hint(int player) {
         AiSeatInfo.ThinkingHint hint = hints.get(player);
-        if ("FALLBACK".equals(status(player))) return "규칙 봇이 대신 진행 중";
         if (!thinking(player)) return "";
         if (hint != null && !hint.hintText.isEmpty()) return hint.hintText;
-        return "WAITING_LIMIT".equals(status(player)) ? "호출 간격 조절 중…" : "AI 생각 중…";
+        return "수를 읽는 중…";
     }
 
     public void clearTransient() { speeches.clear(); hints.clear(); }
-
-    /** 공개 방 스냅샷의 소유자 ID로 확인한다. 방장이어도 다른 사람의 AI는 수정하지 않는다. */
-    public static boolean canEditPersona(String sessionId, AiSeatInfo ai, Map<String, Object> room) {
-        if (sessionId == null || ai == null || room == null || !"PLAYING".equals(AiJson.str(room, "state", ""))) return false;
-        for (AiSeatInfo seat : AiSeatInfo.parseRoomAiSeats(room)) {
-            if (seat.aiId.equals(ai.aiId)) return sessionId.equals(seat.owner);
-        }
-        return false;
-    }
-
-    public static String personaMessage(AiSeatInfo ai, AiPersona persona) {
-        return AiProtocolMessages.updateAiSeat(ai.aiId, null, persona, null, null);
-    }
 }

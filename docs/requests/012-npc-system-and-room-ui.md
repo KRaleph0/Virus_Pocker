@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1~4-3 구현 완료 · 블록 5 ~ 블록 7 대기) |
+| 상태 | 진행 중 (블록 1~5 구현 완료 · 블록 6 ~ 블록 7 대기) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적
@@ -57,14 +57,14 @@
 - **블록 4-2 (클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동):**
   - `NpcProfile` 6인 정적 카탈로그 및 `32×32 px`(또는 `24×24 px`) 도트 기반 6인 임시 초상(`npc_portrait_cipher` ~ `npc_portrait_mocha`)을 추가하고, `AiSeatInfo`, `AiProtocolMessages`, `UsageSummary`, `AiMatchResult`에 `npc_id` / `npc_trait` 필드를 연결한다.
   - `TutorialScript.java`(`LUKE_SAYS`, `BYTE_SAYS`)의 `portraitRes`에 루크·바이트 초상을 연결하고 `CoachMarkView`에 Nearest-Neighbor 렌더링(`setFilterBitmap(false)`)을 적용한다.
-- **블록 4-3 (대기실 NPC 선택 통합 캐러셀 및 좌석 카드 초상 적용):**
+- **블록 4-3 (대기실 NPC 선택 통합 캐러셀 및 좌석 카드 초상 적용) — 구현 완료:**
   - `AiSeatSheet`를 AI 모델/연결 상태 노출이 없는 6인 무한 순환 캐러셀(중앙 포커스 카드: 초상·이름·성향·한 줄 소개 압축, 좌우 카드 일부 노출)로 교체한다.
   - 빈 좌석 탭 시 `[NPC 추가]`, 이미 배치된 내 NPC 좌석 탭 시 같은 캐러셀에서 다른 가용 NPC로 `[이 NPC로 변경]`(`update_ai_seat`) 또는 현재 NPC `[좌석에서 제외]`(`remove_ai_seat`)를 통합 제공한다.
   - `MenuUi.seatCard`에 선택적 초상 슬롯을 추가해 `RoomActivity`의 NPC 좌석 카드에 초상을 표시한다.
-- **블록 5 (인게임 좌석 프로필 · 상세창 · 말풍선 몰입도 정비):**
-  - `SeatProfileView`에서 브랜드 아이콘·모델명을 제거하고 NPC 소형 초상·고정 이름·성향 부제(`집착형` / 대리 시 `집착형 · 자동 대리`)를 표시한다.
-  - `InGamePresentation`의 `"AI 생각 중…"` / `"규칙 봇이 대신 진행 중"` 문구를 제거하고, `GameActivity.showPlayerDetail()`에서 `modelLabel` 및 인게임 구 `페르소나 변경`(`showPersonaPicker`)을 제거한 뒤 NPC 성향·한 줄 소개를 표시한다.
-- **블록 6 (`NPC 대국 결산` 전면 개편 및 소유자 AI 사용량 은닉):**
+- **블록 5 (인게임 좌석 프로필 · 상세창 · 말풍선 몰입도 정비) — 구현 완료:**
+  - `SeatProfileView`·`OpponentView`에서 브랜드 아이콘·모델명을 제거하고 `24dp` 도트 초상·고정 이름(상대 카드 가로 중앙 정렬)·성향 부제(`집착형` / 대리 시 `집착형 · 자동 대리`)를 표시한다.
+  - `InGamePresentation`·`AiSeatInfo`·`SpectatorPlayback`의 `"AI 생각 중…"` / `"호출 간격 조절 중…"` / `"규칙 봇이 대신 진행 중"` 문구를 제거(`"수를 읽는 중…"` / 빈 힌트)하고, `GameActivity.showPlayerDetail()`에서 `modelLabel` 및 인게임 구 `페르소나 변경`(`showPersonaPicker`)을 제거한 뒤 NPC 성향·한 줄 소개·관전 `"최근 속마음"`과 `"자동으로 대리 진행됩니다"` 나가기 안내를 표시한다.
+- **블록 6 (`NPC 대국 결산` 전면 개편 및 소유자 AI 사용량 은닉) — 다음 작업:**
   - 서버 `runner.py`에서 `SPEED_DEMON`(`번개 두뇌`) 칭호를 제거하고 `SHARP_DETECTIVE`를 `"거짓말 탐지기"`로 순화하며, `hooks.py`의 기본 판단 라벨을 `"마지막 속마음"`으로 변경한다.
   - 클라이언트 결산 진입/화면 명칭을 `"NPC 결산 보기"` / `"NPC 대국 결산"` / `"NPC별 대국 기록"`으로 개편하고, `AiResultActivity` 좌석 카드 본문에는 `NPC 초상 + 고정 이름 · 성향 + 블러핑/의심 성적 + 속마음`만 표시한다.
   - 소유자 전용 AI 통계(호출 횟수·평균 응답 시간·토큰 사용량)는 결산 화면 하단 접이식 `[내 AI 사용량 상세 보기 ▾]`(기본 접힘) 영역으로 분리해 은닉한다.

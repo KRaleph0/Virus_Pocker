@@ -154,11 +154,8 @@ public final class AiSeatInfo {
         if (thinkingHint != null && !thinkingHint.hintText.isEmpty()) {
             return thinkingHint.hintText;
         }
-        if ("WAITING_LIMIT".equalsIgnoreCase(status)) {
-            return "호출 간격 조절 중…";
-        }
-        if ("THINKING".equalsIgnoreCase(status)) {
-            return "AI 생각 중…";
+        if ("WAITING_LIMIT".equalsIgnoreCase(status) || "THINKING".equalsIgnoreCase(status)) {
+            return "수를 읽는 중…";
         }
         return "";
     }

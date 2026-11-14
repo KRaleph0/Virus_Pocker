@@ -63,6 +63,7 @@ public class OpponentView extends LinearLayout {
         glow = new Glow(this, 5, 6);
 
         profile = new SeatProfileView(context);
+        profile.setCenterIdentity(true);
         addView(profile, new LayoutParams(dp(112), LayoutParams.WRAP_CONTENT));
 
         info = new TextView(context);

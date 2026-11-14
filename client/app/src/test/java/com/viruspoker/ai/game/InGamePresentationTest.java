@@ -9,11 +9,11 @@ import org.junit.Test;
 import java.util.*;
 import static org.junit.Assert.*;
 
-/** 상태 스냅샷 없이 오는 대사·힌트, 소유권, 공개 정보만 사용하는 발신을 검증한다. */
+/** 상태 스냅샷 없이 오는 대사·힌트, 공개 정보만 사용하는 발신을 검증한다. */
 public class InGamePresentationTest {
     private List<SeatInfo> seats(String status) throws Exception {
         return Protocol.seats(new JSONArray("[{\"id\":\"human\",\"nickname\":\"플레이어\",\"connected\":true},"
-                + "{\"id\":\"ai:one\",\"nickname\":\"파이터\",\"ai\":{\"ai_id\":\"one\",\"model_key\":\"gemini/test\","
+                + "{\"id\":\"ai:one\",\"nickname\":\"사이퍼\",\"ai\":{\"ai_id\":\"one\",\"npc_id\":\"cipher\",\"npc_trait\":\"정보 브로커\",\"model_key\":\"gemini/test\","
                 + "\"model_label\":\"검증 모델\",\"persona\":\"bluffer\",\"status\":\"" + status + "\","
                 + "\"thinking_hint\":{\"hint_code\":\"SCANNING_HAND\",\"hint_text\":\"패를 살피는 중\"}}}]"));
     }
@@ -44,9 +44,11 @@ public class InGamePresentationTest {
     @Test public void statusEventWorksWithoutFollowingGameState() throws Exception {
         InGamePresentation p = presentation();
         assertTrue(p.onEvent(event("AI_STATUS", "{\"player\":1,\"ai_id\":\"one\",\"status\":\"WAITING_LIMIT\"}"), 0));
-        assertTrue(p.thinking(1)); assertEquals("호출 간격 조절 중…", p.hint(1));
-        p.onEvent(event("AI_STATUS", "{\"player\":1,\"ai_id\":\"one\",\"status\":\"FALLBACK\"}"), 1);
-        assertFalse(p.thinking(1)); assertEquals("규칙 봇이 대신 진행 중", p.hint(1));
+        assertTrue(p.thinking(1)); assertEquals("수를 읽는 중…", p.hint(1));
+        assertTrue(p.onEvent(event("AI_STATUS", "{\"player\":1,\"ai_id\":\"one\",\"status\":\"THINKING\",\"hint_text\":\"\"}"), 1));
+        assertTrue(p.thinking(1)); assertEquals("수를 읽는 중…", p.hint(1));
+        p.onEvent(event("AI_STATUS", "{\"player\":1,\"ai_id\":\"one\",\"status\":\"FALLBACK\"}"), 2);
+        assertFalse(p.thinking(1)); assertEquals("", p.hint(1));
     }
 
     @Test public void wrongAiIdentityCannotOverwriteCurrentSeat() throws Exception {
@@ -93,20 +95,6 @@ public class InGamePresentationTest {
         p.onEvent(event("TALK", "{\"player\":6,\"text\":\"무효\"}"), 0);
         assertEquals("", p.speech(-1, 1)); assertEquals("", p.speech(6, 1));
         assertFalse(p.onEvent(event("CARD_GIVEN", "{}"), 0));
-    }
-
-    @Test public void onlyOwnerCanChangePersonaDuringGameAndRequestPreservesModelAndReasoning() throws Exception {
-        AiSeatInfo ai = seats("READY").get(1).ai;
-        Map<String, Object> room = AiJson.parseObject("{\"host\":\"host\",\"state\":\"PLAYING\","
-                + "\"ai_seats\":[{\"ai_id\":\"one\",\"owner\":\"owner\"}]}");
-        assertTrue(InGamePresentation.canEditPersona("owner", ai, room));
-        assertFalse(InGamePresentation.canEditPersona("host", ai, room));
-        room.put("state", "WAITING");
-        assertFalse(InGamePresentation.canEditPersona("owner", ai, room));
-        Map<String, Object> message = AiJson.parseObject(InGamePresentation.personaMessage(ai, AiPersona.DETECTIVE));
-        assertEquals("detective", message.get("persona"));
-        assertFalse(message.containsKey("model_key")); assertFalse(message.containsKey("credential_id"));
-        assertFalse(message.containsKey("reasoning"));
     }
 
     private GameView view(Phase phase, boolean transfer) {

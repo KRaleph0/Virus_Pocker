@@ -111,16 +111,20 @@ public final class SpectatorPlayback {
                 || seat < 0 || seat >= current.state.aiSeats.size()) return "";
         AiSeatInfo ai = current.state.aiSeats.get(seat);
         if (ai == null) return "";
-        String hint = ai.isFallback() ? "규칙 봇이 대신 진행 중" : ai.isThinking() ? ai.activeThinkingText() : "";
+        String hint = ai.isThinking() ? ai.activeThinkingText() : "";
         for (GameEvent event : current.events) {
             if (!"AI_STATUS".equals(event.kind) || AiJson.intVal(event.data, "player", -1) != seat
                     || !ai.aiId.equals(AiJson.str(event.data, "ai_id", ""))) continue;
             String status = AiJson.str(event.data, "status", "READY");
             switch (status) {
-                case "THINKING": hint = AiJson.str(event.data, "hint_text", "AI 생각 중…"); break;
-                case "WAITING_LIMIT": hint = AiJson.str(event.data, "hint_text", "호출 간격 조절 중…"); break;
-                case "FALLBACK": hint = "규칙 봇이 대신 진행 중"; break;
-                default: hint = ""; break;
+                case "THINKING":
+                case "WAITING_LIMIT":
+                    String h = AiJson.str(event.data, "hint_text", "");
+                    hint = h.isEmpty() ? "수를 읽는 중…" : h;
+                    break;
+                default:
+                    hint = "";
+                    break;
             }
         }
         return hint;
