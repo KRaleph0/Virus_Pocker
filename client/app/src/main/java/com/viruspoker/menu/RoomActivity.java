@@ -489,10 +489,13 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         for (AiSeatInfo seat : aiRoom.seats) {
             boolean editable = aiRoom.canEdit(conn.myId(), seat);
             boolean removable = aiRoom.canRemove(conn.myId(), seat);
-            LinearLayout card = MenuUi.seatCard(this, seat.nickname, seat.personaLabel,
-                    (editable ? "눌러서 설정" : removable ? "눌러서 관리" : "참가 중"),
-                    0xFF69F0AE, PixelUi.SeatTone.TARGET, 1f);
-            card.setContentDescription(seat.nickname + " " + seat.personaLabel + " " + seat.ownerNickname + " 추가");
+            com.viruspoker.ai.model.NpcProfile npc = seat.npcProfile();
+            String displayName = !seat.nickname.isEmpty() ? seat.nickname : npc.name;
+            String trait = !seat.npcTrait.isEmpty() ? seat.npcTrait : npc.trait;
+            String actionLabel = editable ? "눌러서 변경" : removable ? "눌러서 제외" : "참가 중";
+            LinearLayout card = MenuUi.seatCard(this, displayName, trait, npc.accentColor,
+                    actionLabel, 0xFF69F0AE, PixelUi.SeatTone.TARGET, 1f, npc.portraitRes);
+            card.setContentDescription(displayName + " " + trait + " " + seat.ownerNickname + " 추가");
             if ((editable || removable) && conn.state() == ServerConnection.State.CONNECTED) card.setOnClickListener(v -> openAiSheet(seat));
             seatGrid.addView(card);
         }
@@ -527,7 +530,10 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
             return;
         }
         if (aiSheet != null && aiSheet.isShowing()) return;
-        aiSheet = new AiSeatSheet(this, seat, confirmed);
+        boolean canEditSeat = seat == null || (aiRoom != null && aiRoom.canEdit(conn.myId(), seat));
+        aiSheet = new AiSeatSheet(this, seat,
+                aiRoom != null ? aiRoom.seats : java.util.Collections.emptyList(),
+                canEditSeat, confirmed);
         aiSheet.show();
     }
 

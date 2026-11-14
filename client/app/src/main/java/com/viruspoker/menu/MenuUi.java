@@ -81,31 +81,62 @@ final class MenuUi {
     /** 대기실(온라인·혼자 하기) 공통 좌석 카드. */
     static LinearLayout seatCard(Context c, String name, String tag, String status, int statusColor,
                                  PixelUi.SeatTone tone, float alpha) {
+        return seatCard(c, name, tag, 0xFFFFD54F, status, statusColor, tone, alpha, 0);
+    }
+
+    /** 대기실 좌석 카드 (선택적 픽셀 초상 슬롯 및 성향 색상 지원). */
+    static LinearLayout seatCard(Context c, String name, String tag, int tagColor, String status, int statusColor,
+                                 PixelUi.SeatTone tone, float alpha, int portraitRes) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8));
+        int vPad = dp(c, portraitRes != 0 ? 6 : 8);
+        card.setPadding(dp(c, 8), vPad, dp(c, 8), vPad);
         card.setAlpha(alpha);
         if (!PixelUi.apply(card, PixelUi.seat(c.getResources(), tone))) card.setBackgroundColor(0xE61E2A33);
 
-        TextView n = cardText(c, name, 15, 0xFFFFFFFF);
+        if (portraitRes != 0) {
+            android.widget.ImageView portrait = new android.widget.ImageView(c);
+            portrait.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            android.graphics.drawable.Drawable crisp = PixelUi.pixelDrawable(c.getResources(), portraitRes);
+            if (crisp != null) portrait.setImageDrawable(crisp);
+            else portrait.setImageResource(portraitRes);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36));
+            card.addView(portrait, plp);
+        }
+
+        TextView n = cardText(c, name, portraitRes != 0 ? 14 : 15, 0xFFFFFFFF);
         PixelUi.boldText(n);
         n.setMaxLines(1);
         n.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(n);
+        n.setIncludeFontPadding(false);
+        if (portraitRes != 0) {
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nlp.topMargin = dp(c, 4);
+            card.addView(n, nlp);
+        } else {
+            card.addView(n);
+        }
 
         if (!TextUtils.isEmpty(tag)) {
-            TextView t = cardText(c, tag, 12, 0xFFFFD54F);
+            TextView t = cardText(c, tag, portraitRes != 0 ? 11 : 12, tagColor);
+            t.setMaxLines(1);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setIncludeFontPadding(false);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            tlp.topMargin = dp(c, 4);
+            tlp.topMargin = dp(c, portraitRes != 0 ? 2 : 4);
             card.addView(t, tlp);
         }
         if (!TextUtils.isEmpty(status)) {
-            TextView s = cardText(c, status, 12, statusColor);
+            TextView s = cardText(c, status, portraitRes != 0 ? 11 : 12, statusColor);
+            s.setMaxLines(1);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setIncludeFontPadding(false);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            slp.topMargin = dp(c, 4);
+            slp.topMargin = dp(c, portraitRes != 0 ? 2 : 4);
             card.addView(s, slp);
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 132), LinearLayout.LayoutParams.MATCH_PARENT);

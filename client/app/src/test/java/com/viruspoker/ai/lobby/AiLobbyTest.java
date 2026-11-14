@@ -51,44 +51,35 @@ public class AiLobbyTest {
         return CredentialSummary.fromJson("{\"id\":\"" + id + "\",\"status\":\"ok\",\"models\":[\"" + model + "\"]}");
     }
 
-    @Test public void addingRequiresModelOwnedBySelectedCredential() {
-        CredentialSummary key = credential("key1", "gemini/test");
-        AiSeatSelection draft = new AiSeatSelection(null);
-        assertFalse(draft.isValid(Collections.singletonList(key)));
-        draft.chooseCredential(key);
-        assertTrue(draft.isValid(Collections.singletonList(key)));
-        draft.modelKey = "anthropic/other";
-        assertFalse(draft.isValid(Collections.singletonList(key)));
-        assertFalse(draft.isValid(Collections.emptyList()));
+    @Test public void usableCredentialDetectionRequiresOkStatusAndModels() {
+        CredentialSummary broken = CredentialSummary.fromJson("{\"id\":\"bad\",\"status\":\"error\",\"models\":[\"gemini/test\"]}");
+        assertFalse(AiSeatSelection.hasUsableCredential(Collections.emptyList()));
+        assertFalse(AiSeatSelection.hasUsableCredential(Collections.singletonList(broken)));
+        assertTrue(AiSeatSelection.hasUsableCredential(Collections.singletonList(credential("ok1", "gemini/test"))));
     }
 
-    @Test public void addingUsesMediumAndChosenPersona() {
-        AiSeatSelection draft = new AiSeatSelection(null);
-        draft.chooseCredential(credential("key1", "gemini/test"));
-        draft.persona = AiPersona.TRICKSTER;
-        Map<String, Object> message = AiJson.parseObject(draft.message());
-        assertEquals("medium", message.get("reasoning"));
-        assertEquals("trickster", message.get("persona"));
-        assertEquals("key1", message.get("credential_id"));
+    @Test public void addingFromRoomUsesFirstAvailableNpcAndConfirmedConnection() {
+        AiRoomState waiting = room("WAITING");
+        CredentialSummary.ConnectionOption confirmed = new CredentialSummary.ConnectionOption(
+                "cred_1", "내 키", "gemini", "gemini/gemini-3.8-flash", "Gemini 3.8 Flash", "gemini", true);
+        AiSeatSelection draft = new AiSeatSelection(null, waiting.seats, true, confirmed);
+        assertEquals(NpcProfile.RAVEN, draft.focused());
+        Map<String, Object> message = AiJson.parseObject(draft.addMessage());
+        assertEquals("add_ai_seat", message.get("type"));
+        assertEquals("raven", message.get("npc_id"));
+        assertEquals("cred_1", message.get("credential_id"));
+        assertEquals("gemini/gemini-3.8-flash", message.get("model_key"));
     }
 
-    @Test public void editingPersonaDoesNotSilentlyReplaceCredential() {
-        AiSeatSelection draft = new AiSeatSelection(room("WAITING").seats.get(0));
-        draft.persona = AiPersona.DETECTIVE;
-        Map<String, Object> message = AiJson.parseObject(draft.message());
+    @Test public void editingExistingSeatPreservesConnectionWhenSwappingNpc() {
+        AiSeatInfo existing = room("WAITING").seats.get(0);
+        AiSeatSelection draft = new AiSeatSelection(existing, Collections.singletonList(existing), true, null);
+        draft.moveNext();
+        Map<String, Object> message = AiJson.parseObject(draft.swapMessage());
         assertEquals("update_ai_seat", message.get("type"));
+        assertEquals(existing.aiId, message.get("ai_id"));
+        assertEquals(draft.focused().npcId, message.get("npc_id"));
         assertFalse(message.containsKey("credential_id"));
         assertFalse(message.containsKey("model_key"));
-        assertEquals("detective", message.get("persona"));
-    }
-
-    @Test public void switchingCredentialResetsModelAndCanRestoreOriginal() {
-        AiSeatSelection draft = new AiSeatSelection(room("WAITING").seats.get(0));
-        draft.chooseCredential(credential("new", "anthropic/new"));
-        assertEquals("anthropic/new", draft.modelKey);
-        assertEquals("new", AiJson.parseObject(draft.message()).get("credential_id"));
-        draft.chooseCredential(null);
-        assertEquals("gemini/test", draft.modelKey);
-        assertFalse(AiJson.parseObject(draft.message()).containsKey("credential_id"));
     }
 }
