@@ -212,7 +212,7 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         att = int(best_bluffer.get("bluff_attempts", succ))
         _grant(best_bluffer, "BEST_BLUFFER", "오늘의 사기꾼", f"블러핑 성공 {succ}/{att}회")
 
-    # 2. 인간 거짓말 탐지기 (SHARP_DETECTIVE): 의심 적중 횟수 최다 (최소 1회 이상)
+    # 2. 거짓말 탐지기 (SHARP_DETECTIVE): 의심 적중 횟수 최다 (최소 1회 이상)
     detective_candidates = [e for e in seat_stats if int(e.get("challenge_hits", 0)) >= 1]
     if detective_candidates:
         best_detective = max(
@@ -224,16 +224,9 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         )
         hits = int(best_detective.get("challenge_hits", 0))
         att = int(best_detective.get("challenge_attempts", hits))
-        _grant(best_detective, "SHARP_DETECTIVE", "인간 거짓말 탐지기", f"거짓말 간파 {hits}/{att}회")
+        _grant(best_detective, "SHARP_DETECTIVE", "거짓말 탐지기", f"거짓말 간파 {hits}/{att}회")
 
-    # 3. 번개 두뇌 (SPEED_DEMON): 평균 응답 시간 최단 (avg_latency_ms > 0)
-    speed_candidates = [e for e in seat_stats if int(e.get("avg_latency_ms", 0)) > 0]
-    if speed_candidates:
-        fastest = min(speed_candidates, key=lambda e: int(e.get("avg_latency_ms", 0)))
-        ms = int(fastest.get("avg_latency_ms", 0))
-        _grant(fastest, "SPEED_DEMON", "번개 두뇌", f"평균 응답 {ms}ms")
-
-    # 4. 무결점 포커페이스 (POKER_FACE): 블러핑 시도 2회 이상 & 성공률 100%
+    # 3. 무결점 포커페이스 (POKER_FACE): 블러핑 시도 2회 이상 & 성공률 100%
     for entry in seat_stats:
         att = int(entry.get("bluff_attempts", 0))
         succ = int(entry.get("bluff_successes", 0))

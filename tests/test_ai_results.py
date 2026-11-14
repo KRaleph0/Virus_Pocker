@@ -52,10 +52,16 @@ class TestAiResults(AiLobbyTestBase):
         for item in result["ai_stats"]:
             self.assertEqual("gemini", item["icon_key"])
             self.assertIn("highlight_reason", item)
+            self.assertNotEqual("마지막 AI 판단", item["highlight_label"])
+            self.assertIn(
+                item["highlight_label"],
+                {"상대를 속인 블러핑", "상대의 넘기기를 유도한 블러핑", "거짓말을 간파한 의심", "마지막 속마음"},
+            )
             self.assertNotIn("input_tokens", item)
             self.assertNotIn("output_tokens", item)
             if item["highlight_label"] == "거짓말을 간파한 의심":
                 self.assertGreater(item["challenge_hits"], 0)
+        self.assertNotIn("SPEED_DEMON", {a["code"] for a in result["ai_awards"]})
         self.assertNotIn(self.SECRET_GEMINI, json.dumps(final))
 
     def test_illegal_action_restores_previous_reason(self):
