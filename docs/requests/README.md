@@ -21,4 +21,4 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 011 | 메인 화면 AI 메뉴 진입 분리 | semplicevita | semplicevita, KRaleph0 | 완료 (메뉴명은 012로 갱신) |
 | 012 | 고정 6인 NPC 대전 상대 전환 및 대기실·인게임 UI 개편 | semplicevita | semplicevita, KRaleph0 | 진행 중 (블록 1~9 완료 · 블록 10~12 예정) |
 | 013 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 (블록 9) | semplicevita | semplicevita, KRaleph0 | 완료 |
-| 014 | 인게임 전체 화면 상용 카드게임급 아트워크 · 테이블 보드 · 중앙 대결 스테이지 · HUD 콘솔 전면 폴리싱 (블록 10) | semplicevita | semplicevita, KRaleph0 | 요청 |
+| 014 | 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 (블록 10) | semplicevita | semplicevita, KRaleph0 | 요청 |

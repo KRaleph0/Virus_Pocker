@@ -28,7 +28,7 @@
 | 블록 7 | 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
 | 블록 8 | 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설 | `docs/NPC_OPPONENT_DESIGN.md` 4.2, 5장 | 완료 |
 | 블록 9 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 | `docs/NPC_OPPONENT_DESIGN.md` 4.7절, `013` | 완료 |
-| 블록 10 | 인게임 전체 화면 상용 카드게임급 아트워크 · 테이블 보드 · 중앙 대결 스테이지 · HUD 콘솔 전면 폴리싱 | `docs/NPC_OPPONENT_DESIGN.md` 4.8절, `014` | 진행 예정 |
+| 블록 10 | 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 | `docs/NPC_OPPONENT_DESIGN.md` 4.8절, `014` | 진행 예정 |
 | 블록 11 | 최종 NPC 6인 초상 에셋 교체 및 전 화면 시각 정합성 검수 (AI 에이전트) | `docs/NPC_OPPONENT_DESIGN.md` 4.4, 5장 | 대기 (원화 수령 시) |
 | 블록 12 | 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |
 
@@ -142,25 +142,21 @@
   5. **사이버 테이블 보드 매트 & 중앙 스테이지 · 하단 대시보드 정돈 (`TableMatDrawable.java`, `activity_game.xml`):** `safeArea` 배경에 `TableMatDrawable`(다크 사이버 격자 + `@id/center`의 `vertical_bias="0.42"`에 맞춘 `height * 0.42f` 중심 타원/팔각 트랙 라인, `ConstraintSet` 호환을 위해 배경 `Drawable`로 적용)을 씌우고, 중앙 `transferCard`를 항상 `VISIBLE`인 **`@+id/transferSlot`** 음각 카드 슬롯 안에 배치한다. 하단 `myArea`의 `hintText`·`myWarning`을 가로 중앙 정렬(관전 `thoughtScroll` 교체 완벽 호환)하고 `myInfo`를 `"손패 N"` + 방화벽(관전 `"관전 · 손패 N"`)으로 간결화해 `myQuarantine`(`maxRowWidthDp` 캡)·위험 게이지와 `1.15x` 익스플로잇 활성 폭(`~270dp`) 안에서도 1줄 대시보드 트레이를 유지한다.
 - **완료 조건:** 테이블/부채꼴/격리소/충돌 보정 JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 **2인 · 3인(튜토리얼 포함) · 4인 · 5인 · 6인** 전 인원 테이블 및 관전 화면 캡처 검수 통과.
 
-#### 블록 10: 인게임 전체 화면 상용 카드게임급 아트워크 · 테이블 보드 · 중앙 대결 스테이지 · HUD 콘솔 전면 폴리싱 (요청서 `014`)
+#### 블록 10: 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 (요청서 `014`)
 - **대상 파일:**
-  - `client/app/src/main/java/com/viruspoker/game/CardView.java`
-  - `client/app/src/main/java/com/viruspoker/game/CardPixelArt.java` (신설)
   - `client/app/src/main/java/com/viruspoker/game/TableMatDrawable.java`
-  - `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`
-  - `client/app/src/main/java/com/viruspoker/game/OpponentView.java`
+  - `client/app/src/main/java/com/viruspoker/game/SeatLayout.java`, `client/app/src/test/java/com/viruspoker/game/SeatLayoutTest.java`
+  - `client/app/src/main/java/com/viruspoker/game/CardView.java`, `CardPixelArt.java` (신설), `GameColors.java`, `client/app/src/test/java/com/viruspoker/game/CardPixelArtTest.java` (신설)
   - `client/app/src/main/java/com/viruspoker/game/QuarantineChips.java`
-  - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`
-  - `client/app/src/main/res/layout/activity_game.xml`
-  - `client/app/src/main/res/drawable/bg_center_clash_dock.xml`, `bg_hud_pill.xml`, `bg_my_status_tray.xml`, `bg_my_profile_plate.xml` (신설)
-  - `client/app/src/test/java/com/viruspoker/game/CardPixelArtTest.java` (신설)
+  - `client/app/src/main/java/com/viruspoker/game/OpponentView.java`, `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`
+  - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`, `client/app/src/main/res/layout/activity_game.xml`
+  - `client/app/src/main/res/drawable/bg_center_clash_dock.xml`, `bg_hud_pill.xml`, `bg_my_status_tray.xml`, `bg_my_profile_plate.xml`
 - **구현 내용:**
-  1. **전 카드 앞면 3단 TCG 레이아웃 + 전 종목 픽셀 아트워크 완성 (`CardView.java`, `CardPixelArt.java`):** 모든 앞면 카드에 `[상단 원색 헤더 바] + [중앙 다크 음각 일러스트 액자 창(좌상단 반투명 알약 ×N 배지 포함)] + [하단 다크 리본 타이틀 배너]` 구조를 적용하고(`!pixel` `inner` 초기화·`blend` 밝기 헬퍼·`ID` 노란 대비 보존·`NE` 밝은 슬레이트 보정·`48×48` 비례 맞춤 포함), 일러스트가 없던 바이러스 5종(`BN`, `WC`, `BZ`, `CH`, `NE`)과 익스플로잇 6종(`FQ`, `CP`, `HF`, `SR`, `P2`, `FW`)에 `14×14` 정수 그리드 기반 멀티컬러 픽셀 엠블럼을 렌더링한다.
-  2. **테이블 보드 매트(`TableMatDrawable.java`) 입체화:** 외곽 메탈 레일(`#080E16`)과 안쪽 팔각 보드 상판(`RadialGradient` 중앙 스포트라이트 `#1D364D → #122334 → #0B1622`, `cy = h * 0.42f` 일치)의 명암을 분리하고, 두꺼운 이중 메탈/시안 베젤 레일 + 8꼭짓점 네온 리벳 + 중앙 대결 아레나 링을 그린다.
-  3. **상대 좌석 2단 입체 캐릭터 스테이션 (`SeatProfileView.java`, `OpponentView.java`, `QuarantineChips.java`):** `SeatProfileView`의 `24dp` 초상에 NPC 고유 `accentColor` 픽셀 액자 테두리(`dp(1)` 인셋/`foreground` 보더로 `32×32` 도트 보존, 인간은 시안 오퍼레이터 배지 `◈`)와 테마 파스텔 성향 부제를 적용하고, `OpponentView`에서 `setWillNotDraw(false)` + `onDraw()`로 0px 레이아웃 오버헤드로 `Glow`(`dp(5)`) 아래에 가려지지 않는 상단·트레이 헤더 포인트 라인과 2행(`tableRow`) 음각 카드 홈(`#B8060D14` + `#4426C6DA` 인셋 보더)을 렌더링한다. `MiniQuarantineCardView`에도 상단 헤더/하단 다크 배너 톤(`3장` 적색 경고 유지)을 가미해 본 카드와 패밀리 룩을 맞춘다.
-  4. **중앙 홀로그램 대결 독 & 바이러스 컬러 주장 배지 & 중복 안내문 제거 (`activity_game.xml`, `GameActivity.java`):** 카드 제시/공개 중 `centerPanel`에 `bg_center_clash_dock`(높이 `<= 78~82dp`)을 켜고(대기 중에는 `centerInfoCol`만 `GONE`으로 접고 `@+id/transferSlot`은 `VISIBLE` + `centerInfoCol` `marginStart="8dp"`로 정중앙 정렬 유지), 주장 바이러스를 `t.claim.color` 기반 네온 캡슐 배지(`주장 · MZ MEMZ`)로 표시한다. 응답 차례에 하단 `hintText`가 중앙 대사를 중복 반복하지 않도록 전술 지시 문구(`13sp` + `bg_hud_pill`, 관전 시 `null`/패딩 0 초기화)로 교체한다.
-  5. **하단 내 조종석 & 4대 코너 HUD 캡슐 마감:** 좌상단 `statusText`(`bg_hud_pill` `.mutate()` + `maxWidth` + `PixelUi.regular`), 좌하단 `myProfile`(`bg_my_profile_plate` 상하 `2dp`), 하단 중앙 `myStatusTray`(`bg_my_status_tray` + `myQuarantine` `84dp` 상한으로 `1.15x` 방어), 우하단 `logText`(`▶ ` 중복 프롬프트 방지)를 마감한다.
-- **완료 조건:** `SeatLayoutTest`·`CardPixelArtTest` 등 Android JUnit 전원 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 2~6인 테이블 · 8종 바이러스/익스플로잇 카드 앞면 · 중앙 대결 독 · 관전 · 튜토리얼 실화면 캡처 검수 통과.
+  1. **1인칭 원근 사다리꼴 테이블탑 & 좌석·중앙 아레나 공간 통합 (`TableMatDrawable.java`, `SeatLayout.java`, `SeatLayoutTest.java`):** 대칭 `0.42h` 팔각형을 폐기하고 `0.082h` 북쪽 레일(상단 HUD 간섭 해소) ~ `0.775h` 내측 펠트 ~ `0.985h` 남쪽 전면 레일(내 손패·`myProfile`·`exploitSlot` 포용)로 이어지는 1인칭 원근 사다리꼴 테이블을 그린다. `SeatLayout.centerPanelTopPx(...)`(`0.44h` 목표 중심 + 상/하 양방향 클램핑)와 6인 대각선(`0.90f`), `defaultTopPx`(`46dp`)·`minTopPx`(`26dp`)를 정합시키고, `TableMatDrawable.setArenaCenterY(...)`로 아레나 링·레티클·스포트라이트 중심을 실제 `centerPanel`(`transferSlot`) 중심과 1px 일치시킨다.
+  2. **블록 9 원색 가독성 기반 카드 아트워크 통합 (`CardView.java`, `CardPixelArt.java`, `QuarantineChips.java`):** 어두운 3단 검정 박스·하단 리본·그림 위 `×N` 알약을 제거해 블록 9의 선명한 풀 원색 바탕·좌상단 `code`/`×N`·큰 하단 이름(`NO_ESCAPE` `#455A64` 보정 및 `48×48` 비례 맞춤 포함)을 복원하고, 미구현 바이러스 5종(`BN`, `WC`, `BZ`, `CH`, `NE`)과 익스플로잇 6종 전용 `14×14` 도트 일러스트(`1px` 다크 실루엣 아웃라인 포함)를 원색 바탕 중앙에 직접 배치한다. `QuarantineChips`도 3단 어둠 분할을 걷어 내고 블록 9의 선명한 원색 미니 카드 스택으로 복원한다.
+  3. **상대 좌석 카드 블록 9 고가독성 복원 (`OpponentView.java`, `SeatProfileView.java`):** `OpponentView`의 3중 내부 장식선/`tableRow` 시안 박스 및 `SeatProfileView`의 `24dp` 초상 사각 액자·부제 다색화를 제거해 `Glow`(`dp(5)`)와의 충돌 없는 블록 9의 깔끔한 3단 좌석으로 되돌리고, 말풍선 화면 경계 클램핑(`onLayout`)과 인간 오퍼레이터 `◈` 심볼만 유지한다.
+  4. **중앙 대결 독·비중복 안내문 & 남쪽/코너 HUD 박스 피로도 완화 (`activity_game.xml`, `GameActivity.java`):** `centerPanel`을 테이블 중앙 아레나에 정렬(`centerInfoCol` `marginStart="8dp"` 정중앙, `bg_center_clash_dock`, 컬러 `claimBadge`)하고 `hintText`는 중복 대사만 제거한 채 외곽 알약 박스 없는 선명한 볼드 텍스트(관전 `thoughtScroll` 호환)로 유지한다. `myProfile`(`144dp` 경량 명패)·`myStatusTray`(저강도 매트 바 + `myQuarantine` `84dp` 상한)·`statusText`(`bg_hud_pill` `.mutate()` + `PixelUi.regular` + `maxWidth`)·`logText`(`▶ ` 중복 방지)를 남쪽 테이블 레일 및 상단 헤더에 맞게 정리한다.
+- **완료 조건:** `SeatLayoutTest`·`CardPixelArtTest` 등 Android JUnit 전원 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 2~6인 테이블 공간 정합 · 원색 카드/전 종목 도트 아트 · 깔끔한 좌석 · 중앙 아레나 정렬 · 관전 · 튜토리얼 실화면 캡처 검수 통과.
 
 #### 블록 11: 최종 NPC 6인 초상 에셋 교체 및 전 화면·관전 E2E 검수 (AI 에이전트)
 - **대상 파일:**
