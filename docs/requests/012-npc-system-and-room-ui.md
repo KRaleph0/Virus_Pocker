@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 (블록 1~9 구현 완료 · 블록 10~11 예정) |
+| 상태 | 진행 중 (블록 1~9 구현 완료 · 블록 10~12 예정) |
 | 관련 명세 | `docs/NPC_OPPONENT_DESIGN.md` |
 
 ## 1. 배경 및 목적
@@ -75,7 +75,9 @@
   - `MainActivity`, `activity_main.xml`, `ai_menu_strings.xml`, `MenuUi.fullscreen`을 갱신해 4줄 메뉴(`NPC 도감` 3번째 배치)를 구성하고, `NpcProfile` 확장(`codeName`, `keywords`, `tacticalProfile`, `signatureQuotes`)과 `NpcCodexActivity`(`AndroidManifest.xml` 등록)를 신설했다.
 - **블록 9 (인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편) — 구현 완료:**
   - 인게임 카드 뒷면(`CardView`), 상대 미니 손패 부채꼴(`OpponentHandFanView`), 미니 카드 스택형 격리소(`QuarantineChips`), 2~6인 반응형 좌석 배치(`GameActivity.positionSeats`), 사이버 테이블 매트(`TableMatDrawable`) 개편 명세는 `docs/requests/013-ingame-card-table-visual-overhaul.md`를 따른다.
-- **블록 10 (최종 NPC 6인 초상 에셋 교체 및 전 화면 · 관전 E2E 검수) — 대기 (원화 수령 시):**
+- **블록 10 (인게임 전체 화면 상용 카드게임급 아트워크 · 테이블 보드 · 중앙 대결 스테이지 · HUD 콘솔 전면 폴리싱) — 진행 예정:**
+  - 전 카드 앞면 3단 TCG 프레임화 + 미구현 바이러스 5종(`BN`, `WC`, `BZ`, `CH`, `NE`) 및 익스플로잇 6종 전용 픽셀 엠블럼 아트워크(`CardPixelArt`), `TableMatDrawable` 방사형 스포트라이트 보드판 입체화, `OpponentView`/`SeatProfileView` 2단 입체 캐릭터 스테이션(NPC 테마 초상 액자 + 2행 음각 카드 트레이), 중앙 홀로그램 대결 독(`centerPanel`) + 바이러스 컬러 주장 배지(`claimBadge`) + 하단 중복 안내문 제거, 상하단 4대 코너 HUD 캡슐 마감 명세는 `docs/requests/014-ingame-commercial-polish-and-card-art.md`를 따른다.
+- **블록 11 (최종 NPC 6인 초상 에셋 교체 및 전 화면 · 관전 E2E 검수) — 대기 (원화 수령 시):**
   - 팀원으로부터 최종 초상 에셋 수령 시 1:1 리소스 교체를 수행하고, `SpectatorActivity` / `GameActivity` 관전 전체 흐름의 NPC 초상·성향 일관성 및 AI 메타 정보 비노출을 포함한 전 화면을 최종 검증한다.
-- **블록 11 (사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감) — 대기:**
+- **블록 12 (사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감) — 대기:**
   - 실플레이 피드백 반영 및 전체 테스트 통과 후 프로젝트를 최종 마감한다.
