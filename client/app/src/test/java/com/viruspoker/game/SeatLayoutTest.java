@@ -77,12 +77,18 @@ public class SeatLayoutTest {
             float d = densities[i];
             float safeH = safeHeightsDp[i] * d;
             float myAreaTop = safeH - 150f * d;
-            float centerPanelTop = myAreaTop - 80f * d;
-            float centerTop = safeH * 0.42f;
+            float panelH = 82f * d;
             float seatH = 85f * d;
+            float minTop = 24f * d;
+            float centerPanelTop = SeatLayout.centerPanelTopPx(
+                    safeH, 0.44f, panelH, minTop + seatH, myAreaTop - 3f * d);
+            float centerTop = safeH * 0.44f;
+
+            assertTrue("중앙 패널 하단이 myArea 상단과 겹치면 안 된다",
+                    centerPanelTop + panelH <= myAreaTop - 3f * d + 0.5f);
 
             float top = SeatLayout.profileTopPx(centerTop, centerPanelTop, true, seatH,
-                    52f * d, 30f * d, 4f * d);
+                    46f * d, minTop, 4f * d);
             assertTrue("상단 좌석 바닥이 중앙 패널과 겹치면 안 된다", top + seatH <= centerPanelTop - 4f * d + 0.5f);
 
             for (int n = 4; n <= 6; n++) {
@@ -94,6 +100,20 @@ public class SeatLayoutTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void centerPanelCentersOnArenaAndClampsAboveMyAreaInWorstCase() {
+        float d = 2.75f;
+        float normalSafeH = 411.4f * d;
+        float panelH = 82f * d;
+        float normalTop = SeatLayout.centerPanelTopPx(normalSafeH, 0.44f, panelH, 114f * d, 252f * d);
+        assertEquals(normalSafeH * 0.44f, normalTop + panelH * 0.5f, 1.0f);
+
+        float compactSafeH = 357.7f * d;
+        float worstMaxBottom = 184f * d;
+        float clampedTop = SeatLayout.centerPanelTopPx(compactSafeH, 0.44f, panelH, 108f * d, worstMaxBottom);
+        assertEquals(worstMaxBottom - panelH, clampedTop, 1.0f);
     }
 
     @Test

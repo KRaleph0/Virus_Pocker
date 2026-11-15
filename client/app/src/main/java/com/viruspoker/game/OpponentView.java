@@ -1,6 +1,9 @@
 package com.viruspoker.game;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -22,7 +25,8 @@ import com.viruspoker.model.SeatInfo;
 
 /**
  * 상대 플레이어 좌석 뷰: 3단 압축 구조.
- * 상단(프로필/이름/말풍선) → 중단(미니 손패 팬 | 미니 격리소 카드 스택) → 하단(턴·EX·방화벽 상태 + 위험도 게이지).
+ * 상단(프로필/이름/말풍선) → 중단(미니 손패 팬 | 미니 격리소 스택) → 하단(상태 + 위험도 게이지).
+ * 내부 과잉 장식선 없이 외곽 상태 Glow와 카드 판독성에 집중한다.
  */
 public class OpponentView extends LinearLayout {
     private static final int BG_COLOR = 0xE61E2A33;
@@ -188,6 +192,8 @@ public class OpponentView extends LinearLayout {
     }
 
     public void bindProfile(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {
+        boolean hasBubble = (speech != null && !speech.isEmpty()) || (hint != null && !hint.isEmpty());
+        setTranslationZ(hasBubble ? dpF(8f) : 0f);
         profile.bind(displayName, seat, speech, hint, thinking);
     }
 
@@ -202,6 +208,10 @@ public class OpponentView extends LinearLayout {
     }
 
     private int dp(float v) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+        return (int) dpF(v);
+    }
+
+    private float dpF(float v) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 }

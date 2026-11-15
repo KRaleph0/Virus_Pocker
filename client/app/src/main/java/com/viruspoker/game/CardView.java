@@ -1,7 +1,6 @@
 package com.viruspoker.game;
 
 import android.content.Context;
-import android.os.SystemClock;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -9,6 +8,7 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
@@ -23,18 +23,22 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * 카드 1장 (기본 카드 또는 익스플로잇). 픽셀 UI 테두리 + 카드 색 바탕 위에 카드 그림(48x48 픽셀아트, 있는 것만)을
- * 가운데에 정수배로 키워 얹고, 그 위에 약자·장수·이름을 쓴다. 그림이 없는 카드는 색 + 이름만.
+ * 카드 1장 (기본 카드 또는 익스플로잇).
+ * 앞면은 선명한 원색 바탕 위에 좌상단 코드·묶음 장수, 중앙 픽셀 일러스트(48×48 PNG 또는 16×16 아웃라인 도트 스티커),
+ * 하단 굵은 카드 이름으로 그리며, 뒷면은 사이버 회로 픽셀 카드 뒷면으로 그린다.
  */
 public class CardView extends View {
-    private static final int BACK_COLOR = 0xFF263238;
     private static final int SELECT_COLOR = 0xFFFFEB3B;
     private static final int PLAYABLE_COLOR = 0xFF69F0AE;
+    private static final int DARK_SHADOW_COLOR = 0xCC060C12;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dotPaint = new Paint();
     private final RectF rect = new RectF();
+    private final RectF inner = new RectF();
+    private final RectF artRect = new RectF();
     private Card card;  // null이면 뒷면 (exploit도 null일 때)
     private Exploit exploit;  // 익스플로잇 앞면
     private boolean selected;
@@ -47,17 +51,15 @@ public class CardView extends View {
     private final PixelFrame frameSelected;
     private final PixelFrame frameExploit;
     private final int pixelScale;
-    private final RectF inner = new RectF();
 
-    /** 카드 그림 (48x48). 없는 종류는 null. 모든 카드가 같은 그림을 쓰므로 한 번만 읽는다. */
+    /** 카드 그림 (48x48 / 137x100). 없는 종류는 null. 모든 카드가 같은 그림을 쓰므로 한 번만 읽는다. */
     private static final Map<Virus, Bitmap> ART = new EnumMap<>(Virus.class);
     /** 깜빡임 둘째 장면 (You Are An Idiot의 얼굴 흑백이 뒤바뀐 그림). 없는 종류는 null. */
     private static final Map<Virus, Bitmap> BLINK = new EnumMap<>(Virus.class);
-    /** 깜빡임 간격 — 눈이 피로하지 않게 느리게 (원본보다 차분하게). */
+    /** 깜빡임 간격 — 눈이 피로하지 않게 느리게. */
     private static final long BLINK_MS = 1500;
     private static final String PREFS = "ui";
     private static final String KEY_ANIMATED = "card_anim";
-    /** 카드 애니메이션 켬/끔 (설정). 처음 쓸 때 저장값을 읽는다. */
     private static Boolean animated;
     private static final int ART_SIZE = 48;
     private final Paint artPaint = new Paint();
@@ -70,10 +72,10 @@ public class CardView extends View {
 
     public CardView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        fill.setStyle(Paint.Style.FILL);
         stroke.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTypeface(PixelUi.bold(context));
-        // 카드 모양 그대로 그림자가 지도록 (손에 쥔 카드의 입체감)
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -157,14 +159,14 @@ public class CardView extends View {
         return card;
     }
 
-    /** 낼 수 있는 카드 표시 (내 턴의 손패 — 하스스톤의 초록 테두리처럼). */
+    /** 낼 수 있는 카드 표시 (내 턴의 손패 — 초록 테두리). */
     public void setPlayable(boolean playable) {
         if (this.playable == playable) return;
         this.playable = playable;
         invalidate();
     }
 
-    /** 같은 종류 n장을 한 묶음으로 보여 준다 — 뒤에 카드 두께가 비치고 장수 뱃지가 붙는다. */
+    /** 같은 종류 n장을 한 묶음으로 보여 준다 — 뒤에 카드 두께가 비치고 장수 배지가 붙는다. */
     public void setCount(int count) {
         if (this.count == count) return;
         this.count = count;
@@ -187,7 +189,6 @@ public class CardView extends View {
     protected void onDraw(Canvas canvas) {
         float inset = dp(2);
         float radius = dp(8);
-        // 묶음이면 뒤 카드들을 오른쪽 위로 살짝 비켜 그려 두께를 보여 준다 (최대 3장분)
         int layers = exploit != null ? 0 : Math.min(Math.max(count - 1, 0), 3);
         float off = layers >= 3 ? dp(2f) : dp(2.5f);
         boolean pixel = frameNormal.isAvailable();
@@ -201,17 +202,11 @@ public class CardView extends View {
                         shade, 0x5500E5FF, dimBorder);
                 continue;
             }
-            int back = darker(card.virus.color, 0.55f + 0.13f * (layers - k));
-            if (pixel) {
-                drawPixelFace(canvas, frameNormal, back);
-            } else {
-                fill.setColor(back);
-                canvas.drawRoundRect(rect, radius, radius, fill);
-                stroke.setStrokeWidth(dp(1));
-                stroke.setColor(0x55FFFFFF);
-                canvas.drawRoundRect(rect, radius, radius, stroke);
-            }
+            int stackFace = GameColors.cardFaceColor(card.virus);
+            int back = GameColors.darker(stackFace, 0.55f + 0.13f * (layers - k));
+            drawCardSurface(canvas, frameNormal, back, pixel, 0x55FFFFFF, 1f, radius);
         }
+
         rect.set(inset, inset + layers * off, getWidth() - inset - layers * off, getHeight() - inset);
         if (exploit != null) {
             drawExploit(canvas, pixel, radius);
@@ -229,112 +224,161 @@ public class CardView extends View {
             return;
         }
 
-        int face = card.virus.color;
-        if (pixel) {
-            // 상태는 테두리 색으로: 선택 = 금색, 낼 수 있음 = 파랑, 평소 = 검정
-            drawPixelFace(canvas, selected ? frameSelected : playable ? framePlayable : frameNormal, face);
-        } else {
-            fill.setColor(face);
-            canvas.drawRoundRect(rect, radius, radius, fill);
-            stroke.setStrokeWidth(selected ? dp(3) : playable ? dp(2) : dp(1));
-            stroke.setColor(selected ? SELECT_COLOR : playable ? PLAYABLE_COLOR : 0x66FFFFFF);
-            canvas.drawRoundRect(rect, radius, radius, stroke);
-        }
-        // 카드 그림: 약자와 이름 사이 가운데, 픽셀이 고르게 보이도록 정수배로 확대
+        drawVirusFront(canvas, pixel, radius);
+    }
+
+    private void drawVirusFront(Canvas canvas, boolean pixel, float radius) {
+        boolean isIdiot = card.virus == Virus.YOU_ARE_AN_IDIOT;
+        int faceColor = isIdiot ? GameColors.darker(card.virus.color, 0.94f)
+                : GameColors.cardFaceColor(card.virus);
+        int fg = card.virus.textColor();
+        boolean useShadow = !isIdiot;
+        int borderColor = selected ? SELECT_COLOR : playable ? PLAYABLE_COLOR : 0x66FFFFFF;
+        float strokeDp = selected ? 3f : playable ? 2f : 1f;
+        PixelFrame stateFrame = selected ? frameSelected : playable ? framePlayable : frameNormal;
+
+        drawCardSurface(canvas, stateFrame, faceColor, pixel, borderColor, strokeDp, radius);
+        drawTopCodeAndCount(canvas, card.virus.code, fg, useShadow, null);
+
         Bitmap art = art(card.virus);
         Bitmap second = blink(card.virus);
         if (second != null && isAnimated(getContext())) {
-            // 원본 팝업처럼 얼굴만 흑백이 번갈아 깜빡인다 (글자는 두 장면이 같다). 화면에 보이는 동안만 다시 그린다.
             long now = SystemClock.uptimeMillis();
             if ((now / BLINK_MS) % 2 == 1) art = second;
             postInvalidateDelayed(BLINK_MS - now % BLINK_MS);
         }
+
+        if (isIdiot) {
+            drawIdiotFront(canvas, art);
+            return;
+        }
+
+        updateArtRect();
+        if (art != null && art.getWidth() <= ART_SIZE) {
+            int size = Math.round(Math.min(inner.width() * 0.60f, inner.height() * 0.41f));
+            drawBitmapCentered(canvas, art, artRect.centerX(), artRect.centerY(), size, size, false);
+        } else {
+            CardPixelArt.drawVirusEmblem(canvas, dotPaint, artRect, card.virus);
+        }
+        drawBottomTitle(canvas, card.virus.shortName, fg, 0.20f);
+    }
+
+    /** You Are An Idiot는 밝은 노랑 바탕에 검은 잉크 코드·장수와 깜빡이는 얼굴 아트를 유지한다. */
+    private void drawIdiotFront(Canvas canvas, Bitmap art) {
         if (art != null) {
-            // 48x48 픽셀아트는 정수배로 또렷하게, 그보다 큰 그림(글자 그림 등)은 카드 폭에 맞춰 부드럽게
-            boolean pixelArt = art.getWidth() <= ART_SIZE;
-            // 글자 그림(You Are An Idiot의 문구)은 그 자체가 이름이라 아래 이름 자리까지 내려 그린다
-            int size = pixelArt ? ART_SIZE * Math.max(1, (int) (rect.width() * 0.86f / ART_SIZE))
-                    : Math.round(rect.width() * 0.82f);
-            float centerY = rect.top + rect.height() * (pixelArt ? 0.46f : 0.62f);
-            artSrc.set(0, 0, art.getWidth(), art.getHeight());
-            artPaint.setFilterBitmap(!pixelArt);
-            int left = Math.round(rect.centerX() - size / 2f);
-            int top = Math.round(centerY - size / 2f);
-            artDst.set(left, top, left + size, top + size);
-            canvas.drawBitmap(art, artSrc, artDst, artPaint);
-            // 그림 위에서도 글자가 읽히게 — 흰 글자는 검은 그림자, 어두운 글자(노란 카드)는 밝은 그림자
-            int shadow = card.virus.textColor() == 0xFFFFFFFF ? 0xE6000000 : 0xCCFFFFFF;
-            text.setShadowLayer(dp(1.5f), 0, dp(0.5f), shadow);
+            int sizeW = Math.round(inner.width() * 0.90f);
+            int sizeH = Math.round(sizeW * (float) art.getHeight() / Math.max(1, art.getWidth()));
+            float centerY = inner.top + inner.height() * 0.65f;
+            drawBitmapCentered(canvas, art, rect.centerX(), centerY, sizeW, sizeH, true);
+        }
+    }
+
+    /** 익스플로잇 앞면: 보라/파랑 원색 바탕 + EX 태그 + 다크 아웃라인 도트 엠블럼 + 굵은 타이틀. */
+    private void drawExploit(Canvas canvas, boolean pixel, float radius) {
+        int faceColor = GameColors.darker(exploit.color, 0.82f);
+        PixelFrame stateFrame = playable ? framePlayable : frameExploit;
+        int borderColor = playable ? PLAYABLE_COLOR : 0xFFB388FF;
+
+        drawCardSurface(canvas, stateFrame.isAvailable() ? stateFrame : frameNormal,
+                faceColor, pixel, borderColor, playable ? 2f : 1.5f, radius);
+        drawTopCodeAndCount(canvas, exploit.code, 0xFFFFFFFF, true, "EX");
+
+        updateArtRect();
+        CardPixelArt.drawExploitEmblem(canvas, dotPaint, artRect, exploit);
+        drawBottomTitle(canvas, exploit.displayName, 0xFFFFFFFF, 0.195f);
+    }
+
+    /** 픽셀 프레임 또는 폴백 라운드 박스를 그리고 inner 사각형을 일관되게 초기화한다. */
+    private void drawCardSurface(Canvas canvas, PixelFrame frame, int baseColor,
+            boolean pixel, int fallbackBorder, float fallbackStrokeDp, float radius) {
+        fill.setStyle(Paint.Style.FILL);
+        if (pixel && frame != null && frame.isAvailable()) {
+            frame.draw(canvas, rect, pixelScale);
+            inner.set(rect.left + PixelFrame.px(3, pixelScale), rect.top + PixelFrame.px(4, pixelScale),
+                    rect.right - PixelFrame.px(3, pixelScale), rect.bottom - PixelFrame.px(3, pixelScale));
+            fill.setColor(baseColor);
+            canvas.drawRect(inner, fill);
+        } else {
+            fill.setColor(baseColor);
+            canvas.drawRoundRect(rect, radius, radius, fill);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(fallbackStrokeDp));
+            stroke.setColor(fallbackBorder);
+            canvas.drawRoundRect(rect, radius, radius, stroke);
+            float pad = dp(1.5f);
+            inner.set(rect.left + pad, rect.top + pad, rect.right - pad, rect.bottom - pad);
+        }
+    }
+
+    /** 좌상단에 큰 코드와 바로 아래 묶음 장수(×N)를 배치해 부채꼴 겹침에서도 읽히게 한다. */
+    private void drawTopCodeAndCount(Canvas canvas, String code, int fg, boolean useShadow, String rightTag) {
+        if (useShadow) {
+            text.setShadowLayer(dp(1.5f), 0f, dp(1f), DARK_SHADOW_COLOR);
         } else {
             text.clearShadowLayer();
         }
-        text.setColor(card.virus.textColor());
-        // 왼쪽 위 모서리 코드 — 손패에서 카드가 겹쳐도 이 부분은 보인다 (실물 카드의 모서리 표시처럼)
+        text.setTextScaleX(1f);
+        text.setColor(fg);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(rect.width() * 0.3f);
-        float codeBaseline = rect.top - text.ascent() + rect.height() * 0.05f;
-        canvas.drawText(card.virus.code, rect.left + rect.width() * 0.1f, codeBaseline, text);
+        text.setTextSize(rect.width() * 0.255f);
+        float leftX = inner.left + dp(2f);
+        float codeBaseline = inner.top + dp(1f) - text.ascent();
+        canvas.drawText(code, leftX, codeBaseline, text);
+
         if (count > 1) {
-            // 장수 — 코드 바로 아래 (겹쳐도 보이는 왼쪽 영역)
-            text.setTextSize(rect.width() * 0.22f);
-            canvas.drawText("×" + count, rect.left + rect.width() * 0.1f, codeBaseline - text.ascent() + dp(2), text);
+            text.setTextSize(rect.width() * 0.19f);
+            float countBaseline = codeBaseline + dp(0.5f) - text.ascent();
+            canvas.drawText("×" + count, leftX, countBaseline, text);
         }
-        if (art != null && art.getWidth() > ART_SIZE) return;  // 글자 그림이 이름을 대신한다
-        // 전체 이름 — 아래쪽 가운데, 폭에 맞게 줄임
-        text.setTextAlign(Paint.Align.CENTER);
-        String name = card.virus.shortName;
-        float size = rect.width() * 0.22f;
-        text.setTextSize(size);
-        float maxWidth = rect.width() - dp(6);
-        float measured = text.measureText(name);
-        if (measured > maxWidth) text.setTextSize(size * maxWidth / measured);
-        canvas.drawText(name, rect.centerX(), rect.top + rect.height() * 0.78f, text);
+
+        if (rightTag != null) {
+            text.setTextAlign(Paint.Align.RIGHT);
+            text.setColor(0xE6FFFFFF);
+            text.setTextSize(rect.width() * 0.155f);
+            canvas.drawText(rightTag, inner.right - dp(2f), codeBaseline, text);
+        }
     }
 
-    /** 익스플로잇 앞면: 보라 테두리(지금 쓸 수 있으면 파랑), 모서리 코드, 가운데 EX, 아래 이름. */
-    private void drawExploit(Canvas canvas, boolean pixel, float radius) {
-        text.clearShadowLayer();
-        int face = darker(exploit.color, 0.7f);
-        if (pixel && frameExploit.isAvailable()) {
-            drawPixelFace(canvas, playable ? framePlayable : frameExploit, face);
-        } else {
-            fill.setColor(face);
-            canvas.drawRoundRect(rect, radius, radius, fill);
-            stroke.setStrokeWidth(playable ? dp(2) : dp(1.5f));
-            stroke.setColor(playable ? PLAYABLE_COLOR : 0xFFB388FF);
-            canvas.drawRoundRect(rect, radius, radius, stroke);
-        }
-        text.setColor(0xFFFFFFFF);
-        text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(rect.width() * 0.3f);
-        canvas.drawText(exploit.code, rect.left + rect.width() * 0.1f,
-                rect.top - text.ascent() + rect.height() * 0.05f, text);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setColor(0x99FFFFFF);
-        text.setTextSize(rect.height() * 0.2f);
-        canvas.drawText("EX", rect.centerX(), rect.top + rect.height() * 0.56f, text);
-        text.setColor(0xFFFFFFFF);
-        float size = rect.width() * 0.2f;
-        text.setTextSize(size);
-        float maxWidth = rect.width() - dp(6);
-        float measured = text.measureText(exploit.displayName);
-        if (measured > maxWidth) text.setTextSize(size * maxWidth / measured);
-        canvas.drawText(exploit.displayName, rect.centerX(), rect.top + rect.height() * 0.82f, text);
+    /** 카드 중앙 도트 일러스트가 좌상단 코드/×N과 겹치지 않도록 균형 영역을 계산한다. */
+    private void updateArtRect() {
+        float artBox = Math.min(inner.width() * 0.68f, inner.height() * 0.45f);
+        float cx = rect.centerX();
+        float cy = inner.top + inner.height() * 0.545f;
+        artRect.set(cx - artBox / 2f, cy - artBox / 2f, cx + artBox / 2f, cy + artBox / 2f);
     }
 
-    /** rect 자리에 픽셀 테두리를 그리고, 테두리 안쪽을 카드 색으로 채운다 (안쪽 검은 선 1픽셀은 남긴다). */
-    private void drawPixelFace(Canvas canvas, PixelFrame frame, int fillColor) {
-        frame.draw(canvas, rect, pixelScale);
-        inner.set(rect.left + PixelFrame.px(3, pixelScale), rect.top + PixelFrame.px(4, pixelScale),
-                rect.right - PixelFrame.px(3, pixelScale), rect.bottom - PixelFrame.px(3, pixelScale));
-        fill.setColor(fillColor);
-        canvas.drawRect(inner, fill);
+    /** 하단 전체 폭을 활용해 큰 타이틀을 그림자 레이어와 함께 그린다. */
+    private void drawBottomTitle(Canvas canvas, String title, int fg, float widthRatio) {
+        text.setShadowLayer(dp(1.5f), 0f, dp(1f), DARK_SHADOW_COLOR);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTextScaleX(1f);
+        text.setColor(fg);
+        float size = rect.width() * widthRatio;
+        text.setTextSize(size);
+        float maxWidth = inner.width() - dp(3f);
+        float measured = text.measureText(title);
+        if (measured > maxWidth && measured > 0f) {
+            text.setTextSize(size * maxWidth / measured);
+        }
+        float baseline = inner.bottom - dp(2.5f) - text.descent();
+        canvas.drawText(title, rect.centerX(), baseline, text);
+    }
+
+    private void drawBitmapCentered(Canvas canvas, Bitmap art, float cx, float cy, int sizeW, int sizeH, boolean smooth) {
+        artSrc.set(0, 0, art.getWidth(), art.getHeight());
+        artPaint.setFilterBitmap(smooth);
+        artPaint.setAntiAlias(smooth);
+        int left = Math.round(cx - sizeW / 2f);
+        int top = Math.round(cy - sizeH / 2f);
+        artDst.set(left, top, left + sizeW, top + sizeH);
+        canvas.drawBitmap(art, artSrc, artDst, artPaint);
     }
 
     /** 뒷면 묶음 카드(관전 손패 등) 우하단에 장수 배지를 그린다. */
     private void drawBackCountBadge(Canvas canvas) {
         String label = "×" + count;
         text.clearShadowLayer();
+        text.setTextScaleX(1f);
         text.setTextSize(Math.max(dp(9), rect.height() * 0.21f));
         text.setTextAlign(Paint.Align.CENTER);
         float tw = text.measureText(label);
@@ -358,7 +402,7 @@ public class CardView extends View {
      * 사이버 픽셀 카드 뒷면을 그린다.
      * 폭이 28dp 미만인 미니 카드에서는 9-패치 테두리가 내부를 가리지 않도록 캔버스 직선으로 LOD 처리한다.
      */
-    public static void drawCyberBack(Canvas canvas, android.graphics.Paint paint, android.graphics.RectF rect,
+    public static void drawCyberBack(Canvas canvas, Paint paint, RectF rect,
             float dp, PixelFrame frame, int pixelScale, int bgColor, int accentColor, int borderColor) {
         boolean usePixelFrame = frame != null && frame.isAvailable() && rect.width() >= 28f * dp;
         if (usePixelFrame) {
@@ -367,15 +411,15 @@ public class CardView extends View {
             float t = rect.top + PixelFrame.px(4, pixelScale);
             float r = rect.right - PixelFrame.px(3, pixelScale);
             float b = rect.bottom - PixelFrame.px(3, pixelScale);
-            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setStyle(Paint.Style.FILL);
             paint.setColor(bgColor);
             canvas.drawRect(l, t, r, b, paint);
             drawCyberBackDetail(canvas, paint, l, t, r, b, dp, accentColor, true);
         } else {
-            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setStyle(Paint.Style.FILL);
             paint.setColor(bgColor);
             canvas.drawRect(rect, paint);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStyle(Paint.Style.STROKE);
             float sw = Math.max(1f, dp * 1.1f);
             paint.setStrokeWidth(sw);
             paint.setColor(borderColor);
@@ -384,10 +428,10 @@ public class CardView extends View {
             drawCyberBackDetail(canvas, paint, rect.left + dp * 1.5f, rect.top + dp * 1.5f,
                     rect.right - dp * 1.5f, rect.bottom - dp * 1.5f, dp, accentColor, false);
         }
-        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setStyle(Paint.Style.FILL);
     }
 
-    private static void drawCyberBackDetail(Canvas canvas, android.graphics.Paint paint,
+    private static void drawCyberBackDetail(Canvas canvas, Paint paint,
             float l, float t, float r, float b, float dp, int accentColor, boolean detailed) {
         float w = r - l;
         float h = b - t;
@@ -397,7 +441,7 @@ public class CardView extends View {
         int rgb = accentColor & 0x00FFFFFF;
 
         if (detailed) {
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, dp * 0.75f));
             paint.setColor(0x24000000 | rgb);
             canvas.drawLine(l + w * 0.33f, t, l + w * 0.33f, b, paint);
@@ -417,7 +461,7 @@ public class CardView extends View {
                 canvas.drawRect(l + inPad, t + inPad, r - inPad, b - inPad, paint);
             }
 
-            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setStyle(Paint.Style.FILL);
             paint.setColor(accentColor);
             float dot = Math.max(1.5f, dp * 1.5f);
             float dotPad = outPad + dp * 1.5f;
@@ -426,14 +470,14 @@ public class CardView extends View {
             canvas.drawRect(l + dotPad, b - dotPad - dot, l + dotPad + dot, b - dotPad, paint);
             canvas.drawRect(r - dotPad - dot, b - dotPad - dot, r - dotPad, b - dotPad, paint);
         } else {
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, dp * 0.7f));
             paint.setColor(0x44000000 | rgb);
             canvas.drawRect(l + dp * 0.8f, t + dp * 0.8f, r - dp * 0.8f, b - dp * 0.8f, paint);
         }
 
         float core = Math.min(w, h) * (detailed ? 0.16f : 0.22f);
-        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setStyle(Paint.Style.FILL);
         canvas.save();
         canvas.rotate(45f, cx, cy);
         paint.setColor(accentColor);
@@ -442,13 +486,6 @@ public class CardView extends View {
         paint.setColor(0xFFD6FBFF);
         canvas.drawRect(cx - innerCore, cy - innerCore, cx + innerCore, cy + innerCore, paint);
         canvas.restore();
-    }
-
-    private static int darker(int color, float factor) {
-        int r = (int) (((color >> 16) & 0xFF) * factor);
-        int g = (int) (((color >> 8) & 0xFF) * factor);
-        int b = (int) ((color & 0xFF) * factor);
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private float dp(float v) {

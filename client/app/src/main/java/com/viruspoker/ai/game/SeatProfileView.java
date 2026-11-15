@@ -22,6 +22,8 @@ import com.viruspoker.model.SeatInfo;
  * 좌석 크기가 변하지 않고, 좌석 박스도 작게 유지한다. 부제는 NPC 성향·대리·재접속 대기일 때만 한 줄로 보인다.
  */
 public final class SeatProfileView extends LinearLayout {
+    private static final int HUMAN_SYMBOL = 0xFF4FC3F7;
+
     private final LinearLayout identity;
     private final ImageView portrait;
     private final TextView avatar;
@@ -69,27 +71,46 @@ public final class SeatProfileView extends LinearLayout {
             }
 
             @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-                int x = (getWidth() - bubble.getMeasuredWidth()) / 2;
+                int bw = bubble.getMeasuredWidth();
+                int x = (getWidth() - bw) / 2;
+                if (getParent() instanceof View && ((View) getParent()).getParent() instanceof View) {
+                    View seat = (View) getParent();
+                    View safe = (View) seat.getParent();
+                    int pad = dp(6);
+                    if (safe.getWidth() > bw + pad * 2) {
+                        int seatLeft = seat.getLeft() + getLeft();
+                        int minX = pad - seatLeft;
+                        int maxX = safe.getWidth() - pad - seatLeft - bw;
+                        x = Math.max(minX, Math.min(maxX, x));
+                    }
+                }
                 bubble.layout(x, -bubble.getMeasuredHeight() - dp(2),
-                        x + bubble.getMeasuredWidth(), -dp(2));
+                        x + bw, -dp(2));
             }
         };
         bubbleLayer.setClipChildren(false);
         bubbleLayer.setClipToPadding(false);
         bubbleLayer.addView(bubble, new FrameLayout.LayoutParams(-2, -2));
         addView(bubbleLayer, new LayoutParams(-1, 0));
+
         identity = new LinearLayout(context);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         identity.setMinimumHeight(dp(24));
+
         portrait = new ImageView(context);
         portrait.setScaleType(ImageView.ScaleType.FIT_CENTER);
         portrait.setVisibility(GONE);
         LayoutParams portraitLp = new LayoutParams(dp(24), dp(24));
         portraitLp.rightMargin = dp(4);
         identity.addView(portrait, portraitLp);
-        avatar = text(11, 0xFFFFD54F, true);
+
+        avatar = text(14, HUMAN_SYMBOL, true);
         avatar.setGravity(Gravity.CENTER);
-        identity.addView(avatar, new LayoutParams(dp(24), dp(24)));
+        avatar.setIncludeFontPadding(false);
+        LayoutParams avatarLp = new LayoutParams(dp(24), dp(24));
+        avatarLp.rightMargin = dp(4);
+        identity.addView(avatar, avatarLp);
+
         name = text(13, 0xFFFFFFFF, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -154,9 +175,11 @@ public final class SeatProfileView extends LinearLayout {
             portrait.setVisibility(GONE);
             portrait.setImageDrawable(null);
             avatar.setVisibility(VISIBLE);
-            avatar.setText("●");
+            avatar.setText("◈");
+            avatar.setTextColor(HUMAN_SYMBOL);
             avatar.setCompoundDrawablesRelative(null, null, null, null);
             avatar.setContentDescription("플레이어 아바타");
+            subtitle.setTextColor(0xFFB0BEC5);
             sub = seat != null && seat.bot ? "규칙 봇 대리"
                     : seat != null && !seat.connected ? "재접속 대기" : "";
         } else {
@@ -171,12 +194,12 @@ public final class SeatProfileView extends LinearLayout {
                 portrait.setImageDrawable(null);
             }
             portrait.setContentDescription("NPC " + npc.name);
+            subtitle.setTextColor(0xFFB0BEC5);
             String trait = !ai.npcTrait.isEmpty() ? ai.npcTrait : npc.trait;
             sub = (ai.isFallback() || (seat != null && seat.bot)) ? (trait + " · 자동 대리") : trait;
         }
         name.setText(displayName);
         subtitle.setText(sub);
-        // 일반 사람 좌석은 부제 없이 이름만 — 좌석 박스를 작게
         subtitle.setVisibility(sub.isEmpty() ? GONE : VISIBLE);
         if (sub.isEmpty()) sub = "플레이어";
         String line = speech.isEmpty() ? hint : speech;
@@ -226,4 +249,5 @@ public final class SeatProfileView extends LinearLayout {
         return text;
     }
     private int dp(int size) { return Math.round(size * getResources().getDisplayMetrics().density); }
+    private int dpF(float size) { return Math.max(1, Math.round(size * getResources().getDisplayMetrics().density)); }
 }

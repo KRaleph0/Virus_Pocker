@@ -2,12 +2,16 @@ package com.viruspoker.game;
 
 import android.animation.ObjectAnimator;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -108,13 +112,19 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     };
 
     private ConstraintLayout safeArea;
+    private TableMatDrawable tableMat;
     /** 내 프로필 위 "내 차례" 표시: 내 차례면 금색, 받은 카드에 응답할 차례면 주황. 천천히 숨 쉬듯 깜빡인다. */
     private TextView myTurnBadge;
     private final GradientDrawable myTurnBg = new GradientDrawable();
     private ObjectAnimator myTurnPulse;
     private TextView statusText;
+    private GradientDrawable statusPillBg;
+    private View centerPanel;
+    private View centerInfoCol;
     private View transferSlot;
     private TextView transferLabel;
+    private TextView claimBadge;
+    private final GradientDrawable claimBadgeBg = new GradientDrawable();
     private CardView transferCard;
     private TextView resultText;
     private View actionPanel;
@@ -192,14 +202,23 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         enterFullscreen();
 
         safeArea = findViewById(R.id.safeArea);
-        safeArea.setBackground(new TableMatDrawable(this, getColor(R.color.table)));
+        tableMat = new TableMatDrawable(this, getColor(R.color.table));
+        safeArea.setBackground(tableMat);
         myTurnBadge = findViewById(R.id.myTurnBadge);
         myTurnBg.setCornerRadius(dp(3));
         myTurnBadge.setBackground(myTurnBg);
         PixelUi.boldText(myTurnBadge);
         statusText = findViewById(R.id.statusText);
+        if (statusText.getBackground() != null) {
+            statusPillBg = (GradientDrawable) statusText.getBackground().mutate();
+            statusText.setBackground(statusPillBg);
+        }
+        statusText.setTypeface(PixelUi.regular(this));
+        centerPanel = findViewById(R.id.centerPanel);
+        centerInfoCol = findViewById(R.id.centerInfoCol);
         transferSlot = findViewById(R.id.transferSlot);
         transferLabel = findViewById(R.id.transferLabel);
+        claimBadge = findViewById(R.id.claimBadge);
         transferCard = findViewById(R.id.transferCard);
         resultText = findViewById(R.id.resultText);
         actionPanel = findViewById(R.id.actionPanel);
@@ -223,12 +242,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         myProfile = findViewById(R.id.myProfile);
         btnTalk = findViewById(R.id.btnTalk);
         PixelUi.apply(btnTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
+        btnTalk.setPadding((int) dp(10), (int) dp(4), (int) dp(10), (int) dp(6));
         btnTalk.setOnClickListener(v -> { if (isSpectator()) showSpectatorMenu(); else showTalk(); });
         myProfile.setOnClickListener(v -> { if (isSpectator() && view != null) showPlayerDetail(view.you);
             else if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
         if (isSpectator()) {
             btnTalk.setText(R.string.spectator_menu);
             // 관전 속마음은 본문 전체를 줄바꿈한다. 긴 내용은 스크롤해 테이블을 밀어 올리지 않는다.
+            hintText.setBackground(null);
+            hintText.setPadding(0, 0, 0, 0);
             hintText.setMaxLines(Integer.MAX_VALUE);
             hintText.setEllipsize(null);
             hintText.setGravity(android.view.Gravity.START);
@@ -272,11 +294,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         btnPass.setOnClickListener(v -> send(Action.peek()));
         logText.setOnClickListener(v -> overlay.showLog("진행 기록", new ArrayList<>(log)));
 
-        // 화면 크기나 중앙 패널 높이가 바뀌면 상단·측면 좌석 간격을 다시 맞춘다
+        // 화면 크기나 중앙 패널·내 구역 높이가 바뀌면 중앙 패널과 상단·측면 좌석 간격을 다시 맞춘다
         safeArea.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::positionSeats);
         });
         findViewById(R.id.centerPanel).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot) safeArea.post(this::positionSeats);
+        });
+        findViewById(R.id.myArea).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (t != ot || b != ob) safeArea.post(this::positionSeats);
         });
 
@@ -308,6 +333,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         chooseShown = false; rotationShown = false; exploitMode = null;
         presentation.clearTransient(); log.clear(); overlay.hide(); claimPicker.hide();
         transferCard.setScaleX(1f); transferCard.setVisibility(View.INVISIBLE);
+        centerInfoCol.setVisibility(View.GONE); claimBadge.setVisibility(View.GONE);
+        centerPanel.setBackground(null); centerPanel.setPadding(0, 0, 0, 0);
         transferLabel.setText(""); resultText.setVisibility(View.GONE);
         actionPanel.setVisibility(View.GONE); exploitSlot.setVisibility(View.GONE);
         handView.setHand(java.util.Collections.emptyList(), null, false);
@@ -315,8 +342,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         myQuarantine.removeAllViews(); myDanger.setLevel(0); myProfile.stopAnimation();
         myProfile.bind("관전", null, "", "", false);
         for (OpponentView seat : seats.values()) { seat.stopProfileAnimation(); safeArea.removeView(seat); }
-        seats.clear(); seatAngles.clear(); logText.setText("기록");
-        statusText.setText(R.string.spectator_waiting_shared);
+        seats.clear(); seatAngles.clear(); logText.setText("▶ 기록");
+        statusText.setText("◈ " + getString(R.string.spectator_waiting_shared));
+        statusText.setTextColor(getColor(R.color.text_dim));
+        statusText.setTypeface(PixelUi.regular(this));
+        if (statusPillBg != null) statusPillBg.setStroke((int) Math.max(1f, dp(1)), 0x4426C6DA);
     }
 
     private void showSpectatorMenu() {
@@ -839,37 +869,58 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         safeArea.post(this::positionSeats);
     }
 
-    /** 테이블 중심을 둘러싼 타원 위에 상대를 앉힌다. 좌석 크기와 중앙 패널 간격을 반영해 겹침을 막는다. */
+    /**
+     * 중앙 아레나 패널을 테이블 정중앙(0.44h)에 안착시키고 아레나 링과 1px 동기화한 뒤,
+     * 타원 궤도 위에 상대를 앉혀 상단·중앙·하단 겹침을 막는다.
+     */
     private void positionSeats() {
         View center = findViewById(R.id.center);
-        View centerPanel = findViewById(R.id.centerPanel);
         View myArea = findViewById(R.id.myArea);
-        if (seats.isEmpty() || safeArea.getWidth() == 0) return;
+        int safeW = safeArea.getWidth();
+        int safeH = safeArea.getHeight();
+        if (safeW == 0 || safeH == 0) return;
+
         int n = view != null ? view.players.size() : seats.size() + 1;
         int width = 0, height = 0;
         for (OpponentView seat : seats.values()) {
             width = Math.max(width, seat.getMeasuredWidth());
             height = Math.max(height, seat.getMeasuredHeight());
         }
-        float a = Math.max(0, safeArea.getWidth() / 2f - Math.max(dp(72), width / 2f) - dp(8));
+        int seatH = height > 0 ? height : (int) dp(82);
+        float minSeatTop = dp(24);
+        float myAreaTop = (myArea != null && myArea.getTop() > 0) ? myArea.getTop() : safeH - dp(150);
         boolean panelVisible = centerPanel != null && centerPanel.getVisibility() == View.VISIBLE;
-        float panelTop = panelVisible ? centerPanel.getTop() : 0f;
-        // 상단 말풍선 공간을 확보하되, 1.15x 등 짧은 화면에서는 중앙 패널 위로 당겨 충돌을 막는다.
-        float profileTop = SeatLayout.profileTopPx(center.getTop(), panelTop, panelVisible,
-                height, dp(52), dp(30), dp(4));
-        float b = Math.max(0, center.getTop() - height / 2f - profileTop);
-        float myAreaTop = myArea != null ? myArea.getTop() : 0f;
-        float wingY = SeatLayout.wingCenterY(n, profileTop, height, myAreaTop, dp(1));
+        float panelH = centerPanel != null && centerPanel.getHeight() > 0
+                ? centerPanel.getHeight() : dp(82);
+
+        float panelTop = SeatLayout.centerPanelTopPx(
+                safeH, 0.44f, panelH, minSeatTop + seatH + dp(3), myAreaTop - dp(3));
+        if (tableMat != null) {
+            tableMat.setArenaCenterY(panelTop + panelH * 0.5f);
+        }
 
         ConstraintSet set = new ConstraintSet();
         set.clone(safeArea);
-        for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
-            int angle = seatAngles.get(e.getKey());
-            float[] radii = SeatLayout.ellipseRadii(angle, a, b, n);
-            float[] circle = SeatLayout.toCircle(angle, radii[0], radii[1]);
-            set.constrainCircle(e.getValue().getId(), R.id.center, Math.round(circle[0]), circle[1]);
-            set.setTranslationY(e.getValue().getId(),
-                    (angle == 90 || angle == 270) ? (wingY - center.getTop()) : 0f);
+        if (centerPanel != null) {
+            set.setMargin(R.id.centerPanel, ConstraintSet.TOP, Math.round(panelTop));
+        }
+        if (!seats.isEmpty()) {
+            // 상단 말풍선 공간을 확보하되, 짧은 화면(1.15x)에서는 중앙 패널 위로 당겨 충돌을 막는다.
+            float profileTop = SeatLayout.profileTopPx(center.getTop(), panelTop, panelVisible,
+                    seatH, dp(46), minSeatTop, dp(4));
+            float b = Math.max(0, center.getTop() - seatH / 2f - profileTop);
+            float a = Math.max(0, safeW / 2f - Math.max(dp(74), width / 2f) - dp(12));
+            float wingFloor = n >= 5 ? Math.min(safeH - dp(92), myAreaTop + dp(12)) : myAreaTop;
+            float wingY = SeatLayout.wingCenterY(n, profileTop, seatH, wingFloor, dp(1));
+
+            for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
+                int angle = seatAngles.get(e.getKey());
+                float[] radii = SeatLayout.ellipseRadii(angle, a, b, n);
+                float[] circle = SeatLayout.toCircle(angle, radii[0], radii[1]);
+                set.constrainCircle(e.getValue().getId(), R.id.center, Math.round(circle[0]), circle[1]);
+                set.setTranslationY(e.getValue().getId(),
+                        (angle == 90 || angle == 270) ? (wingY - center.getTop()) : 0f);
+            }
         }
         set.applyTo(safeArea);
     }
@@ -951,7 +1002,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 ((android.widget.ScrollView) hintText.getParent()).scrollTo(0, 0);
             }
         }
-        logText.setText(log.isEmpty() ? "기록" : log.peekLast().trim());
+        if (log.isEmpty()) {
+            logText.setText("▶ 기록");
+        } else {
+            String last = log.peekLast().trim();
+            if (!last.startsWith("▶") && !last.startsWith("▸") && !last.startsWith("◆")) {
+                last = "▶ " + last;
+            }
+            logText.setText(last);
+        }
         renderProfiles();
         if (tutorial != null) tutorial.refresh();
     }
@@ -1001,8 +1060,36 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         resultText.setVisibility(View.GONE);
 
         if (t != null) {
-            transferLabel.setText(nameOf(t.sender) + " → " + nameOf(t.receiver)
-                    + "\n\"" + t.claim.displayName + "\"");
+            centerInfoCol.setVisibility(View.VISIBLE);
+            centerPanel.setBackgroundResource(R.drawable.bg_center_clash_dock);
+            centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
+
+            SpannableStringBuilder route = new SpannableStringBuilder();
+            route.append(nameOf(t.sender));
+            int arrowStart = route.length();
+            route.append("  ▶  ");
+            route.setSpan(new ForegroundColorSpan(0xFF80DEEA), arrowStart, route.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            int recvStart = route.length();
+            route.append(nameOf(t.receiver));
+            if (!isSpectator() && t.receiver == v.you) {
+                route.setSpan(new ForegroundColorSpan(GameColors.TURN), recvStart, route.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                route.setSpan(new StyleSpan(Typeface.BOLD), recvStart, route.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            transferLabel.setText(route);
+
+            claimBadge.setVisibility(View.VISIBLE);
+            claimBadge.setText("주장 · " + t.claim.code + " " + t.claim.shortName);
+            int strokeColor = t.claim == Virus.NO_ESCAPE ? 0xFF90A4AE : t.claim.color;
+            int fillColor = GameColors.darker(GameColors.cardFaceColor(t.claim),
+                    t.claim == Virus.YOU_ARE_AN_IDIOT ? 0.45f : 0.60f);
+            claimBadgeBg.setCornerRadius(dp(6));
+            claimBadgeBg.setColor(fillColor);
+            claimBadgeBg.setStroke((int) Math.max(1f, dp(1.5f)), strokeColor);
+            claimBadge.setBackground(claimBadgeBg);
+
             transferCard.setVisibility(View.VISIBLE);
             if (t.card != null) transferCard.showFront(t.card);
             else transferCard.showBack();
@@ -1016,13 +1103,21 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 }
             }
         } else if (lastRevealed != null) {
+            centerInfoCol.setVisibility(View.VISIBLE);
+            centerPanel.setBackgroundResource(R.drawable.bg_center_clash_dock);
+            centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
             transferLabel.setText(revealTitle);
+            claimBadge.setVisibility(View.GONE);
             transferCard.setVisibility(View.VISIBLE);
             transferCard.showFront(lastRevealed);
             resultText.setVisibility(View.VISIBLE);
             resultText.setText(revealResult);
             resultText.setTextColor(getColor(revealGood ? R.color.good : R.color.danger));
         } else {
+            centerInfoCol.setVisibility(View.GONE);
+            claimBadge.setVisibility(View.GONE);
+            centerPanel.setBackground(null);
+            centerPanel.setPadding(0, 0, 0, 0);
             transferLabel.setText("");
             transferCard.setVisibility(View.INVISIBLE);
         }
@@ -1057,7 +1152,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전 · " : "") + "손패 " + me.handCount);
         FirewallBadge.append(this, info, me, myInfo.getTextSize());
         myInfo.setText(info);
-        QuarantineChips.bind(myQuarantine, me, 20, 28, 96);
+        QuarantineChips.bind(myQuarantine, me, 20, 28, 84);
         myDanger.setLevel(DangerMeter.levelOf(me));
 
         // 패배 직전 경고: 같은 종류 3장 / 7종 수집
@@ -1106,8 +1201,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         if (v.hasPeeked()) return "넘길 상대를 고르세요 (초록 테두리)";
         if (v.canRespond()) {
-            String choices = v.transfer.canPass ? "진짜 / 가짜 / 넘기기" : "진짜 / 가짜 (캡차: 넘기기 불가)";
-            return nameOf(v.transfer.sender) + ": \"이건 " + v.transfer.claim.displayName + "야\" — " + choices;
+            return v.transfer.canPass ? "진위를 판정하거나 다른 상대에게 넘기세요"
+                    : "캡차 적용 · 진짜 또는 가짜로 판정하세요";
         }
         if (v.phase == Phase.CHOOSE_EXPLOIT) return "익스플로잇 고르는 중…";
         int actor = v.actor();
@@ -1498,7 +1593,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /** 위쪽 상태 줄: 턴, 차례인 사람, (온라인) 남은 시간. */
     private void renderStatus() {
         if (view == null) {
-            if (isSpectator()) statusText.setText(R.string.spectator_waiting_shared);
+            if (isSpectator()) statusText.setText("◈ " + getString(R.string.spectator_waiting_shared));
             return;
         }
         String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
@@ -1509,11 +1604,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (online && ServerConnection.get(this).state() != ServerConnection.State.CONNECTED) {
             line = "재연결 중… · " + line;  // 다시 붙으면 서버가 최신 상태를 보내 준다
         }
-        statusText.setText(line);
-        // 내 차례면 상태 줄도 금색으로
+        statusText.setText("◈ " + line);
+        // 내 차례면 상태 줄과 캡슐 테두리도 금색으로
         boolean mine = !isSpectator() && view.active == view.you && view.phase != Phase.GAME_OVER;
         statusText.setTextColor(mine ? GameColors.TURN : getColor(R.color.text_dim));
-        statusText.setTypeface(mine ? PixelUi.bold(this) : null);
+        statusText.setTypeface(mine ? PixelUi.bold(this) : PixelUi.regular(this));
+        if (statusPillBg != null) {
+            statusPillBg.setStroke((int) Math.max(1f, dp(1)), mine ? GameColors.TURN : 0x4426C6DA);
+        }
     }
 
     // ---- 유틸 ----

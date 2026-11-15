@@ -57,7 +57,7 @@ public final class SeatLayout {
             new SeatSpec(3, 148, 132, 2, 6, 15, 21, 44, 26, 17, 24, 78, 186, 3.3f, 104, 0.72f),
             new SeatSpec(4, 138, 122, 1, 5, 15, 21, 42, 25, 16, 22, 72, 204, 2.8f, 94, 1.0f),
             new SeatSpec(5, 130, 114, 2, 5, 14, 20, 40, 25, 16, 22, 66, 184, 3.4f, 86, 0.78f),
-            new SeatSpec(6, 126, 110, 3, 5, 14, 20, 40, 25, 15, 21, 62, 176, 4.0f, 82, 1.0f),
+            new SeatSpec(6, 126, 110, 3, 5, 14, 20, 40, 25, 15, 21, 62, 176, 4.0f, 82, 0.90f),
     };
 
     /** 인원수별 좌석 규격을 돌려준다. */
@@ -103,6 +103,20 @@ public final class SeatLayout {
     }
 
     /**
+     * 중앙 대결 패널(centerPanel)의 목표 윗선 y(px)를 계산한다.
+     * 화면 비율(0.44h) 중심에 맞추되, 상단 좌석 하한(minTopPx)과 하단 내 영역 상한(maxBottomPx)을 넘지 않게 보정한다.
+     */
+    public static float centerPanelTopPx(float safeHeightPx, float targetCenterRatio,
+            float panelHeightPx, float minTopPx, float maxBottomPx) {
+        float targetTop = safeHeightPx * targetCenterRatio - panelHeightPx * 0.5f;
+        float upperTop = maxBottomPx - panelHeightPx;
+        if (upperTop <= minTopPx) {
+            return Math.max(0f, upperTop);
+        }
+        return Math.max(minTopPx, Math.min(targetTop, upperTop));
+    }
+
+    /**
      * 상단 좌석의 윗선 y(px)를 계산한다.
      * 기본 여유를 두되, 1.15x 등 짧은 화면에서 centerPanel 위쪽이 좁으면 minTopPx까지 당겨 겹침을 막는다.
      */
@@ -123,7 +137,7 @@ public final class SeatLayout {
             float myAreaTopPx, float density) {
         float ideal = numPlayers <= 4
                 ? profileTopPx + seatHeightPx * 0.85f + 18f * density
-                : profileTopPx + seatHeightPx * 1.35f + 34f * density;
+                : profileTopPx + seatHeightPx * 1.45f + 38f * density;
         if (myAreaTopPx <= 0) return ideal;
         float preferredMaxCenterY = myAreaTopPx - seatHeightPx / 2f - 4f * density;
         if (numPlayers <= 4) {

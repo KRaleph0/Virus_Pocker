@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
@@ -132,7 +133,7 @@ public final class QuarantineChips {
         }
     }
 
-    /** 5:7 미니 격리 카드 1종(1~3+장 스택 포함). 앞장 y 기준선을 1장일 때와 동일하게 고정한다. */
+    /** 5:7 미니 격리 카드 1종(1~3+장 스택 포함). 본 카드와 패밀리 룩을 맞추고 3장 적색 경고를 유지한다. */
     private static final class MiniQuarantineCardView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -167,6 +168,8 @@ public final class QuarantineChips {
         @Override
         protected void onDraw(Canvas canvas) {
             float d = getResources().getDisplayMetrics().density;
+            float cornerR = 2f * d;
+            int headerFace = GameColors.cardFaceColor(virus);
             int layers = Math.min(Math.max(count - 1, 0), 2);
             float step = reservePx / 2f;
 
@@ -176,26 +179,26 @@ public final class QuarantineChips {
                 float oy = reservePx - k * step;
                 rect.set(ox, oy, ox + cardW, oy + cardH);
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(darker(virus.color, 0.45f + 0.14f * (layers - k)));
-                canvas.drawRoundRect(rect, 2f * d, 2f * d, paint);
+                paint.setColor(GameColors.darker(headerFace, 0.45f + 0.14f * (layers - k)));
+                canvas.drawRoundRect(rect, cornerR, cornerR, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(Math.max(1f, 0.9f * d));
                 paint.setColor(0xCC060C16);
-                canvas.drawRoundRect(rect, 2f * d, 2f * d, paint);
+                canvas.drawRoundRect(rect, cornerR, cornerR, paint);
             }
 
             rect.set(0, reservePx, cardW, reservePx + cardH);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(virus.color);
-            canvas.drawRoundRect(rect, 2f * d, 2f * d, paint);
+            paint.setColor(headerFace);
+            canvas.drawRoundRect(rect, cornerR, cornerR, paint);
 
             boolean danger = count >= 3;
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(danger ? Math.max(1.5f, 1.5f * d) : Math.max(1f, 1f * d));
+            paint.setStrokeWidth(danger ? Math.max(1.5f, 1.5f * d) : Math.max(1f, d));
             paint.setColor(danger ? DANGER_COLOR : 0xD90A101A);
             float half = paint.getStrokeWidth() / 2f;
             canvas.drawRoundRect(rect.left + half, rect.top + half,
-                    rect.right - half, rect.bottom - half, 2f * d, 2f * d, paint);
+                    rect.right - half, rect.bottom - half, cornerR, cornerR, paint);
 
             if (danger) {
                 float dotR = Math.max(2f, 1.7f * d);
@@ -226,18 +229,12 @@ public final class QuarantineChips {
 
             if (count >= 2) {
                 textPaint.setTextScaleX(1f);
+                textPaint.setColor(fg);
                 textPaint.setTextSize(Math.max(6.2f * d, cardW * 0.37f));
                 String mul = "×" + count;
                 float mulBase = rect.bottom - 2.0f * d - textPaint.descent();
                 canvas.drawText(mul, rect.left + leftPad, mulBase, textPaint);
             }
-        }
-
-        private static int darker(int color, float factor) {
-            int r = Math.round(Color.red(color) * factor);
-            int g = Math.round(Color.green(color) * factor);
-            int b = Math.round(Color.blue(color) * factor);
-            return Color.rgb(Math.min(255, r), Math.min(255, g), Math.min(255, b));
         }
     }
 }
