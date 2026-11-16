@@ -116,6 +116,21 @@ public class CardView extends View {
         return BLINK.get(virus);
     }
 
+    /** 카드 그림(PNG)이 있는 바이러스면 그 그림, 없으면 null. 격리소 미니카드도 같은 그림을 쓴다. */
+    static Bitmap artFor(android.content.res.Resources res, Virus virus) {
+        if (!ART.containsKey(virus)) {
+            int id = artRes(virus);
+            Bitmap b = null;
+            if (id != 0) {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inScaled = false;
+                b = BitmapFactory.decodeResource(res, id, opts);
+            }
+            ART.put(virus, b);
+        }
+        return ART.get(virus);
+    }
+
     private Bitmap decode(int res) {
         if (res == 0) return null;
         BitmapFactory.Options opts = new BitmapFactory.Options();

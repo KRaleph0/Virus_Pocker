@@ -206,6 +206,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         tableMat = new TableMatDrawable(this, getColor(R.color.table));
         // 테이블은 16:9 안전영역 바깥(좌우 여백)까지 화면 전체에 깐다
         findViewById(R.id.gameRoot).setBackground(tableMat);
+        // 내 명패도 상대 좌석과 같은 나무 명패로
+        View myPlate = findViewById(R.id.myProfile);
+        SeatPlateDrawable myPlateBg = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
+        myPlate.setBackground(myPlateBg);
+        myPlate.setPadding((int) dp(9), (int) dp(4), (int) dp(9), (int) dp(4) + myPlateBg.shadowPx());
         myTurnBadge = findViewById(R.id.myTurnBadge);
         myTurnBg.setCornerRadius(dp(3));
         myTurnBadge.setBackground(myTurnBg);

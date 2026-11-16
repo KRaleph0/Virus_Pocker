@@ -5,8 +5,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
@@ -29,12 +27,6 @@ import com.viruspoker.model.SeatInfo;
  * 내부 과잉 장식선 없이 외곽 상태 Glow와 카드 판독성에 집중한다.
  */
 public class OpponentView extends LinearLayout {
-    private static final int BG_COLOR = 0xE61E2A33;
-    private static final int IDLE_STROKE = 0xFF455A64;
-    private static final int ACTIVE_STROKE = 0xFFFFD54F;
-    private static final int HOLDING_STROKE = 0xFFFF9800;
-    private static final int SELECTABLE_STROKE = 0xFF66BB6A;
-
     private final SeatProfileView profile;
     private final LinearLayout tableRow;
     private final OpponentHandFanView handFan;
@@ -42,11 +34,7 @@ public class OpponentView extends LinearLayout {
     private final LinearLayout footerRow;
     private final TextView info;
     private final DangerMeter danger;
-    private final GradientDrawable bg = new GradientDrawable();
-    /** 픽셀 UI 좌석 테두리 (팩이 없으면 null → 단색 테두리) — 상태별로 미리 만들어 둔다. */
-    private final Drawable[] pixelBg = new Drawable[4];
-    private final boolean pixel;
-    /** 상태 테두리 — 픽셀 패널 색만으로는 눈에 잘 안 띄어 굵게 덧그린다. */
+    /** 상태 테두리 (차례·응답·대상) — 명패 위에 굵게 덧그린다. */
     private final Glow glow;
     private SeatLayout.SeatSpec spec = SeatLayout.specFor(4);
 
@@ -57,19 +45,10 @@ public class OpponentView extends LinearLayout {
         setClipChildren(false);
         setClipToPadding(false);
 
-        bg.setColor(BG_COLOR);
-        bg.setCornerRadius(dp(10));
-        for (PixelUi.SeatTone tone : PixelUi.SeatTone.values()) {
-            pixelBg[tone.ordinal()] = PixelUi.seat(getResources(), tone);
-        }
-        pixel = pixelBg[0] != null;
-        if (pixel) {
-            setPadding(dp(8), dp(3), dp(8), dp(3));
-            setBackground(pixelBg[0]);
-        } else {
-            setPadding(dp(6), dp(3), dp(6), dp(3));
-            setBackground(bg);
-        }
+        // 테이블 테두리 위에 놓인 나무 명패 (차례·대상 표시는 Glow가 덧그린다)
+        SeatPlateDrawable plate = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
+        setPadding(dp(9), dp(5), dp(9), dp(5) + plate.shadowPx());
+        setBackground(plate);
 
         glow = new Glow(this, 5, 6);
 
@@ -169,26 +148,12 @@ public class OpponentView extends LinearLayout {
         info.setText(sb);
 
         danger.setLevel(DangerMeter.levelOf(p));
-        QuarantineChips.bind(chips, p, spec.chipCardWidthDp, spec.chipCardHeightDp, spec.chipsMaxRowWidthDp);
+        QuarantineChips.bind(chips, p, spec.chipCardWidthDp, spec.chipCardHeightDp, spec.chipsMaxRowWidthDp, true);
 
         if (selectable) glow.show(GameColors.TARGET, true);
         else if (holding) glow.show(GameColors.HOLDING, false);
         else if (active) glow.show(GameColors.TURN, false);
         else glow.hide();
-
-        if (pixel) {
-            PixelUi.SeatTone tone = selectable ? PixelUi.SeatTone.TARGET : holding ? PixelUi.SeatTone.HOLDING
-                    : active ? PixelUi.SeatTone.ACTIVE : PixelUi.SeatTone.NORMAL;
-            setBackground(pixelBg[tone.ordinal()]);
-        } else if (selectable) {
-            bg.setStroke(dp(3), SELECTABLE_STROKE);
-        } else if (holding) {
-            bg.setStroke(dp(2), HOLDING_STROKE);
-        } else if (active) {
-            bg.setStroke(dp(2), ACTIVE_STROKE);
-        } else {
-            bg.setStroke(dp(1), IDLE_STROKE);
-        }
     }
 
     public void bindProfile(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {

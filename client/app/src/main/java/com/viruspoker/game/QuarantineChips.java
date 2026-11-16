@@ -40,7 +40,17 @@ public final class QuarantineChips {
     /** 가로·세로 크기와 한 줄 최대 폭(dp, 0 이하이면 무제한)으로 격리소 미니 카드 스택을 바인딩한다. */
     public static void bind(LinearLayout row, GameView.PlayerView p,
             int chipWidthDp, int chipHeightDp, int maxRowWidthDp) {
+        bind(row, p, chipWidthDp, chipHeightDp, maxRowWidthDp, false);
+    }
+
+    /**
+     * @param twoRows 종류가 5개 이상이면 두 줄로 나눠, 겹쳐서 그림이 가려지지 않게 한다 (상대 좌석 명패용).
+     *                두 줄일 때는 한 줄 최대 폭에 맞춰 카드를 조금 줄인다.
+     */
+    public static void bind(LinearLayout row, GameView.PlayerView p,
+            int chipWidthDp, int chipHeightDp, int maxRowWidthDp, boolean twoRows) {
         Context context = row.getContext();
+        row.setOrientation(LinearLayout.HORIZONTAL);
         float density = context.getResources().getDisplayMetrics().density;
         row.setClipChildren(false);
         row.setClipToPadding(false);
@@ -64,6 +74,10 @@ public final class QuarantineChips {
         }
 
         int gapPx = Math.round(2.5f * density);
+        if (twoRows && maxRowWidthDp > 0 && viruses.size() > 4) {
+            bindTwoRows(row, p, viruses, chipWidthDp, chipHeightDp, maxRowWidthDp, density, gapPx);
+            return;
+        }
         int minVisiblePx = Math.round(6f * density);
         int marginPx = maxRowWidthDp > 0
                 ? SeatLayout.quarantineOverlapMarginPx(viruses.size(), slotW, gapPx,
@@ -78,6 +92,38 @@ public final class QuarantineChips {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotW, slotH);
             if (i > 0) lp.setMargins(marginPx, 0, 0, 0);
             row.addView(card, lp);
+        }
+    }
+
+    /** 5종 이상: 위 줄에 절반(올림), 아래 줄에 나머지. 한 줄 폭에 겹침 없이 들어가게 카드 크기를 맞춘다. */
+    private static void bindTwoRows(LinearLayout row, GameView.PlayerView p, List<Virus> viruses,
+            int chipWidthDp, int chipHeightDp, int maxRowWidthDp, float density, int gapPx) {
+        Context context = row.getContext();
+        row.setOrientation(LinearLayout.VERTICAL);
+        int cols = (viruses.size() + 1) / 2;
+        int reservePx = Math.max(2, Math.round(2f * density));
+        int maxRowPx = Math.round(maxRowWidthDp * density);
+        int cardW = Math.min(Math.round(chipWidthDp * density),
+                (maxRowPx - gapPx * (cols - 1)) / cols - reservePx);
+        int cardH = Math.round(cardW * (chipHeightDp / (float) chipWidthDp));
+        int slotW = cardW + reservePx;
+        int slotH = cardH + reservePx;
+        for (int r = 0; r < 2; r++) {
+            LinearLayout line = new LinearLayout(context);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setClipChildren(false);
+            line.setClipToPadding(false);
+            for (int i = r * cols; i < Math.min(viruses.size(), (r + 1) * cols); i++) {
+                Virus v = viruses.get(i);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotW, slotH);
+                if (i > r * cols) lp.setMargins(gapPx, 0, 0, 0);
+                line.addView(new MiniQuarantineCardView(context, v, p.countOf(v),
+                        slotW, slotH, cardW, cardH, reservePx), lp);
+            }
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (r > 0) llp.topMargin = Math.round(1f * density);
+            row.addView(line, llp);
         }
     }
 
@@ -138,6 +184,9 @@ public final class QuarantineChips {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final RectF art = new RectF();
+        private final RectF badge = new RectF();
+        private final android.graphics.Rect src = new android.graphics.Rect();
         private final Virus virus;
         private final int count;
         private final int slotW;
@@ -200,7 +249,7 @@ public final class QuarantineChips {
             canvas.drawRoundRect(rect.left + half, rect.top + half,
                     rect.right - half, rect.bottom - half, cornerR, cornerR, paint);
 
-            if (danger) {
+            if (danger && count < 2) {
                 float dotR = Math.max(2f, 1.7f * d);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(DANGER_COLOR);
@@ -216,7 +265,7 @@ public final class QuarantineChips {
             }
 
             float leftPad = Math.max(1.5f, 1.4f * d);
-            float codeSize = Math.max(6.2f * d, cardW * 0.37f);
+            float codeSize = Math.max(5.6f * d, cardW * 0.32f);
             textPaint.setTextSize(codeSize);
             textPaint.setTextScaleX(1f);
             float availTextW = Math.max(4f, cardW - leftPad * 2f);
@@ -224,16 +273,47 @@ public final class QuarantineChips {
             if (measuredCode > availTextW) {
                 textPaint.setTextScaleX(Math.max(0.74f, availTextW / measuredCode));
             }
-            float codeBaseline = rect.top + 2.2f * d - textPaint.ascent();
+            float codeBaseline = rect.top + 1.6f * d - textPaint.ascent();
             canvas.drawText(virus.code, rect.left + leftPad, codeBaseline, textPaint);
 
+            // 코드 아래 남은 자리에 카드 그림 (그림 PNG가 없으면 도트 엠블럼)
+            float artTop = codeBaseline + textPaint.descent() + 0.5f * d;
+            float artPad = Math.max(1f, 0.8f * d);
+            art.set(rect.left + artPad, artTop, rect.right - artPad, rect.bottom - artPad);
+            float side = Math.min(art.width(), art.height());
+            if (side > 3f * d) {
+                art.set(art.centerX() - side / 2f, art.centerY() - side / 2f,
+                        art.centerX() + side / 2f, art.centerY() + side / 2f);
+                android.graphics.Bitmap bmp = CardView.artFor(getResources(), virus);
+                if (bmp != null) {
+                    src.set(0, 0, bmp.getWidth(), bmp.getHeight());
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setFilterBitmap(true);
+                    canvas.drawBitmap(bmp, src, art, paint);
+                } else {
+                    CardPixelArt.drawVirusEmblem(canvas, paint, art, virus);
+                }
+            }
+
             if (count >= 2) {
+                // 배수는 그림을 가리지 않게 오른쪽 위 모서리에 걸친 작은 배지로
                 textPaint.setTextScaleX(1f);
-                textPaint.setColor(fg);
-                textPaint.setTextSize(Math.max(6.2f * d, cardW * 0.37f));
+                textPaint.clearShadowLayer();
+                textPaint.setTextSize(Math.max(6f * d, cardW * 0.34f));
                 String mul = "×" + count;
-                float mulBase = rect.bottom - 2.0f * d - textPaint.descent();
-                canvas.drawText(mul, rect.left + leftPad, mulBase, textPaint);
+                float tw = textPaint.measureText(mul);
+                float bh = textPaint.descent() - textPaint.ascent();
+                badge.set(rect.right - tw - 1.6f * d, rect.top - 2.5f * d,
+                        rect.right + 2.5f * d, rect.top - 2.5f * d + bh);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(count >= 3 ? DANGER_COLOR : 0xE60A101A);
+                canvas.drawRoundRect(badge, cornerR, cornerR, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1f, 0.8f * d));
+                paint.setColor(0xCC000000);
+                canvas.drawRoundRect(badge, cornerR, cornerR, paint);
+                textPaint.setColor(Color.WHITE);
+                canvas.drawText(mul, badge.left + 1.2f * d, badge.bottom - 0.3f * d - textPaint.descent(), textPaint);
             }
         }
     }
