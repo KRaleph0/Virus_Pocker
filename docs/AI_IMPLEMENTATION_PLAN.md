@@ -1,9 +1,9 @@
 # 바이러스 포커 — AI · NPC 참가자 기능 구현 계획
 
 > [!IMPORTANT]
-> **v0.6 (고정 6인 NPC 대전 상대 체제 전환) 구현 로드맵 안내**
+> **v0.7 (고정 6인 NPC 대전 상대 체제 전환) 구현 로드맵 안내**
 > - 기존 1~4단계(이중 키 계정 지갑, 4대 공급자 어댑터 및 Vertex 라우팅, 공통 관전, 기본 대기실/인게임 연동)는 모두 구현 및 검증 완료되었습니다.
-> - 현재 진행 중인 **6인 고정 NPC 시스템 전환(`블록 1` ~ `블록 5`)의 상세 명세와 완료 기준은 `docs/NPC_OPPONENT_DESIGN.md` (5장) 및 `docs/requests/012-npc-system-and-room-ui.md`를 최우선 기준으로 따릅니다.**
+> - 현재 진행 중인 **6인 고정 NPC 시스템 전환(`블록 1` ~ `블록 12`)의 상세 명세와 완료 기준은 `docs/NPC_OPPONENT_DESIGN.md` (4~5장) 및 `docs/requests/012-npc-system-and-room-ui.md`, `docs/requests/013-ingame-card-table-visual-overhaul.md`, `docs/requests/014-ingame-commercial-polish-and-card-art.md`를 최우선 기준으로 따릅니다.**
 
 - 작성: semplicevita
 - 명세: `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_FEATURE_SPEC.md`
@@ -11,16 +11,166 @@
   - 한 블록 = 독립 검증 가능한 구현 단위. 블록마다 완료 조건과 자동 테스트 통과를 확인한 뒤 다음 블록으로 간다.
   - 테스트는 외부 API를 호출하지 않는다 (`FakeProvider` 사용).
 
-## v0.6 NPC 체제 전환 진행 현황 (현재 활성 로드맵)
+## v0.7 NPC 체제 전환 진행 현황 (현재 활성 로드맵)
 
 | 블록 | 내용 | 관련 문서 | 상태 |
 |---|---|---|---|
 | 블록 0 | 문서 정합성 정리 및 요청서 012 작성 | `docs/NPC_OPPONENT_DESIGN.md`, `012` | 완료 |
-| 블록 1 | 서버 NPC 6인 카탈로그 · 지갑 기본 연결 · 자체 호출 제한 제거 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장 | 대기 (다음 작업) |
-| 블록 2 | 서버 NPC 행동 엔진(`npc_bot.py`) · 대국 상태 · 프롬프트 통합 | `docs/NPC_OPPONENT_DESIGN.md` 2, 3장 | 대기 |
-| 블록 3 | Android 지갑 간소화 · `AI 연결 현황` · 대기실 인라인 연결 칩 | `docs/NPC_OPPONENT_DESIGN.md` 4장 | 대기 |
-| 블록 4 | Android 6인 NPC 초상 & 무한 순환 캐릭터 선택 캐러셀 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 대기 |
-| 블록 5 | Android 인게임 NPC 프로필 · 말풍선 · 관전/결산 통합 | `docs/NPC_OPPONENT_DESIGN.md` 3.2절 | 대기 |
+| 블록 1 | 서버 NPC 6인 카탈로그 · 지갑 기본 연결 · 자체 호출 제한 제거 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장 | 완료 |
+| 블록 2 | 서버 NPC 행동 엔진(`npc_bot.py`) · 대국 상태 · 프롬프트 통합 | `docs/NPC_OPPONENT_DESIGN.md` 2, 3장 | 완료 |
+| 블록 3 | Android 지갑 간소화 · `AI 연결 현황` · 대기실 인라인 연결 칩 | `docs/NPC_OPPONENT_DESIGN.md` 4장 | 완료 |
+| 블록 3.5 | NPC 예외 판정과 연결 상태 정합성 보완 · 배율별 화면 검증 | `docs/NPC_OPPONENT_DESIGN.md` 2, 4장, `012` | 완료 |
+| 블록 4-1 | 대기실 좌석 가로 탐색 · `NPC 설정` 패널 · 전역 문구/정렬 정비 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
+| 블록 4-2 | 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동 | `docs/NPC_OPPONENT_DESIGN.md` 4.4절 | 완료 |
+| 블록 4-3 | 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
+| 블록 5 | Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비 | `docs/NPC_OPPONENT_DESIGN.md` 3.2, 4.5절 | 완료 |
+| 블록 6 | 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리 | `docs/NPC_OPPONENT_DESIGN.md` 4.6절 | 완료 |
+| 블록 7 | 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 | `docs/NPC_OPPONENT_DESIGN.md` 4.3절 | 완료 |
+| 블록 8 | 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설 | `docs/NPC_OPPONENT_DESIGN.md` 4.2, 5장 | 완료 |
+| 블록 9 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 | `docs/NPC_OPPONENT_DESIGN.md` 4.7절, `013` | 완료 |
+| 블록 10 | 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 | `docs/NPC_OPPONENT_DESIGN.md` 4.8절, `014` | 진행 예정 |
+| 블록 11 | 최종 NPC 6인 초상 에셋 교체 및 전 화면 시각 정합성 검수 (AI 에이전트) | `docs/NPC_OPPONENT_DESIGN.md` 4.4, 5장 | 대기 (원화 수령 시) |
+| 블록 12 | 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감 | `docs/NPC_OPPONENT_DESIGN.md` 5장 | 대기 |
+
+### 블록 4-2 ~ 블록 12 세부 구현 명세
+
+#### 블록 4-2: 클라이언트 NPC 6인 카탈로그 · 임시 초상 · 프로토콜 모델 전환 · 튜토리얼 연동
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/model/NpcProfile.java` (신설)
+  - `client/app/src/main/res/drawable*/npc_portrait_*.png` (또는 픽셀 Drawable 신설: `cipher`, `raven`, `luke`, `byte`, `jet`, `mocha`)
+  - `client/app/src/main/java/com/viruspoker/ai/model/AiSeatInfo.java`, `AiProtocolMessages.java`, `UsageSummary.java`
+  - `client/app/src/main/java/com/viruspoker/ai/result/AiMatchResult.java`
+  - `client/app/src/main/java/com/viruspoker/game/TutorialScript.java`
+- **구현 내용:**
+  1. 서버 `npc.py`의 `NPC_CATALOG`와 1:1 대응하는 불변 `NpcProfile` enum/카탈로그 신설 (`npcId`, `name`, `trait`, `intro`, `accentColor`, `portraitRes`).
+  2. 기존 범용 도트 사이버 마스크(`20×25` ~ `32×32 px`)를 기반으로 6인 고유 테마 컬러(`#CE93D8`, `#EF5350`, `#4FC3F7`, `#FFD54F`, `#69F0AE`, `#FF8A65`)를 입힌 임시 도트 초상 6종 등록 (`FilterBitmap=false` 도트 유지, 추후 아티스트 원화 1:1 교체 가능 구조).
+  3. `AiSeatInfo`에서 `npc_id`, `npc_name`, `npc_trait`를 파싱하고(`npcProfile()` 헬퍼 제공), `AiProtocolMessages.addAiSeat`/`updateAiSeat`에 `npc_id` 전송 오버로드를 추가하며, `UsageSummary.SeatUsage`와 `AiMatchResult.Detail`에도 `npcId`, `npcTrait`를 보존한다.
+  4. `TutorialScript.java`의 `LUKE_SAYS`, `BYTE_SAYS` 생성자에 `NpcProfile.LUKE.portraitRes`, `NpcProfile.BYTE.portraitRes`를 연결한다.
+- **완료 조건:** Android JUnit(`AiSeatInfo`, `AiProtocolMessages`, `UsageSummary`, `NpcProfile` 테스트) 통과 + AVD 튜토리얼 진입 시 루크·바이트 코치마크 초상 표시 캡처 확인.
+
+#### 블록 4-3: 대기실 NPC 선택 통합 캐러셀(`AiSeatSheet`) · 좌석 카드 초상 적용
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/lobby/AiSeatSheet.java`, `AiSeatSelection.java`
+  - `client/app/src/main/java/com/viruspoker/menu/MenuUi.java`, `RoomActivity.java`
+- **구현 내용:**
+  1. `AiSeatSheet`에서 구 4성향(`정석파/승부사/탐정/교란꾼`) 라디오 버튼과 AI 모델/키 연결 상태 안내를 완전히 제거하고, **6인 무한 순환(`1→2→3→4→5→6→1`) 카드 캐러셀**로 교체한다.
+  2. 중앙 포커스 카드는 `NPC 초상(56~64dp) + 고정 이름 + 성향 태그 + 한 줄 소개`로 압축하고, 좌우에는 이전·다음 NPC 카드(축소·감광된 초상 + 이름)가 일부 노출(Peek)되도록 배치한다. `<` `>` 버튼, 좌우 카드 탭, 좌우 스와이프로 순환한다.
+  3. **통합 캐러셀(방안 A):**
+     - 빈 좌석(`+ NPC 추가`) 탭 시: 아직 방에 없는 첫 번째 NPC에 포커스하여 열고 하단 `[NPC 추가]`(`add_ai_seat` + `npc_id`) 제공. 이미 방에 있는 NPC로 넘기면 `참가 중` 배지를 표시하고 주 버튼을 비활성화한다.
+     - 이미 배치된 내 NPC 좌석 탭 시: 해당 NPC에 포커스된 채로 캐러셀을 열어, 현재 NPC에서는 `[좌석에서 제외]`(`remove_ai_seat`), 다른 가용 NPC로 넘기면 `[이 NPC로 변경]`(`update_ai_seat` + `npc_id`)으로 동작한다 (방장이 타인 소유 NPC 좌석을 탭한 경우에는 제외만 가능).
+  4. `MenuUi.seatCard`에 선택적 초상 리소스 슬롯(`36~40dp`)을 추가하고, `RoomActivity.renderSeats()`에서 배치된 NPC 좌석 카드에 초상·고정 이름·성향(`npcTrait`)·상태(`눌러서 변경` / `참가 중`)를 표시한다.
+- **완료 조건:** `AiSeatSelectionTest` 등 JUnit 통과 + AVD `1.0x`/`1.15x`에서 캐러셀 순환·추가·변경·제외·중복 방지 및 대기실 좌석 카드 초상 잘림 없음 캡처 확인.
+
+#### 블록 5: Android 인게임 NPC 좌석 프로필 · 상세창 · 말풍선 몰입도 정비
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`, `InGamePresentation.java`
+  - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`
+  - `client/app/src/main/res/values/ai_game_strings.xml`
+- **구현 내용:**
+  1. `SeatProfileView`에서 `AiBrandIcon`과 `modelLabel`을 제거하고, NPC 좌석일 때 `NPC 소형 초상(24dp) + 고정 이름 + 성향 부제(집착형 / 대리 시 집착형 · 자동 대리)`를 표시한다.
+  2. `InGamePresentation.hint()`에서 `"규칙 봇이 대신 진행 중"` 및 `"AI 생각 중…"` 메타 문구를 제거하고, `"수를 읽는 중…"` 또는 서버가 보낸 단계별 행동 힌트만 표시한다.
+  3. `GameActivity.showPlayerDetail(id)`에서 `ai.modelLabel` 출력과 인게임 구 `페르소나 변경`(`canEditPersona`, `showPersonaPicker`)을 완전히 제거하고, NPC의 `성향: <npcTrait>\n"<한 줄 소개>"`를 표시한다.
+  4. `GameActivity.onBack()`의 나가기 안내 문구를 `"나가면 이 판이 끝날 때까지 자동으로 대리 진행됩니다"`로 정비한다.
+- **완료 조건:** `InGamePresentationTest` 등 JUnit 통과 + AVD `1.0x`/`1.15x` 인게임 2인/6인 좌석 프로필·말풍선·좌석 상세창 캡처 확인.
+
+#### 블록 6: 판 종료 `NPC 대국 결산` 전면 개편 · 소유자 AI 사용량 은닉/분리
+- **대상 파일:**
+  - `server/virus_poker/ai/runner.py`, `hooks.py` 및 서버 테스트(`test_ai_*.py`)
+  - `client/app/src/main/java/com/viruspoker/ai/result/AiResultActivity.java`, `AiMatchResult.java`
+  - `client/app/src/main/res/values/ai_result_strings.xml`, `room_npc_strings.xml`
+- **구현 내용:**
+  1. **서버 개편:**
+     - `runner.py` `compute_post_game_awards()`에서 `SPEED_DEMON`(`번개 두뇌`, `평균 응답 Nms`) 칭호를 제거하고, `SHARP_DETECTIVE`의 칭호명을 `"인간 거짓말 탐지기"`에서 **`"거짓말 탐지기"`**로 변경한다.
+     - `hooks.py` `on_game_finish()`의 기본 하이라이트 라벨을 `"마지막 AI 판단"`에서 **`"마지막 속마음"`**으로 변경한다 (`AiMatchResult.Detail` 기본값도 `"결정적 속마음"`으로 변경).
+  2. **클라이언트 문구·헤더·카드 개편:**
+     - `room_result_ai_link` → `· NPC 결산 보기`, `ai_result_open` → `NPC 결산 보기`, `ai_result_title` → `NPC 대국 결산`, `ai_result_records` → `NPC별 대국 기록`, `ai_result_no_ai` → `이 판에는 참가한 NPC가 없었습니다.`, `ai_result_no_awards` → `이번 판에는 칭호를 획득한 NPC가 없습니다.`, `ai_result_no_thought` → `남겨진 속마음 기록이 없습니다.`로 전면 교체한다.
+     - `AiResultActivity.addSeat()`에서 `AiBrandIcon` 대신 **`NPC 초상(36dp)`**을 부착하고, 헤더는 `modelLabel`을 제외한 **`<고정 이름> · <성향 라벨>`**(예: `사이퍼 · 집착형`)만 표시한다.
+     - NPC 카드 본문에서는 호출 횟수·평균 응답 시간·토큰 줄을 제거하고, **`블러핑 성공률 · 의심 적중률`**과 **`속마음(highlight_label + highlight_reason)`**만 표시한다.
+  3. **소유자 전용 AI 사용량 하단 접이식 은닉:**
+     - 본인에게 수신된 `store.usage()`에 내가 추가한 NPC 항목이 존재할 때만, 화면 최하단에 **`[내 AI 사용량 상세 보기 ▾]`** 토글 버튼과 접이식 컨테이너(초기 `View.GONE`)를 둔다.
+     - 펼쳤을 때만 내 소유 NPC별 `닉네임 · 모델명 · 호출 N회 · 평균 응답 N.N초 · 입력/출력/합계 토큰`과 추정치 안내 문구를 보여 준다.
+- **완료 조건:** 서버 `unittest` 및 Android JUnit 통과 + AVD `1.0x`/`1.15x` 결산 화면(접힘 기본 상태 및 소유자 사용량 펼침 상태) 캡처 확인.
+
+#### 블록 7: 대기실 NPC 캐러셀(`AiSeatSheet`) 인터랙티브 스와이프 · 전환 애니메이션 고도화 (A안)
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/ai/lobby/AiSeatSheet.java`, `AiSeatSelection.java`
+  - `client/app/src/test/java/com/viruspoker/ai/lobby/AiSeatSelectionTest.java`
+- **구현 내용:**
+  1. `AiSeatSheet`의 정적 3카드 교체 구조를 **`FrameLayout` 기반 5슬롯(`k ∈ {-2, -1, 0, +1, +2}`) 연속 2D 스케일 슬라이드 스테이지(`CarouselStageView`)**로 전환한다 (`stageWidth` 실측 폭 비율로 `cardWidth`/`stepX` 동적 계산, 슬롯 내부 `minLines = 2` 및 `noticeView` 1줄 자리 유지로 드래그 중 높이 출렁임 방지).
+  2. **실시간 드래그 추적 (`ACTION_MOVE`):** 손가락 이동 거리(`progress = dx / stepX`)에 맞춰 각 슬롯의 상대 위치 `pos = k + progress`를 기준으로 가로 이동(`translationX`), 크기(`scaleX`/`scaleY`: 중앙 `1.0` ↔ 좌우 미리보기 `0.64`), 투명도(`alpha`), 상세 문구(`badge`·`trait`·`intro`) 페이드가 매 프레임 가볍게 보간(인덱스 확정 시에만 이미지/배경 바인딩, `|pos| < 0.5f` 경계 교차 시에만 톤 교체)된다. 한 칸 이상(`|progress| ≥ 1.0`) 계속 끌면 포커스를 즉시 한 칸 시프트해 연속 넘김을 지원하며, 도중 `"room"` 브로드캐스트가 와도 드래그/애니메이션을 끊지 않는다.
+  3. **탄성 복귀(Snap-back) vs 넘김 확정(Snap-to-card) (`ACTION_UP`):**
+     - `|progress| < 0.30`이고 Fling 속도가 낮으면 `progress → 0.0`(`180~220ms`, `DecelerateInterpolator`)으로 원래 자리에 부드럽게 복귀한다.
+     - `|progress| ≥ 0.30`이거나 `VelocityTracker` Fling 속도(`≥ dp(500)/s`, 진행 방향 일치)가 충분하면 남은 거리 비례(`140~230ms`)로 `progress → ±1.0`까지 슬라이드한 뒤 `selection.movePrev/Next()` 및 `progress = 0`으로 점프 없이 안착한다.
+  4. **`◀` / `▶` 화살표 버튼 및 좌우 미리보기 탭 연동:** 버튼 클릭이나 미리보기 카드 탭 시에도 즉시 텍스트만 바꾸지 않고 동일한 `220ms` 슬라이드 애니메이션(`0.0 → ±1.0`)을 재생한다 (`CardView.isAnimated(context)` 꺼짐 시에만 즉시 전환).
+- **완료 조건:** 순수 보간/임계치 계산 단위 테스트 포함 Android JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 드래그 중간 프레임(`progress ≈ ±0.40`) 및 전환 완료 화면 캡처 검수 통과.
+
+#### 블록 8: 메인 화면 `NPC 도감` 메뉴 추가 및 전용 도감 액티비티(`NpcCodexActivity`) 신설
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/menu/MainActivity.java`, `MenuUi.java`, `res/layout/activity_main.xml`, `res/values/ai_menu_strings.xml`
+  - `client/app/src/main/java/com/viruspoker/ai/model/NpcProfile.java`
+  - `client/app/src/main/java/com/viruspoker/ai/codex/NpcCodexActivity.java` (신설) 및 `AndroidManifest.xml`
+- **구현 내용:**
+  1. `MainActivity`의 왼쪽 메뉴 순서를 `게임하기` → `튜토리얼` → **`NPC 도감`** → `AI 등록 · 연결 현황` 4줄로 개편하고(`24sp`, `paddingVertical=5dp`, `marginTop=6dp`), `NPC 도감` 탭 시 즉시 `NpcCodexActivity`를 실행한다 (`MenuUi.fullscreen` 공용 공개).
+  2. `NpcProfile`에 영문 코드네임(`codeName`), 핵심 키워드 3종(`keywords`), 실제 `npc_bot.py` 규칙과 예외 조건에 맞춘 전술 프로파일(`tacticalProfile`), 대표 대사 3종(`signatureQuotes`)을 확장한다.
+  3. `NpcCodexActivity`는 `16:9 safeArea`(`@drawable/lobby_pattern`) 위에 ① 상단 헤더(`◀ 로비`, `NPC 도감`, `NO. 01 / 06 · CIPHER`), ② 중앙 가로 2단 쇼케이스 패널(좌측 `68~72dp` 대형 도트 초상·이름·성향 배지·소개 / 우측 자동 줄바꿈 키워드 캡슐 칩·전술 프로파일·탭 순환형 대표 대사 인용 박스 + `ScrollView` + 가로 스와이프/`◀`/`▶` 전환, `CardView.isAnimated` 반영), ③ 하단 6인 콤팩트 로스터 독(`24dp` 초상 + `11sp` 이름)으로 구성해 `1.15x` 배율에서도 세로 잘림 없이 동작하게 한다.
+- **완료 조건:** `NpcProfileTest` JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 메인 화면 4줄 메뉴 및 `NpcCodexActivity` 전환 캡처 검수 통과.
+
+#### 블록 9: 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 (요청서 `013`)
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/game/CardView.java`
+  - `client/app/src/main/java/com/viruspoker/game/OpponentHandFanView.java` (신설)
+  - `client/app/src/main/java/com/viruspoker/game/QuarantineChips.java`
+  - `client/app/src/main/java/com/viruspoker/game/FirewallBadge.java`
+  - `client/app/src/main/java/com/viruspoker/game/OpponentView.java`
+  - `client/app/src/main/java/com/viruspoker/game/HandView.java`
+  - `client/app/src/main/java/com/viruspoker/game/SeatLayout.java` (순수 지오메트리·충돌 보정 헬퍼)
+  - `client/app/src/main/java/com/viruspoker/game/TableMatDrawable.java` (신설)
+  - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`
+  - `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`
+  - `client/app/src/main/res/layout/activity_game.xml`
+  - `client/app/src/main/res/drawable/bg_transfer_slot.xml` (신설)
+  - `client/app/src/main/res/values/themes.xml`
+  - `client/app/src/test/java/com/viruspoker/game/SeatLayoutTest.java`
+- **구현 내용:**
+  1. **픽셀 사이버 카드 뒷면 (`CardView.java`):** 회색 단색 + `?` 뒷면을 제거하고 픽셀 프레임(`frameNormal`) + 다크 네이비(`#121C26`) + 사이버 청록 내곽선(`#2B4C62`)·코너 도트 + 중앙 마름모/육각 코어 엠블럼을 렌더링한다. `width >= 28dp`에서는 `PixelFrame.draw` + 풀 디테일 및 뒷면 묶음(`count > 1`, 일반 관전 `hiddenHand`) 스택 두께·`×N` 배지를 그리고, `width < 28dp`에서는 **`PixelFrame.draw`를 호출하지 않고** Canvas 직접 1~1.5dp 외곽 보더 + 네이비 바탕 + 중앙 청록 마름모 코어만 그리는 경량 LOD 헬퍼를 공용 제공한다. 앞면 묶음(`count >= 4`) 3겹 확장 시 `48×48` 아트가 `2x→1x`로 축소되지 않게 스택 오프셋을 `2dp`(총 `<= 6dp`, 유효 폭 `>= 44dp`)로 제한한다.
+  2. **상대 미니 손패 부채꼴 (`OpponentHandFanView.java`, `OpponentView.java`, `FirewallBadge.java`):** `"손패 10"` 텍스트 줄을 제거하고, 좌석 중단 좌측에 미니 카드 뒷면을 부채꼴(`-18° ~ +18°`)로 펼친 `OpponentHandFanView` + 장수 알약 배지(`10`, `32` 등)를 배치한다(`OpponentHandFanView`·`tableRow`·`OpponentView` `clipChildren=false` 유지). `1 <= handCount <= maxFanCards`는 실제 장수만큼 부채꼴을 그리고, `handCount >= 15`(2~4인전 초반)는 부채꼴 하단에 덱 두께 그림자(1~2겹)를 추가한다. `OpponentView`는 **① 상단 `SeatProfileView`(`MATCH_PARENT` · 가로 중앙 정렬 · 좌석 폭 비례 `name.maxWidth`) → ② 중단 `[OpponentHandFanView | QuarantineChips]` → ③ 하단 `[인라인 상태 배지(차례/고민/EX/방화벽) | DangerMeter]`(고정 높이 `13dp`)** 3단 구조로 설계해 높이 점프를 `0px`로 유지하고, `FirewallBadge.append`가 빈 버퍼에 `" · "`를 선행 삽입하던 버그(`sb.length() > 0` 조건 추가)를 수정한다.
+  3. **격리소 미니 바이러스 카드 스택 (`QuarantineChips.java`):** `16dp`/`22dp` 정사각형 숫자 칩을 `5:7` 비율 미니 픽셀 카드(상대 `15×21dp ~ 18×25dp`, 내 격리소 `20×28dp`)로 교체한다. 픽셀 테두리 + 바이러스 색상 + 상단 약자(`LV`, `MZ` 등) + 2~3장 중첩 시 우하단 두께 레이어(`1.5dp`) 및 `×2`/`×3` + 3장 적색 경고 테두리를 표시한다. 1장/다장 높이 점프(`3dp`)를 막기 위해 균일 외곽 슬롯 높이(`cardH + stackReserveDp`, `myQuarantine` 약 `30~31dp`)를 고정하고, 0장 반투명 점선 빈 슬롯을 유지하며, 다종(4~7종) 수집 시 상대와 **내 격리소(`myQuarantine`, `maxRowWidthDp` 약 `92~104dp`)** 모두에 가로 음수 마진(오버랩)을 자동 적용한다.
+  4. **2인 ~ 6인 인원수별 반응형 배치 · 충돌 방지 · `TableFx` 앵커 (`GameActivity.java`, `SeatLayout.java`, `HandView.java`, `SeatProfileView.java`):**
+     - `OpponentView` 좌우 패딩(`8dp×2`)을 포함한 **고정 외곽 좌석 폭** 기준으로 인원수별 규격을 분리한다 (`2인[0°]`: 외곽 `172dp`/내부 `156dp`/부채꼴 7장/말풍선 `204dp`, `3인[315°,45°]` 튜토리얼 포함: 외곽 `148dp`/내부 `132dp`/부채꼴 6장/`0.72a`/말풍선 `184dp`, `4인[270°,0°,90°]`: 외곽 `138dp`/내부 `122dp`/부채꼴 5장/좌우 날개 `profileTop + height * 0.85f + dp(18)`/말풍선 `204dp`, `5인[270°,315°,45°,90°]`: 외곽 `130dp`/내부 `114dp`/부채꼴 5장/`0.78a`/말풍선 `184dp`, `6인`: 외곽 `126dp`/내부 `110dp`/부채꼴 5장/말풍선 `176dp`).
+     - `1.15x`/소형 화면에서 `0°` 좌석과 `actionPanel` 표시 시 `centerPanel`이 겹치지 않도록 `profileTop` 기준치를 `50~54dp`로 하향 + 단축 화면 동적 클램핑을 적용하고, `HandView` 세로 여백(`~84~86dp`)·`myWarning`(`15~16dp`)·`actionPanel` 버튼(`minHeight 38~40dp`)을 컴팩트화한다.
+     - `OpponentView.handAnchor()`와 `quarantineAnchor()`를 `GameActivity.planFx()`에 연결(`SYSTEM_RESTORED` 상대 `endScale = 0.45f`, `P2P_SHARED` `handAnchor`)하고, 항상 `VISIBLE`인 **`@+id/transferSlot` Pedestal**을 `CARD_QUARANTINED` 비행 출발 앵커로 사용해 기존 `transferCard INVISIBLE`로 인한 애니메이션 스킵 버그를 함께 수정한다 (`TutorialScript.Host.seat(id)`와 `fx.pulse(seatView(id))`는 기존처럼 `OpponentView` 전체를 유지).
+  5. **사이버 테이블 보드 매트 & 중앙 스테이지 · 하단 대시보드 정돈 (`TableMatDrawable.java`, `activity_game.xml`):** `safeArea` 배경에 `TableMatDrawable`(다크 사이버 격자 + `@id/center`의 `vertical_bias="0.42"`에 맞춘 `height * 0.42f` 중심 타원/팔각 트랙 라인, `ConstraintSet` 호환을 위해 배경 `Drawable`로 적용)을 씌우고, 중앙 `transferCard`를 항상 `VISIBLE`인 **`@+id/transferSlot`** 음각 카드 슬롯 안에 배치한다. 하단 `myArea`의 `hintText`·`myWarning`을 가로 중앙 정렬(관전 `thoughtScroll` 교체 완벽 호환)하고 `myInfo`를 `"손패 N"` + 방화벽(관전 `"관전 · 손패 N"`)으로 간결화해 `myQuarantine`(`maxRowWidthDp` 캡)·위험 게이지와 `1.15x` 익스플로잇 활성 폭(`~270dp`) 안에서도 1줄 대시보드 트레이를 유지한다.
+- **완료 조건:** 테이블/부채꼴/격리소/충돌 보정 JUnit 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 **2인 · 3인(튜토리얼 포함) · 4인 · 5인 · 6인** 전 인원 테이블 및 관전 화면 캡처 검수 통과.
+
+#### 블록 10: 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 (요청서 `014`)
+- **대상 파일:**
+  - `client/app/src/main/java/com/viruspoker/game/TableMatDrawable.java`
+  - `client/app/src/main/java/com/viruspoker/game/SeatLayout.java`, `client/app/src/test/java/com/viruspoker/game/SeatLayoutTest.java`
+  - `client/app/src/main/java/com/viruspoker/game/CardView.java`, `CardPixelArt.java` (신설), `GameColors.java`, `client/app/src/test/java/com/viruspoker/game/CardPixelArtTest.java` (신설)
+  - `client/app/src/main/java/com/viruspoker/game/QuarantineChips.java`
+  - `client/app/src/main/java/com/viruspoker/game/OpponentView.java`, `client/app/src/main/java/com/viruspoker/ai/game/SeatProfileView.java`
+  - `client/app/src/main/java/com/viruspoker/game/GameActivity.java`, `client/app/src/main/res/layout/activity_game.xml`
+  - `client/app/src/main/res/drawable/bg_center_clash_dock.xml`, `bg_hud_pill.xml`, `bg_my_status_tray.xml`, `bg_my_profile_plate.xml`
+- **구현 내용:**
+  1. **1인칭 원근 사다리꼴 테이블탑 & 좌석·중앙 아레나 공간 통합 (`TableMatDrawable.java`, `SeatLayout.java`, `SeatLayoutTest.java`):** 대칭 `0.42h` 팔각형을 폐기하고 `0.082h` 북쪽 레일(상단 HUD 간섭 해소) ~ `0.775h` 내측 펠트 ~ `0.985h` 남쪽 전면 레일(내 손패·`myProfile`·`exploitSlot` 포용)로 이어지는 1인칭 원근 사다리꼴 테이블을 그린다. `SeatLayout.centerPanelTopPx(...)`(`0.44h` 목표 중심 + 상/하 양방향 클램핑)와 6인 대각선(`0.90f`), `defaultTopPx`(`46dp`)·`minTopPx`(`26dp`)를 정합시키고, `TableMatDrawable.setArenaCenterY(...)`로 아레나 링·레티클·스포트라이트 중심을 실제 `centerPanel`(`transferSlot`) 중심과 1px 일치시킨다.
+  2. **블록 9 원색 가독성 기반 카드 아트워크 통합 (`CardView.java`, `CardPixelArt.java`, `QuarantineChips.java`):** 어두운 3단 검정 박스·하단 리본·그림 위 `×N` 알약을 제거해 블록 9의 선명한 풀 원색 바탕·좌상단 `code`/`×N`·큰 하단 이름(`NO_ESCAPE` `#455A64` 보정 및 `48×48` 비례 맞춤 포함)을 복원하고, 미구현 바이러스 5종(`BN`, `WC`, `BZ`, `CH`, `NE`)과 익스플로잇 6종 전용 `14×14` 도트 일러스트(`1px` 다크 실루엣 아웃라인 포함)를 원색 바탕 중앙에 직접 배치한다. `QuarantineChips`도 3단 어둠 분할을 걷어 내고 블록 9의 선명한 원색 미니 카드 스택으로 복원한다.
+  3. **상대 좌석 카드 블록 9 고가독성 복원 (`OpponentView.java`, `SeatProfileView.java`):** `OpponentView`의 3중 내부 장식선/`tableRow` 시안 박스 및 `SeatProfileView`의 `24dp` 초상 사각 액자·부제 다색화를 제거해 `Glow`(`dp(5)`)와의 충돌 없는 블록 9의 깔끔한 3단 좌석으로 되돌리고, 말풍선 화면 경계 클램핑(`onLayout`)과 인간 오퍼레이터 `◈` 심볼만 유지한다.
+  4. **중앙 대결 독·비중복 안내문 & 남쪽/코너 HUD 박스 피로도 완화 (`activity_game.xml`, `GameActivity.java`):** `centerPanel`을 테이블 중앙 아레나에 정렬(`centerInfoCol` `marginStart="8dp"` 정중앙, `bg_center_clash_dock`, 컬러 `claimBadge`)하고 `hintText`는 중복 대사만 제거한 채 외곽 알약 박스 없는 선명한 볼드 텍스트(관전 `thoughtScroll` 호환)로 유지한다. `myProfile`(`144dp` 경량 명패)·`myStatusTray`(저강도 매트 바 + `myQuarantine` `84dp` 상한)·`statusText`(`bg_hud_pill` `.mutate()` + `PixelUi.regular` + `maxWidth`)·`logText`(`▶ ` 중복 방지)를 남쪽 테이블 레일 및 상단 헤더에 맞게 정리한다.
+- **완료 조건:** `SeatLayoutTest`·`CardPixelArtTest` 등 Android JUnit 전원 통과 + `lintDebug` + AVD `1.0x`/`1.15x`에서 2~6인 테이블 공간 정합 · 원색 카드/전 종목 도트 아트 · 깔끔한 좌석 · 중앙 아레나 정렬 · 관전 · 튜토리얼 실화면 캡처 검수 통과.
+
+#### 블록 11: 최종 NPC 6인 초상 에셋 교체 및 전 화면·관전 E2E 검수 (AI 에이전트)
+- **대상 파일:**
+  - `client/app/src/main/res/drawable-nodpi/npc_portrait_*.png`
+- **구현 내용:**
+  1. 팀원으로부터 최종 6인 초상 PNG 수령 시 `npc_portrait_cipher` ~ `npc_portrait_mocha` 리소스를 1:1 교체하고, 필요 시 슬롯별 여백/크기 비율을 미세 보정한다.
+  2. 튜토리얼(`72dp`) · 대기실 좌석 카드(`36dp`) · 캐러셀(`56dp`) · `NPC 도감`(`68~72dp`/`24dp`) · 인게임/관전 좌석 프로필(`24dp`) · `NPC 대국 결산`(`36dp`) 전 화면 및 `SpectatorActivity` 관전 E2E 흐름(관전 진입 → 대사/속마음 → 판 종료 `NPC 결산 보기` → 대기실 복귀)을 AVD `1.0x`/`1.15x`에서 캡처 검수한다.
+
+#### 블록 12: 사용자 직접 실플레이 검수 · 피드백 반영 및 최종 마감
+- **대상 파일:**
+  - 사용자 실플레이 피드백 대상 파일 및 `docs/NPC_OPPONENT_DESIGN.md`, `docs/AI_IMPLEMENTATION_PLAN.md`, `private_docs/WORK_HANDOFF.md`
+- **구현 내용:**
+  1. 사용자가 직접 로컬 서버 및 실제 AI 모델을 연결해 대기실·캐러셀·`NPC 도감`·대국·관전·결산을 플레이하며 조작감·대사·연출을 최종 점검한다.
+  2. 피드백 수정 사항을 반영하고 전체 테스트 통과 및 최신 `app-debug.apk` 빌드·문서 정합화로 최종 마감한다.
 
 ## 이전 기반 인프라 진행 현황 (v0.1 ~ v0.5 완료 이력)
 | 단계 | 내용 | 선행 조건 | 상태 |

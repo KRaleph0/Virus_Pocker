@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ai_settings_preset_notice">AI Studio 무료 프리셋: Flash / 유료 프리셋: Argon 포함. 프리셋은 직접 선택하는 앱 설정이며 Google의 결제 상태를 자동 확인하거나 변경하지 않습니다. 호출 횟수 제한은 금액 제한이 아니며 실제 요금·할당량은 공급자 정책을 따릅니다.</string>
-    <string name="ai_settings_studio_plan">AI Studio 이용 프리셋</string>
-    <string name="ai_settings_studio_free">무료 · Gemini 3.8 Flash</string>
-    <string name="ai_settings_studio_paid">유료 · Argon 포함</string>
+    <string name="ai_settings_preset_notice">AI Studio 키는 Gemini 3.8 Flash로 연결되며, Vertex AI 서비스 계정은 Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout를 지원합니다. 실제 호출 요금 및 할당량은 각 공급자 정책을 따릅니다.</string>
+    <string name="ai_settings_studio_plan">AI Studio 연결 안내</string>
+    <string name="ai_settings_studio_free">Gemini 3.8 Flash 고정 지원</string>
+    <string name="ai_settings_studio_paid">Gemini 3.8 Flash</string>
 </resources>

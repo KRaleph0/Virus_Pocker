@@ -182,7 +182,11 @@ public final class Protocol {
         }
         RoomInfo.Result result = null;
         JSONObject lr = r.optJSONObject("last_result");
-        if (lr != null) result = new RoomInfo.Result(lr.optString("nickname", ""), lr.optString("reason", ""));
+        if (lr != null) {
+            JSONArray aiStats = lr.optJSONArray("ai_stats");
+            result = new RoomInfo.Result(lr.optString("nickname", ""), lr.optString("reason", ""),
+                    aiStats != null && aiStats.length() > 0);
+        }
         return new RoomInfo(r.getString("code"), r.optString("name"), r.optBoolean("public"), r.optString("host"),
                 r.optInt("max_players", 6), "PLAYING".equals(r.optString("state")), r.optBoolean("exploits"),
                 Collections.unmodifiableList(members), result);

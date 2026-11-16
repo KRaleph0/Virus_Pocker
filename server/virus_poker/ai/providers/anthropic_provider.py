@@ -470,7 +470,7 @@ class AnthropicProvider:
     ) -> DiscoveredModel:
         """단건 생성 요청을 보내 Claude 모델(직접 API 또는 Vertex 파트너 모델)을 검증한다."""
         if not isinstance(model_id, str) or not model_id.strip():
-            raise AiError(AiErrorKind.MODEL, "검증할 Claude 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 Claude 모델 ID를 입력하세요.")
 
         clean_mid = model_id.strip()
         is_vertex = secret.strip().startswith("{")

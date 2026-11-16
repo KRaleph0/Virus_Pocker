@@ -10,8 +10,10 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.viruspoker.R;
 import com.viruspoker.ai.codex.AiCodexActivity;
+import com.viruspoker.ai.codex.NpcCodexActivity;
 import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.game.CardView;
+import com.viruspoker.game.GameActivity;
 import com.viruspoker.game.GameOverlay;
 import com.viruspoker.game.SettingToggle;
 import com.viruspoker.game.PixelUi;
@@ -22,7 +24,7 @@ import org.json.JSONObject;
 /**
  * 모드 선택(시작 화면).
  * - 위: 게임 이름·연결 상태, 프로필 칩(닉네임·계정·전적 — 누르면 프로필 화면), 설정(톱니).
- * - 본문: 왼쪽 게임하기 / 튜토리얼 / AI 등록 · 도감.
+ * - 본문: 왼쪽 게임하기 / 튜토리얼 / NPC 도감 / AI 등록 · 연결 현황.
  * 계정 선택(구글 로그인 / 게스트)은 타이틀 화면에서 하고, 뒤로 가면 타이틀로 돌아간다.
  */
 public class MainActivity extends AppCompatActivity implements ServerConnection.Listener {
@@ -54,7 +56,9 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         PixelUi.apply(findViewById(R.id.profileChip), PixelUi.seat(getResources(), PixelUi.SeatTone.NORMAL));
 
         menuItem(R.id.modePlay, v -> showPlayMenu());
-        menuItem(R.id.modeTutorial, v -> say("튜토리얼은 준비 중입니다"));
+        menuItem(R.id.modeTutorial, v -> startActivity(new Intent(this, GameActivity.class)
+                .putExtra(GameActivity.EXTRA_TUTORIAL, true)));
+        menuItem(R.id.modeNpcCodex, v -> startActivity(new Intent(this, NpcCodexActivity.class)));
         menuItem(R.id.modeAi, v -> showAiMenu());
 
         findViewById(R.id.profileChip).setOnClickListener(v -> startActivity(new Intent(this, ProfileActivity.class)));
@@ -68,7 +72,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         });
 
         if (getIntent().getBooleanExtra(TitleActivity.EXTRA_NEW_ACCOUNT, false)) {
-            say("구글 계정을 만들었습니다. 오른쪽 위 프로필에서 닉네임을 바꿀 수 있습니다");
+            say("구글 계정을 만들었습니다. 오른쪽 위 프로필에서 닉네임을 변경할 수 있습니다");
         }
         conn.connect();
     }
@@ -162,7 +166,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                 new GameOverlay.Choice(getString(R.string.ai_menu_close), PixelUi.Tone.WHITE, null));
     }
 
-    /** 메인 AI 메뉴: 지갑과 도감은 기존 연결·계정 상태를 공유한다. */
+    /** 메인 AI 메뉴: 내 AI 지갑과 AI 연결 현황은 기존 연결·계정 상태를 공유한다. */
     private void showAiMenu() {
         overlay.show(GameOverlay.Theme.AI, GameOverlay.Banner.NONE, null, getString(R.string.ai_menu_title),
                 getString(R.string.ai_menu_description), true,
@@ -197,7 +201,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                     }));
         }
         options.add(new GameOverlay.Choice("뒤로", PixelUi.Tone.WHITE, this::showSettings));
-        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 바꿉니다", true,
+        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 조절합니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
     }
 

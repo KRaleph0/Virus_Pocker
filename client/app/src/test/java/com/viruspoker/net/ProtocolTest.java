@@ -120,6 +120,12 @@ public class ProtocolTest {
         assertEquals(-1, r.members.get(0).reconnectSeconds);
         assertEquals(27, r.members.get(1).reconnectSeconds);
         assertEquals("영희", r.lastResult.nickname);
+        assertFalse(r.lastResult.hasAi);
+
+        RoomInfo aiRoom = Protocol.room(new JSONObject("{\"code\":\"K7M2QX\",\"last_result\":{"
+                + "\"loser\":\"ai1\",\"nickname\":\"사이퍼\",\"reason\":\"SAME_VIRUS\","
+                + "\"ai_stats\":[{\"ai_id\":\"ai1\",\"nickname\":\"사이퍼\"}]}}"));
+        assertTrue(aiRoom.lastResult.hasAi);
 
         List<RoomInfo.Summary> list = Protocol.roomList(new JSONObject(
                 "{\"type\":\"room_list\",\"rooms\":[{\"code\":\"ABCDEF\",\"name\":\"방\",\"players\":2,\"max_players\":4,\"host\":\"철수\"}]}"));

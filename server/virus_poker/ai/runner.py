@@ -27,12 +27,13 @@ import random
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import bot
+from . import npc_bot
 from .catalog import ModelCatalog, ModelSpec, load_catalog, synthesize_dynamic_model
 from .errors import AiError, AiErrorKind
 from .legal import LegalActions, legal_actions
 from .levels import ReasoningLevel
-from .parse import ParseError, parse_action
+from .npc_bot import NpcGameState
+from .parse import ParseError, parse_action, render_emote_text
 from .prompt import build_prompt
 from .prompt_compact import build_compact_prompt
 from .providers.base import Provider, ProviderRequest, ProviderResult
@@ -54,14 +55,12 @@ def compute_thinking_hint(
     view: dict[str, Any] | None,
     status: AiSeatStatus | str = AiSeatStatus.THINKING,
 ) -> dict[str, str]:
-    """현재 게임 단계와 좌석 상태에 맞는 마이크로 행동 연출 힌트를 생성한다."""
+    """현재 게임 단계와 좌석 상태에 맞는 마이크로 행동 연출 힌트를 생성한다.
+
+    대리 진행(FALLBACK) 상태에서도 말풍선에 시스템 문구를 띄우지 않고,
+    일반 생각 중 상태와 동일하게 단계별 자연스러운 생각 힌트를 반환한다.
+    """
     st_enum = status if isinstance(status, AiSeatStatus) else AiSeatStatus(str(status))
-    if st_enum is AiSeatStatus.FALLBACK:
-        return {
-            "status": st_enum.value,
-            "hint_code": "FALLBACK",
-            "hint_text": "규칙 봇이 대신 판단하는 중…",
-        }
     if st_enum is AiSeatStatus.READY:
         return {
             "status": st_enum.value,
@@ -213,7 +212,7 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         att = int(best_bluffer.get("bluff_attempts", succ))
         _grant(best_bluffer, "BEST_BLUFFER", "오늘의 사기꾼", f"블러핑 성공 {succ}/{att}회")
 
-    # 2. 인간 거짓말 탐지기 (SHARP_DETECTIVE): 의심 적중 횟수 최다 (최소 1회 이상)
+    # 2. 거짓말 탐지기 (SHARP_DETECTIVE): 의심 적중 횟수 최다 (최소 1회 이상)
     detective_candidates = [e for e in seat_stats if int(e.get("challenge_hits", 0)) >= 1]
     if detective_candidates:
         best_detective = max(
@@ -225,16 +224,9 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         )
         hits = int(best_detective.get("challenge_hits", 0))
         att = int(best_detective.get("challenge_attempts", hits))
-        _grant(best_detective, "SHARP_DETECTIVE", "인간 거짓말 탐지기", f"거짓말 간파 {hits}/{att}회")
+        _grant(best_detective, "SHARP_DETECTIVE", "거짓말 탐지기", f"거짓말 간파 {hits}/{att}회")
 
-    # 3. 번개 두뇌 (SPEED_DEMON): 평균 응답 시간 최단 (avg_latency_ms > 0)
-    speed_candidates = [e for e in seat_stats if int(e.get("avg_latency_ms", 0)) > 0]
-    if speed_candidates:
-        fastest = min(speed_candidates, key=lambda e: int(e.get("avg_latency_ms", 0)))
-        ms = int(fastest.get("avg_latency_ms", 0))
-        _grant(fastest, "SPEED_DEMON", "번개 두뇌", f"평균 응답 {ms}ms")
-
-    # 4. 무결점 포커페이스 (POKER_FACE): 블러핑 시도 2회 이상 & 성공률 100%
+    # 3. 무결점 포커페이스 (POKER_FACE): 블러핑 시도 2회 이상 & 성공률 100%
     for entry in seat_stats:
         att = int(entry.get("bluff_attempts", 0))
         succ = int(entry.get("bluff_successes", 0))
@@ -249,6 +241,7 @@ class _SeatRuntimeState:
     seat: AiSeat
     model_spec: ModelSpec
     game_id: str = "default"
+    npc_state: NpcGameState | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     seat_names: dict[int, str] = field(default_factory=dict)
     consecutive_failures: int = 0
@@ -311,11 +304,30 @@ class AiRunner:
                 pass
         return hint
 
+    def _emit_idle_hint(
+        self,
+        ai_sid: str,
+        st: _SeatRuntimeState,
+    ) -> dict[str, str]:
+        hint = {
+            "status": st.seat.status.value,
+            "hint_code": "READY",
+            "hint_text": "",
+        }
+        st.last_status_hint = hint
+        if self._on_status_change is not None:
+            try:
+                self._on_status_change(ai_sid, dict(hint))
+            except Exception:
+                pass
+        return hint
+
     def register_seat(
         self,
         seat: AiSeat,
         game_id: str = "default",
         model_spec: ModelSpec | None = None,
+        npc_state: NpcGameState | None = None,
     ) -> None:
         """AI 좌석을 러너에 등록한다."""
         ai_sid = seat.session_id if not seat.ai_id.startswith("ai:") else seat.ai_id
@@ -343,7 +355,13 @@ class AiRunner:
             seat=seat,
             model_spec=model_spec,
             game_id=game_id,
+            npc_state=npc_state,
         )
+
+    def get_npc_state(self, ai_sid: str) -> NpcGameState | None:
+        key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
+        st = self._seats.get(key)
+        return st.npc_state if st is not None else None
 
     def get_seat(self, ai_sid: str) -> AiSeat | None:
         key = ai_sid if ai_sid.startswith("ai:") else f"ai:{ai_sid}"
@@ -427,6 +445,10 @@ class AiRunner:
             st.history.append(msg)
             if len(st.history) > MAX_EVENT_HISTORY:
                 st.history = st.history[-MAX_EVENT_HISTORY:]
+            if st.npc_state is not None:
+                ev_kind = str(msg.get("kind") or "")
+                ev_data = msg.get("data") if isinstance(msg.get("data"), dict) else {}
+                st.npc_state.on_event(ev_kind, ev_data)
             if msg.get("kind") == "GAME_OVER":
                 self.cancel_seat(key)
             return None
@@ -437,6 +459,10 @@ class AiRunner:
         view = msg.get("view")
         if not isinstance(view, dict):
             return None
+
+        if st.npc_state is None:
+            st.npc_state = NpcGameState(npc_id=st.seat.npc_id, seat=int(view.get("you", 0)))
+        st.npc_state.ensure_targets(view, self._rng)
 
         seq = int(msg.get("seq", 0))
         seats_info = msg.get("seats")
@@ -576,9 +602,29 @@ class AiRunner:
             # 1. CHOOSE_EXPLOIT 등 LLM 비호출 단계 또는 이미 영구 FALLBACK 상태인 경우
             if is_choose_exploit_only or st.seat.status is AiSeatStatus.FALLBACK:
                 self._emit_status_hint(ai_sid, st, view)
-                action = bot.decide(view, self._rng)
+                action = npc_bot.decide(
+                    view,
+                    self._rng,
+                    npc_id=st.seat.npc_id,
+                    state=st.npc_state,
+                    include_emote=not is_choose_exploit_only,
+                )
+                preset_id = action.pop("preset_id", None)
+                notice: AiActionNotice | None = None
+                if preset_id:
+                    names_list = self._seat_names_list(st, view)
+                    emote_text = render_emote_text(
+                        preset_id=preset_id,
+                        claim=action.get("claim") if isinstance(action.get("claim"), str) else None,
+                        target=action.get("target") if isinstance(action.get("target"), int) else None,
+                        seat_names=names_list,
+                        persona=persona_snapshot,
+                        npc_id=st.seat.npc_id,
+                    )
+                    notice = AiActionNotice(preset_id=preset_id, emote_text=emote_text)
                 await self._ensure_min_delay(start_time)
-                await self._deliver_submit(ai_sid, st, seq, action, None)
+                self._emit_idle_hint(ai_sid, st)
+                await self._deliver_submit(ai_sid, st, seq, action, notice)
                 return
 
             # 2. 정상 LLM 호출 진행
@@ -675,10 +721,24 @@ class AiRunner:
         # Prompt mode can be rolled back without code changes. Medium reasoning remains unchanged.
         prompt_mode = os.getenv("VP_AI_PROMPT_MODE", "compact").strip().lower()
         if prompt_mode == "legacy":
-            prompt_parts = build_prompt(view, st.history, names_list, persona=persona_snapshot)
+            prompt_parts = build_prompt(
+                view,
+                st.history,
+                names_list,
+                persona=persona_snapshot,
+                npc_id=st.seat.npc_id,
+                npc_state=st.npc_state,
+            )
         else:
             prompt_mode = "compact"
-            prompt_parts = build_compact_prompt(view, st.history, names_list, persona=persona_snapshot)
+            prompt_parts = build_compact_prompt(
+                view,
+                st.history,
+                names_list,
+                persona=persona_snapshot,
+                npc_id=st.seat.npc_id,
+                npc_state=st.npc_state,
+            )
         # Only lengths are logged; never record prompts, keys or model responses.
         _AI_LOG.info(
             "AI prompt model=%s mode=%s system_chars=%d user_chars=%d",
@@ -877,13 +937,35 @@ class AiRunner:
                 "message": err.user_message,
             }
 
+        fallback_action = npc_bot.decide(
+            view,
+            self._rng,
+            npc_id=st.seat.npc_id,
+            state=st.npc_state,
+            include_emote=True,
+        )
+        preset_id = fallback_action.pop("preset_id", None)
+        emote_text: str | None = None
+        if preset_id:
+            names_list = self._seat_names_list(st, view)
+            emote_text = render_emote_text(
+                preset_id=preset_id,
+                claim=fallback_action.get("claim") if isinstance(fallback_action.get("claim"), str) else None,
+                target=fallback_action.get("target") if isinstance(fallback_action.get("target"), int) else None,
+                seat_names=names_list,
+                persona=st.seat.persona,
+                npc_id=st.seat.npc_id,
+            )
+
         notice = AiActionNotice(
             fallback_reason=err.kind.value,
             owner_notice=owner_notice,
             permanent_bot=permanent,
+            preset_id=preset_id,
+            emote_text=emote_text,
         )
-        fallback_action = bot.decide(view, self._rng)
 
         await self._ensure_min_delay(start_time)
+        self._emit_idle_hint(ai_sid, st)
         await self._deliver_submit(ai_sid, st, seq, fallback_action, notice)
 

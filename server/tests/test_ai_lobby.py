@@ -310,18 +310,18 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         host, _, host_cred = self.connect_with_wallet("방장", self.DEVICE_KEY_A, self.SECRET_OPENAI)
         guest, _, guest_cred = self.connect_with_wallet("손님", self.DEVICE_KEY_B, self.SECRET_GEMINI)
 
-        # 기본 연결을 openai/gpt-6-astra로 변경
+        # 기본 연결을 openai/gpt-6-luna로 변경
         def_out = self.handle(
             host,
             {
                 "type": "set_default_connection",
                 "credential_id": host_cred,
-                "model_key": "openai/gpt-6-astra",
+                "model_key": "openai/gpt-6-luna",
             },
         )
         self.assertEqual(
             last(def_out, host, "ai_wallet")["default_connection"],
-            {"credential_id": host_cred, "model_key": "openai/gpt-6-astra"},
+            {"credential_id": host_cred, "model_key": "openai/gpt-6-luna"},
         )
 
         out = self.handle(host, {"type": "create_room", "max_players": 4})
@@ -332,7 +332,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
 
         # credential_id/model_key 생략 시 지갑 default_connection으로 NPC 배치됨
         r1 = self.handle(host, {"type": "add_ai_seat", "npc_id": "cipher"})
-        self.assertEqual(last(r1, host, "room")["ai_seats"][0]["model_key"], "openai/gpt-6-astra")
+        self.assertEqual(last(r1, host, "room")["ai_seats"][0]["model_key"], "openai/gpt-6-luna")
         self.handle(host, {"type": "add_ai_seat", "npc_id": "raven"})
         self.handle(
             guest,
@@ -344,18 +344,18 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             },
         )
 
-        # 방장이 set_room_ai_connection으로 openai/gpt-6.1-sol로 변경 -> 방장의 NPC 2명만 바뀌고 손님 NPC는 유지
+        # 방장이 set_room_ai_connection으로 openai/gpt-6-luna로 변경 -> 방장의 NPC 2명만 바뀌고 손님 NPC는 유지
         bulk_out = self.handle(
             host,
             {
                 "type": "set_room_ai_connection",
                 "credential_id": host_cred,
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
             },
         )
         seats_after = last(bulk_out, host, "room")["ai_seats"]
-        self.assertEqual(seats_after[0]["model_key"], "openai/gpt-6.1-sol")
-        self.assertEqual(seats_after[1]["model_key"], "openai/gpt-6.1-sol")
+        self.assertEqual(seats_after[0]["model_key"], "openai/gpt-6-luna")
+        self.assertEqual(seats_after[1]["model_key"], "openai/gpt-6-luna")
         self.assertEqual(seats_after[2]["model_key"], "gemini/gemini-3.8-flash")
 
         # 게임 시작 후에는 set_room_ai_connection 거부
@@ -365,10 +365,10 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             {
                 "type": "set_room_ai_connection",
                 "credential_id": host_cred,
-                "model_key": "openai/gpt-6-astra",
+                "model_key": "openai/gpt-6-luna",
             },
         )
-        self.assertIn("게임 중에는 실행 연결", last(playing_err, host, "error")["message"])
+        self.assertIn("게임 중에는 AI 모델", last(playing_err, host, "error")["message"])
 
     def test_spectator_excluded_from_capacity_and_owner_leave_removes_ai_in_waiting(self) -> None:
         host, _, host_cred = self.connect_with_wallet("방장", self.DEVICE_KEY_A, self.SECRET_GEMINI)

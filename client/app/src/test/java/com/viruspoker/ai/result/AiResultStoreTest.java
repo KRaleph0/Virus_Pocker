@@ -17,7 +17,7 @@ public class AiResultStoreTest {
     private void result(String room, String id) {
         receive("{\"type\":\"room\",\"code\":\"" + room + "\",\"state\":\"WAITING\",\"last_result\":{"
                 + "\"result_id\":\"" + id + "\",\"nickname\":\"Ada\",\"ai_stats\":[{\"ai_id\":\"one\",\"calls\":3,"
-                + "\"icon_key\":\"claude\",\"highlight_label\":\"마지막 AI 판단\",\"highlight_reason\":\"검증용 근거\"},"
+                + "\"icon_key\":\"claude\",\"highlight_label\":\"마지막 속마음\",\"highlight_reason\":\"검증용 근거\"},"
                 + "{\"ai_id\":\"two\",\"calls\":2}]}}");
     }
 
@@ -32,6 +32,8 @@ public class AiResultStoreTest {
         assertNull(store.ownedUsage("two"));
         assertEquals(5, store.result().summary.totalCalls());
         assertEquals("검증용 근거", store.result().detail("one").reason);
+        assertEquals("마지막 속마음", store.result().detail("one").label);
+        assertEquals("결정적 속마음", store.result().detail("two").label);
     }
 
     @Test public void mismatchedResultOrRoomIsIgnored() {
@@ -78,5 +80,17 @@ public class AiResultStoreTest {
         for (AiBrand brand : AiBrand.values()) assertSame(brand, AiBrand.fromKey(brand.key));
         assertSame(AiBrand.GENERIC, AiBrand.fromKey("future-provider"));
         assertSame(AiBrand.GENERIC, AiBrand.fromKey(null));
+    }
+
+    @Test public void detailParsesNpcIdAndNpcTraitWithNicknameFallback() {
+        receive("{\"type\":\"room\",\"code\":\"R1\",\"state\":\"WAITING\",\"last_result\":{"
+                + "\"result_id\":\"r_npc\",\"nickname\":\"Ada\",\"ai_stats\":["
+                + "{\"ai_id\":\"s1\",\"npc_id\":\"cipher\",\"npc_trait\":\"집착형\",\"calls\":2},"
+                + "{\"ai_id\":\"s2\",\"nickname\":\"바이트\",\"calls\":1}"
+                + "]}}");
+        assertEquals("cipher", store.result().detail("s1").npcId);
+        assertEquals("집착형", store.result().detail("s1").npcTrait);
+        assertEquals("byte", store.result().detail("s2").npcId);
+        assertEquals("허풍쟁이", store.result().detail("s2").npcTrait);
     }
 }

@@ -291,7 +291,7 @@ class VertexAuthManager:
         if resp.status_code in (400, 401, 403):
             raise AiError(
                 AiErrorKind.AUTH,
-                "Vertex AI 서비스 계정 인증이 거부되었습니다. 키와 권한을 확인해 주세요.",
+                "Vertex AI 서비스 계정 인증이 거부되었습니다. 키와 권한을 확인하세요.",
             )
         if resp.status_code == 429:
             raise AiError(

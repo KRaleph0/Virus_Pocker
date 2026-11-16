@@ -253,7 +253,7 @@ public class AiModelParseTest {
                 + "],"
                 + "\"awards\":["
                 + "  {\"seat\":0,\"ai_id\":\"a1\",\"nickname\":\"클로드\",\"code\":\"BEST_BLUFFER\",\"title\":\"오늘의 사기꾼\",\"detail\":\"블러핑 성공 3/4회\"},"
-                + "  {\"seat\":0,\"ai_id\":\"a1\",\"nickname\":\"클로드\",\"code\":\"SHARP_DETECTIVE\",\"title\":\"인간 거짓말 탐지기\",\"detail\":\"거짓말 간파 2/2회\"}"
+                + "  {\"seat\":0,\"ai_id\":\"a1\",\"nickname\":\"클로드\",\"code\":\"SHARP_DETECTIVE\",\"title\":\"거짓말 탐지기\",\"detail\":\"거짓말 간파 2/2회\"}"
                 + "]"
                 + "}";
 
@@ -296,5 +296,145 @@ public class AiModelParseTest {
         assertEquals("DOUBT", parsedTalk.get("preset_id"));
         assertEquals("WANNACRY", parsedTalk.get("claim"));
         assertEquals(2, ((Number) parsedTalk.get("target")).intValue());
+
+        String defaultConnMsg = AiProtocolMessages.setDefaultConnection("cred_1", "gemini/gemini-3.8-flash");
+        Map<String, Object> parsedDefaultConn = AiJson.parseObject(defaultConnMsg);
+        assertEquals("set_default_connection", parsedDefaultConn.get("type"));
+        assertEquals("cred_1", parsedDefaultConn.get("credential_id"));
+        assertEquals("gemini/gemini-3.8-flash", parsedDefaultConn.get("model_key"));
+
+        String roomConnMsg = AiProtocolMessages.setRoomAiConnection("cred_vertex", "vertex/deepseek-v4.1-flash-1017");
+        Map<String, Object> parsedRoomConn = AiJson.parseObject(roomConnMsg);
+        assertEquals("set_room_ai_connection", parsedRoomConn.get("type"));
+        assertEquals("cred_vertex", parsedRoomConn.get("credential_id"));
+        assertEquals("vertex/deepseek-v4.1-flash-1017", parsedRoomConn.get("model_key"));
     }
+
+    @Test
+    public void parsesDefaultConnectionAndResolvesActiveExposedConnections() {
+        String walletJson = "{"
+                + "\"type\":\"ai_wallet\","
+                + "\"wallet_id\":\"w_block3\","
+                + "\"default_connection\":{\"credential_id\":\"cred_v\",\"model_key\":\"vertex/deepseek-v4.1-flash-1017\"},"
+                + "\"credentials\":["
+                + "  {\"id\":\"cred_g\",\"alias\":\"Gemini 키\",\"provider\":\"gemini\",\"hint\":\"…1111\",\"models\":[\"gemini/gemini-3.8-flash\",\"gemini/gemini-3.8-pro\"],\"status\":\"ok\"},"
+                + "  {\"id\":\"cred_v\",\"alias\":\"Vertex 키\",\"provider\":\"vertex\",\"hint\":\"vp-demo\",\"models\":[\"vertex/gemini-3.8-flash\",\"vertex/deepseek-v4.1-flash-1017\",\"vertex/meta/llama-4-scout-17b-16e-instruct-maas\",\"vertex/gemini-4-argon\"],\"status\":\"ok\"}"
+                + "]"
+                + "}";
+        CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(walletJson);
+        assertNotNull(wallet.defaultConnection);
+        assertEquals("cred_v", wallet.defaultConnection.credentialId);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", wallet.defaultConnection.modelKey);
+        assertTrue(wallet.isDefaultConnection("cred_v", "vertex/deepseek-v4.1-flash-1017"));
+        assertFalse(wallet.isDefaultConnection("cred_g", "gemini/gemini-3.8-flash"));
+
+        List<CredentialSummary.ConnectionOption> active = wallet.activeConnections(null);
+        // 노출 6개 모델만 필터링되어야 함 (gemini 1개 + vertex 3개 = 4개)
+        assertEquals(4, active.size());
+        assertEquals("gemini/gemini-3.8-flash", active.get(0).modelKey);
+        assertEquals("vertex/gemini-3.8-flash", active.get(1).modelKey);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", active.get(2).modelKey);
+        assertEquals("vertex/meta/llama-4-scout-17b-16e-instruct-maas", active.get(3).modelKey);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", wallet.resolveDefaultConnection(null).modelKey);
+    }
+
+    @Test public void invalidDefaultDoesNotDisplayAsActiveOrSwitchToAnotherCredential() {
+        for (String selected : new String[]{"missing", "hidden", "failed"}) {
+            String model = selected.equals("hidden") ? "openai/gpt-6-astra" : "openai/gpt-6-luna";
+            CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(
+                    "{\"default_connection\":{\"credential_id\":\"" + selected + "\",\"model_key\":\"" + model + "\"},"
+                    + "\"credentials\":["
+                    + "{\"id\":\"hidden\",\"provider\":\"openai\",\"status\":\"ok\",\"models\":[\"openai/gpt-6-astra\"]},"
+                    + "{\"id\":\"failed\",\"provider\":\"openai\",\"status\":\"error\",\"models\":[\"openai/gpt-6-luna\"]},"
+                    + "{\"id\":\"usable\",\"provider\":\"openai\",\"status\":\"ok\",\"models\":[\"openai/gpt-6-luna\"]}]}");
+            assertEquals(1, wallet.activeConnections(null).size());
+            assertNull(wallet.resolveDefaultConnection(null));
+            assertEquals(selected, wallet.defaultConnection.credentialId);
+        }
+    }
+    @Test public void unsupportedAndDiscoveredModelsNeverReappearAsConnectionOptions() {
+        CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(
+                "{\"wallet_id\":\"test\",\"credentials\":[{\"id\":\"a\",\"provider\":\"openai\","
+                + "\"models\":[\"openai/unlisted\",\"openai/gpt-6-astra\"],\"status\":\"ok\"}]}");
+        ModelInfo.CatalogResponse catalog = ModelInfo.CatalogResponse.fromJson(
+                "{\"models\":[{\"key\":\"openai/unlisted\",\"provider\":\"openai\",\"is_dynamic\":true}]}");
+        assertTrue(wallet.activeConnections(catalog).isEmpty());
+        assertTrue(wallet.activeConnections(null).isEmpty());
+    }
+
+    @Test public void aiSeatAndUsageParseNpcFieldsWithNicknameFallback() {
+        AiSeatInfo explicit = AiSeatInfo.fromJson("{"
+                + "\"ai_id\":\"ai_raven\","
+                + "\"seat\":1,"
+                + "\"nickname\":\"레이븐\","
+                + "\"npc_id\":\"raven\","
+                + "\"npc_trait\":\"복수귀\","
+                + "\"model_key\":\"openai/gpt-6-luna\","
+                + "\"model_label\":\"GPT-6 Luna\""
+                + "}");
+        assertEquals("raven", explicit.npcId);
+        assertEquals("복수귀", explicit.npcTrait);
+        assertEquals(NpcProfile.RAVEN, explicit.npcProfile());
+        assertEquals("복수귀", explicit.waitingRoomSubtitle());
+
+        AiSeatInfo fallback = AiSeatInfo.fromJson("{"
+                + "\"ai_id\":\"ai_luke\","
+                + "\"seat\":2,"
+                + "\"nickname\":\"루크\","
+                + "\"model_label\":\"Gemini 4 Argon\""
+                + "}");
+        assertEquals("luke", fallback.npcId);
+        assertEquals("원칙주의자", fallback.npcTrait);
+        assertEquals(NpcProfile.LUKE, fallback.npcProfile());
+        assertEquals("원칙주의자", fallback.waitingRoomSubtitle());
+
+        UsageSummary.SeatUsage usage = UsageSummary.SeatUsage.fromMap(AiJson.parseObject("{"
+                + "\"ai_id\":\"ai_jet\","
+                + "\"seat\":3,"
+                + "\"nickname\":\"제트\","
+                + "\"calls\":5,"
+                + "\"input_tokens\":100,"
+                + "\"output_tokens\":50"
+                + "}"));
+        assertEquals("jet", usage.npcId);
+        assertEquals("판정광", usage.npcTrait);
+        assertEquals(NpcProfile.JET, usage.npcProfile());
+    }
+
+    @Test public void protocolMessagesEncodeNpcAddAndUpdateWithOptionalConnection() {
+        Map<String, Object> addOneArg = AiJson.parseObject(
+                AiProtocolMessages.addAiSeat("byte"));
+        assertEquals("add_ai_seat", addOneArg.get("type"));
+        assertEquals("byte", addOneArg.get("npc_id"));
+        assertFalse(addOneArg.containsKey("model_key"));
+        assertFalse(addOneArg.containsKey("credential_id"));
+
+        Map<String, Object> addDefault = AiJson.parseObject(
+                AiProtocolMessages.addAiSeat("byte", (String) null, (String) null));
+        assertEquals("add_ai_seat", addDefault.get("type"));
+        assertEquals("byte", addDefault.get("npc_id"));
+        assertFalse(addDefault.containsKey("model_key"));
+        assertFalse(addDefault.containsKey("credential_id"));
+
+        Map<String, Object> addWithConn = AiJson.parseObject(
+                AiProtocolMessages.addAiSeat("cipher", "openai/gpt-6-luna", "cred_9"));
+        assertEquals("cipher", addWithConn.get("npc_id"));
+        assertEquals("openai/gpt-6-luna", addWithConn.get("model_key"));
+        assertEquals("cred_9", addWithConn.get("credential_id"));
+
+        Map<String, Object> swapOnly = AiJson.parseObject(
+                AiProtocolMessages.updateAiSeatNpc("ai_1", "mocha", null, null));
+        assertEquals("update_ai_seat", swapOnly.get("type"));
+        assertEquals("ai_1", swapOnly.get("ai_id"));
+        assertEquals("mocha", swapOnly.get("npc_id"));
+        assertFalse(swapOnly.containsKey("model_key"));
+        assertFalse(swapOnly.containsKey("credential_id"));
+
+        Map<String, Object> swapWithConn = AiJson.parseObject(
+                AiProtocolMessages.updateAiSeatNpc("ai_1", "jet", "google/gemini-4-argon", "cred_2"));
+        assertEquals("jet", swapWithConn.get("npc_id"));
+        assertEquals("google/gemini-4-argon", swapWithConn.get("model_key"));
+        assertEquals("cred_2", swapWithConn.get("credential_id"));
+    }
+
 }

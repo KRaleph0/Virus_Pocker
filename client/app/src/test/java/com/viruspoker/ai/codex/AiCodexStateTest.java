@@ -293,4 +293,39 @@ public class AiCodexStateTest {
         assertNotNull(rowC);
         assertEquals(AiCodexState.AccessState.CREDENTIAL_ERROR, rowC.state);
     }
+
+    @Test
+    public void testComputeExposedRowsFiltersToSixFixedModels() {
+        List<ModelInfo> models = Arrays.asList(
+                makeModel("gemini/gemini-3.8-flash", "gemini", "Gemini 3.8 Flash"),
+                makeModel("gemini/gemini-3.8-pro", "gemini", "Gemini 3.8 Pro (Hidden)"),
+                makeModel("vertex/gemini-3.8-flash", "vertex", "Vertex Gemini 3.8 Flash"),
+                makeModel("vertex/deepseek-v4.1-flash-1017", "vertex", "DeepSeek V4.1 Flash"),
+                makeModel("vertex/meta/llama-4-scout-17b-16e-instruct-maas", "vertex", "Llama 4 Scout"),
+                makeModel("vertex/gemini-4-argon", "vertex", "Gemini 4 Argon (Hidden)"),
+                makeModel("openai/gpt-6-luna", "openai", "GPT-6 Luna"),
+                makeModel("anthropic/claude-haiku-5-5", "anthropic", "Claude Haiku 5.5")
+        );
+        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(models, Collections.emptyList());
+        List<AiCodexState.ModelRow> exposed = AiCodexState.computeExposedRows(cat, Collections.emptyList(), true, true, true);
+        assertEquals(6, exposed.size());
+        assertEquals("gemini/gemini-3.8-flash", exposed.get(0).model.key);
+        assertEquals("vertex/gemini-3.8-flash", exposed.get(1).model.key);
+        assertEquals("vertex/deepseek-v4.1-flash-1017", exposed.get(2).model.key);
+        assertEquals("vertex/meta/llama-4-scout-17b-16e-instruct-maas", exposed.get(3).model.key);
+        assertEquals("openai/gpt-6-luna", exposed.get(4).model.key);
+        assertEquals("anthropic/claude-haiku-5-5", exposed.get(5).model.key);
+    }
+    @Test public void unsupportedCatalogStaysEmptyAndSupportedRowsUseProductOrder() {
+        ModelInfo hidden = makeModel("vertex/gemini-4-argon", "vertex", "Hidden");
+        ModelInfo flash = makeModel("gemini/gemini-3.8-flash", "gemini", "Flash");
+        ModelInfo luna = makeModel("openai/gpt-6-luna", "openai", "Luna");
+        ModelInfo.CatalogResponse old = new ModelInfo.CatalogResponse(Collections.singletonList(hidden), Collections.emptyList());
+        assertTrue(AiCodexState.computeExposedRows(old, Collections.emptyList(), true, true, true).isEmpty());
+        ModelInfo.CatalogResponse shuffled = new ModelInfo.CatalogResponse(Arrays.asList(luna, hidden, flash), Collections.emptyList());
+        List<AiCodexState.ModelRow> rows = AiCodexState.computeExposedRows(shuffled, Collections.emptyList(), true, true, true);
+        assertEquals(flash.key, rows.get(0).model.key);
+        assertEquals(luna.key, rows.get(1).model.key);
+    }
+
 }

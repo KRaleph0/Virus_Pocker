@@ -2,6 +2,8 @@ package com.viruspoker.game;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
@@ -11,6 +13,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
@@ -148,6 +151,19 @@ public final class PixelUi {
     public static Drawable banner(Resources res, boolean red) {
         int id = red ? R.drawable.pixel_banner_red : R.drawable.pixel_banner_green;
         return drawable(res, PixelFrame.of(res, id, 8, 4, 8, 4), 0, 0);
+    }
+
+    /** 도트 리소스를 보간(블러) 없이 선명한 Nearest-Neighbor 픽셀로 그리는 Drawable. */
+    public static Drawable pixelDrawable(Resources res, int drawableRes) {
+        if (res == null || drawableRes == 0) return null;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inScaled = false;
+        Bitmap bmp = BitmapFactory.decodeResource(res, drawableRes, opts);
+        if (bmp == null) return null;
+        BitmapDrawable d = new BitmapDrawable(res, bmp);
+        d.setFilterBitmap(false);
+        d.setAntiAlias(false);
+        return d;
     }
 
     /** 픽셀 배경을 씌운다. 팩이 없으면 아무것도 바꾸지 않고 false. */

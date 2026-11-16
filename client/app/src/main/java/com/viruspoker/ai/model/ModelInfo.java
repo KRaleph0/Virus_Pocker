@@ -1,16 +1,38 @@
 package com.viruspoker.ai.model;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 카탈로그 또는 동적 탐색(Discovery/Probe)으로 확인된 AI 모델 정보
  * (서버 {@code ModelSpec.to_dict()} 및 {@code ai_models.models[]} 대응).
  */
 public final class ModelInfo {
+    /**
+     * 지갑·연결 현황·대기실 인라인 칩에 기본 노출하는 고정 지원 모델(6종) 식별자 집합.
+     */
+    private static final Set<String> EXPOSED_MODEL_KEYS = Collections.unmodifiableSet(
+            new LinkedHashSet<>(Arrays.asList(
+                    "gemini/gemini-3.8-flash",
+                    "vertex/gemini-3.8-flash",
+                    "vertex/deepseek-v4.1-flash-1017",
+                    "vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                    "openai/gpt-6-luna",
+                    "anthropic/claude-haiku-5-5"
+            ))
+    );
+
+    public static Set<String> exposedModelKeys() { return EXPOSED_MODEL_KEYS; }
+
+    public static boolean isExposedModelKey(String key) {
+        return key != null && EXPOSED_MODEL_KEYS.contains(key.trim());
+    }
     public final String key;
     public final String label;
     public final String provider;
@@ -89,6 +111,8 @@ public final class ModelInfo {
         if (lower.contains("claude")) return "claude";
         if (lower.contains("grok")) return "grok";
         if (lower.contains("deepseek")) return "deepseek";
+        if (lower.contains("llama")) return "llama";
+        if (lower.contains("glm")) return "glm";
         if (lower.contains("gemini")) return "gemini";
         if (lower.contains("gpt") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4")) {
             return "gpt";

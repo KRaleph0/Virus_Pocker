@@ -59,9 +59,14 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustResize" />
-        <!-- AI 모델 도감 및 페르소나 안내 -->
+        <!-- AI 모델 연결 현황 -->
         <activity
             android:name=".ai.codex.AiCodexActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+        <!-- 고정 6인 NPC 도감 -->
+        <activity
+            android:name=".ai.codex.NpcCodexActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
         <!-- 대기실 -->

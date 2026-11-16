@@ -21,10 +21,10 @@ public final class FirewallBadge {
     private FirewallBadge() {
     }
 
-    /** p에 방화벽이 있으면 " · [방패]2"를 붙인다. textSizePx는 아이콘 높이를 글자에 맞추는 데 쓴다. */
+    /** p에 방화벽이 있으면 방패 배지를 붙인다. 앞 내용이 있을 때만 " · " 구분자를 넣는다. */
     public static void append(Context context, SpannableStringBuilder sb, GameView.PlayerView p, float textSizePx) {
         if (!p.firewall) return;
-        sb.append(" · ");
+        if (sb.length() > 0) sb.append(" · ");
         Drawable shield = ContextCompat.getDrawable(context, R.drawable.ic_firewall_shield);
         if (shield != null) {
             int h = Math.round(textSizePx);

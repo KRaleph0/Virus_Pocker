@@ -8,6 +8,21 @@ from __future__ import annotations
 GEMINI_FLASH_KEY = "gemini/gemini-3.8-flash"
 MODEL_NOT_ALLOWED_MESSAGE = "AI Studio 키에서는 Gemini 3.8 Flash만 사용할 수 있습니다."
 
+# 사용자에게 제공하는 실행 연결 순서. 내부 호환 카탈로그와 분리한다.
+EXPOSED_MODEL_KEYS = (
+    "gemini/gemini-3.8-flash",
+    "vertex/gemini-3.8-flash",
+    "vertex/deepseek-v4.1-flash-1017",
+    "vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+    "openai/gpt-6-luna",
+    "anthropic/claude-haiku-5-5",
+)
+
+
+def exposed_model_keys(provider: str, keys: list[str]) -> list[str]:
+    """등록된 모델 중 공개 지원 목록에 속하는 연결만 고정 순서로 반환한다."""
+    return [key for key in EXPOSED_MODEL_KEYS if key.startswith(provider + "/") and key in keys]
+
 
 def model_allowed(provider: str, model_key: str) -> bool:
     """AI Studio 키는 Flash만 허용하며 다른 공급자에는 적용하지 않는다."""

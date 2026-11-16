@@ -176,9 +176,11 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(h_resp2["hint_code"], "PEEKED_PLOTTING")
         self.assertIn("몰래 확인하고", h_resp2["hint_text"])
 
-        # 4. FALLBACK 상태
+        # 4. FALLBACK 상태 (시스템 문구 없이 단계별 자연스러운 생각 힌트 유지)
         h_fb = compute_thinking_hint(resp_view_after, AiSeatStatus.FALLBACK)
-        self.assertEqual(h_fb["hint_code"], "FALLBACK")
+        self.assertEqual(h_fb["status"], "FALLBACK")
+        self.assertEqual(h_fb["hint_code"], "PEEKED_PLOTTING")
+        self.assertNotIn("규칙 봇", h_fb["hint_text"])
 
         # 5. AiRunner 실행 시 on_status_change 콜백 호출 순서 검증
         clock = FakeClock()
@@ -235,7 +237,8 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         codes = [item[1]["hint_code"] for item in status_events]
         self.assertIn("PEEKED_PLOTTING", codes)
         self.assertEqual(codes[-1], "READY")
-        self.assertIn("교란꾼", provider.complete_calls[0][0].system)
+        self.assertIn("바이트", provider.complete_calls[0][0].system)
+        self.assertIn("허풍쟁이", provider.complete_calls[0][0].system)
 
     def test_spectator_verdict_badge_only_in_full_reveal(self) -> None:
         """전체 공개 관전(reveal=True)에서만 진실/블러핑 판정 배지가 붙고 일반 관전에서는 숨겨지는지 검증."""
@@ -273,7 +276,7 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("BLUFF", json.dumps(normal_bluff))
 
     def test_compute_post_game_awards(self) -> None:
-        """판 종료 통계 기반 AI 하이라이트 칭호 배지(사기꾼, 탐정, 번개 두뇌, 포커페이스) 산출 검증."""
+        """판 종료 통계 기반 NPC 하이라이트 칭호 배지(사기꾼, 거짓말 탐지기, 포커페이스) 산출 및 SPEED_DEMON 제외 검증."""
         stats_list = [
             {
                 "seat": 0,
@@ -302,14 +305,15 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_code["BEST_BLUFFER"]["nickname"], "사이퍼")
         self.assertEqual(by_code["POKER_FACE"]["nickname"], "사이퍼")
         self.assertEqual(by_code["SHARP_DETECTIVE"]["nickname"], "루크")
-        self.assertEqual(by_code["SPEED_DEMON"]["nickname"], "루크")
+        self.assertEqual(by_code["SHARP_DETECTIVE"]["title"], "거짓말 탐지기")
+        self.assertNotIn("SPEED_DEMON", by_code)
 
-        riki_codes = {b["code"] for b in stats_list[0]["awards"]}
-        nova_codes = {b["code"] for b in stats_list[1]["awards"]}
-        self.assertIn("BEST_BLUFFER", riki_codes)
-        self.assertIn("POKER_FACE", riki_codes)
-        self.assertIn("SHARP_DETECTIVE", nova_codes)
-        self.assertIn("SPEED_DEMON", nova_codes)
+        cipher_codes = {b["code"] for b in stats_list[0]["awards"]}
+        rook_codes = {b["code"] for b in stats_list[1]["awards"]}
+        self.assertIn("BEST_BLUFFER", cipher_codes)
+        self.assertIn("POKER_FACE", cipher_codes)
+        self.assertIn("SHARP_DETECTIVE", rook_codes)
+        self.assertNotIn("SPEED_DEMON", rook_codes)
 
     def test_detect_provider_and_recommend_quick_setup(self) -> None:
         """키 패턴 기반 공급자 자동 감지 및 원탭 빠른 시작 추천 설정(한도 미포함) 검증."""
@@ -330,15 +334,15 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recommended_limits", gem_setup)
 
         oai_setup = recommend_quick_setup("openai", catalog=self.catalog)
-        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-6.1-sol")
+        self.assertEqual(oai_setup["recommended_model_key"], "openai/gpt-6-luna")
         self.assertNotIn("recommended_limits", oai_setup)
 
         ant_setup = recommend_quick_setup("anthropic", catalog=self.catalog)
-        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-sonnet-5-5")
+        self.assertEqual(ant_setup["recommended_model_key"], "anthropic/claude-haiku-5-5")
         self.assertNotIn("recommended_limits", ant_setup)
 
         vtx_setup = recommend_quick_setup("vertex", catalog=self.catalog)
-        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-4-argon")
+        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-3.8-flash")
         self.assertNotIn("recommended_limits", vtx_setup)
 
     def test_vertex_flagship_catalog_and_grok_openapi_support(self) -> None:

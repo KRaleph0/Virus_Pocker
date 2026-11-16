@@ -18,6 +18,7 @@ import httpx
 
 from ..catalog import ModelCatalog, ModelSpec, load_catalog, synthesize_dynamic_model
 from ..errors import AiError, AiErrorKind
+from ..model_policy import EXPOSED_MODEL_KEYS
 from .anthropic_provider import AnthropicProvider
 from .base import DiscoveredModel, Provider
 from .gemini_provider import GeminiProvider
@@ -162,7 +163,7 @@ class ProviderRegistry:
 
         clean_mid = (model_id or "").strip()
         if not clean_mid:
-            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력하세요.")
         if clean_mid.startswith(f"{prov}/"):
             clean_mid = clean_mid[len(prov) + 1 :]
         if clean_mid.startswith("models/"):
@@ -218,24 +219,9 @@ class ProviderRegistry:
         )
 
 
-_PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-4-argon"),
-    "openai": ("openai/gpt-6.1-sol", "openai/gpt-6-astra", "openai/gpt-6-luna"),
-    "anthropic": (
-        "anthropic/claude-sonnet-5-5",
-        "anthropic/claude-opus-5-5",
-        "anthropic/claude-fable-5-1",
-        "anthropic/claude-haiku-5-5",
-    ),
-    "vertex": (
-        "vertex/gemini-4-argon",
-        "vertex/gemini-3.8-flash",
-        "vertex/claude-opus-5-5",
-        "vertex/claude-fable-5-1",
-        "vertex/grok-4.7",
-        "vertex/deepseek-v4.1-flash-1017",
-        "vertex/claude-sonnet-5-5",
-    ),
+_PREFERRED_MODEL_KEYS = {
+    provider: tuple(key for key in EXPOSED_MODEL_KEYS if key.startswith(provider + "/"))
+    for provider in ("gemini", "vertex", "openai", "anthropic")
 }
 
 
@@ -250,7 +236,7 @@ def recommend_quick_setup(
         raise AiError(AiErrorKind.MODEL, f"지원하지 않는 공급자입니다: {provider}")
 
     cat = catalog if catalog is not None else load_catalog()
-    candidates = list(discovered_models) if discovered_models else [
+    candidates = list(discovered_models) if discovered_models is not None else [
         s for s in cat.all()
         if not s.is_dynamic and (
             (prov == "vertex" and (s.endpoint == "vertex" or s.key.startswith("vertex/")))
@@ -265,12 +251,10 @@ def recommend_quick_setup(
             chosen = by_key[pref_key]
             break
         cat_match = cat.get(pref_key)
-        if cat_match is not None and not discovered_models:
+        if cat_match is not None and discovered_models is None:
             chosen = cat_match
             break
 
-    if chosen is None and candidates:
-        chosen = candidates[0]
 
     return {
         "provider": prov,

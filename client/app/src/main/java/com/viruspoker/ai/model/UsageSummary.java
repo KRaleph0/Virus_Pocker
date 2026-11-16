@@ -82,6 +82,8 @@ public final class UsageSummary {
         public final String aiId;
         public final int seat;
         public final String nickname;
+        public final String npcId;
+        public final String npcTrait;
         public final String modelLabel;
         public final ReasoningLevel reasoning;
         public final AiPersona persona;
@@ -116,15 +118,50 @@ public final class UsageSummary {
                 int challengeHits,
                 List<Award> awards
         ) {
+            this(
+                    aiId, seat, nickname,
+                    NpcProfile.resolveId("", nickname),
+                    NpcProfile.resolveTrait("", nickname, "", personaLabel != null && !personaLabel.isEmpty()
+                            ? personaLabel
+                            : (persona != null ? persona.label : AiPersona.BALANCED.label)),
+                    modelLabel, reasoning, persona, personaLabel,
+                    calls, inputTokens, outputTokens, totalTokens, avgLatencyMs,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits, awards
+            );
+        }
+
+        public SeatUsage(
+                String aiId,
+                int seat,
+                String nickname,
+                String npcId,
+                String npcTrait,
+                String modelLabel,
+                ReasoningLevel reasoning,
+                AiPersona persona,
+                String personaLabel,
+                int calls,
+                int inputTokens,
+                int outputTokens,
+                int totalTokens,
+                int avgLatencyMs,
+                int bluffAttempts,
+                int bluffSuccesses,
+                int challengeAttempts,
+                int challengeHits,
+                List<Award> awards
+        ) {
             this.aiId = aiId != null ? aiId : "";
             this.seat = seat;
             this.nickname = nickname != null ? nickname : "";
+            this.npcId = npcId != null ? npcId : "";
             this.modelLabel = modelLabel != null ? modelLabel : "";
             this.reasoning = reasoning != null ? reasoning : ReasoningLevel.MEDIUM;
             this.persona = persona != null ? persona : AiPersona.BALANCED;
             this.personaLabel = personaLabel != null && !personaLabel.isEmpty()
                     ? personaLabel
                     : this.persona.label;
+            this.npcTrait = npcTrait != null && !npcTrait.isEmpty() ? npcTrait : this.personaLabel;
             this.calls = calls;
             this.inputTokens = inputTokens;
             this.outputTokens = outputTokens;
@@ -137,6 +174,11 @@ public final class UsageSummary {
             this.awards = awards != null
                     ? Collections.unmodifiableList(new ArrayList<>(awards))
                     : Collections.emptyList();
+        }
+
+        /** 좌석에 대응하는 고정 NPC 프로필을 반환한다 (미매칭 시 기본 {@link NpcProfile#CIPHER}). */
+        public NpcProfile npcProfile() {
+            return NpcProfile.fromIdOrDefault(!npcId.isEmpty() ? npcId : nickname);
         }
 
         /** 블러핑 성공률(0~100%)을 반환한다. 시도가 없으면 0. */
@@ -155,10 +197,14 @@ public final class UsageSummary {
             String aiId = AiJson.str(map, "ai_id", "");
             int seat = AiJson.intVal(map, "seat", -1);
             String nickname = AiJson.str(map, "nickname", "");
+            String rawNpcId = AiJson.str(map, "npc_id", "");
+            String rawNpcTrait = AiJson.str(map, "npc_trait", "");
             String modelLabel = AiJson.str(map, "model_label", "");
             ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "medium"));
             AiPersona persona = AiPersona.fromWire(AiJson.str(map, "persona", "balanced"));
             String personaLabel = AiJson.str(map, "persona_label", persona.label);
+            String npcId = NpcProfile.resolveId(rawNpcId, nickname);
+            String npcTrait = NpcProfile.resolveTrait(rawNpcId, nickname, rawNpcTrait, personaLabel);
             int calls = AiJson.intVal(map, "calls", 0);
             int inTok = AiJson.intVal(map, "input_tokens", 0);
             int outTok = AiJson.intVal(map, "output_tokens", 0);
@@ -174,7 +220,7 @@ public final class UsageSummary {
                 awards.add(Award.fromMap(awMap, seat, aiId, nickname));
             }
             return new SeatUsage(
-                    aiId, seat, nickname, modelLabel, reasoning, persona, personaLabel,
+                    aiId, seat, nickname, npcId, npcTrait, modelLabel, reasoning, persona, personaLabel,
                     calls, inTok, outTok, totalTok, avgLatency,
                     bluffAtt, bluffSucc, chalAtt, chalHits, awards
             );
@@ -182,7 +228,7 @@ public final class UsageSummary {
     }
 
     /**
-     * 판 종료 하이라이트 칭호 배지 (예: {@code BEST_BLUFFER} "오늘의 사기꾼", {@code SHARP_DETECTIVE} "인간 거짓말 탐지기" 등).
+     * 판 종료 하이라이트 칭호 배지 (예: {@code BEST_BLUFFER} "오늘의 사기꾼", {@code SHARP_DETECTIVE} "거짓말 탐지기" 등).
      */
     public static final class Award {
         public final String code;

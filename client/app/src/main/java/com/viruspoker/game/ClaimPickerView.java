@@ -28,6 +28,8 @@ public class ClaimPickerView extends LinearLayout {
     private final TextView title;
     private final LinearLayout row;
     private Consumer<Virus> onChosen;
+    /** 지금 펼친 종류별 칸 (튜토리얼이 고를 칸 하나만 밝힐 때 쓴다). */
+    private final java.util.Map<Virus, View> options = new java.util.EnumMap<>(Virus.class);
 
     public ClaimPickerView(Context context) {
         this(context, null);
@@ -91,8 +93,13 @@ public class ClaimPickerView extends LinearLayout {
         this.onChosen = onChosen;
         title.setText(titleText);
         row.removeAllViews();
+        options.clear();
         for (Virus v : Virus.values()) {
-            if (allowed == null || allowed.contains(v)) row.addView(option(v, v == truth));
+            if (allowed == null || allowed.contains(v)) {
+                View slot = option(v, v == truth);
+                options.put(v, slot);
+                row.addView(slot);
+            }
         }
         setVisibility(VISIBLE);
         setAlpha(0f);
@@ -105,6 +112,11 @@ public class ClaimPickerView extends LinearLayout {
     public void hide() {
         onChosen = null;
         setVisibility(GONE);
+    }
+
+    /** 펼쳐 둔 종류의 칸. 없으면 null. */
+    public View optionFor(Virus virus) {
+        return options.get(virus);
     }
 
     public boolean isShowing() {

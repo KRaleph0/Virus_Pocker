@@ -1,9 +1,14 @@
 package com.viruspoker.menu;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.core.graphics.Insets;
@@ -16,11 +21,11 @@ import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
 
 /** 메뉴·대기실 화면 공통: 전체 화면, 픽셀 배경 씌우기, 연결 상태 표시. */
-final class MenuUi {
+public final class MenuUi {
     private MenuUi() {
     }
 
-    static void fullscreen(Activity a) {
+    public static void fullscreen(Activity a) {
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(a.getWindow(), a.getWindow().getDecorView());
         c.hide(WindowInsetsCompat.Type.systemBars());
         c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -71,5 +76,85 @@ final class MenuUi {
                 status.setTextColor(0xFFFF5252);
                 break;
         }
+    }
+
+    /** 대기실(온라인·혼자 하기) 공통 좌석 카드. */
+    static LinearLayout seatCard(Context c, String name, String tag, String status, int statusColor,
+                                 PixelUi.SeatTone tone, float alpha) {
+        return seatCard(c, name, tag, 0xFFFFD54F, status, statusColor, tone, alpha, 0);
+    }
+
+    /** 대기실 좌석 카드 (선택적 픽셀 초상 슬롯 및 성향 색상 지원). */
+    static LinearLayout seatCard(Context c, String name, String tag, int tagColor, String status, int statusColor,
+                                 PixelUi.SeatTone tone, float alpha, int portraitRes) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        int vPad = dp(c, portraitRes != 0 ? 6 : 8);
+        card.setPadding(dp(c, 8), vPad, dp(c, 8), vPad);
+        card.setAlpha(alpha);
+        if (!PixelUi.apply(card, PixelUi.seat(c.getResources(), tone))) card.setBackgroundColor(0xE61E2A33);
+
+        if (portraitRes != 0) {
+            android.widget.ImageView portrait = new android.widget.ImageView(c);
+            portrait.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            android.graphics.drawable.Drawable crisp = PixelUi.pixelDrawable(c.getResources(), portraitRes);
+            if (crisp != null) portrait.setImageDrawable(crisp);
+            else portrait.setImageResource(portraitRes);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36));
+            card.addView(portrait, plp);
+        }
+
+        TextView n = cardText(c, name, portraitRes != 0 ? 14 : 15, 0xFFFFFFFF);
+        PixelUi.boldText(n);
+        n.setMaxLines(1);
+        n.setEllipsize(TextUtils.TruncateAt.END);
+        n.setIncludeFontPadding(false);
+        if (portraitRes != 0) {
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nlp.topMargin = dp(c, 4);
+            card.addView(n, nlp);
+        } else {
+            card.addView(n);
+        }
+
+        if (!TextUtils.isEmpty(tag)) {
+            TextView t = cardText(c, tag, portraitRes != 0 ? 11 : 12, tagColor);
+            t.setMaxLines(1);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = dp(c, portraitRes != 0 ? 2 : 4);
+            card.addView(t, tlp);
+        }
+        if (!TextUtils.isEmpty(status)) {
+            TextView s = cardText(c, status, portraitRes != 0 ? 11 : 12, statusColor);
+            s.setMaxLines(1);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = dp(c, portraitRes != 0 ? 2 : 4);
+            card.addView(s, slp);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 132), LinearLayout.LayoutParams.MATCH_PARENT);
+        lp.setMargins(dp(c, 4), 0, dp(c, 4), 0);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private static TextView cardText(Context c, String s, float sp, int color) {
+        TextView tv = new TextView(c);
+        tv.setText(s);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setTextColor(color);
+        tv.setGravity(Gravity.CENTER);
+        return tv;
+    }
+
+    static int dp(Context c, float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
     }
 }

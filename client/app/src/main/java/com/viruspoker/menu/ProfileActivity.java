@@ -168,7 +168,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
     private void saveNickname() {
         String nick = nickname.getText().toString().trim();
         if (nick.isEmpty()) {
-            message.setText("닉네임을 입력해 주세요");
+            message.setText("닉네임을 입력하세요");
             return;
         }
         if (conn.state() != ServerConnection.State.CONNECTED) {
@@ -176,7 +176,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
             return;
         }
         conn.setNickname(nick);  // 서버가 welcome으로 확정 → render
-        message.setText("닉네임을 바꿨습니다");
+        message.setText("닉네임을 변경했습니다");
     }
 
     /** 로그아웃(구글) / 로그인하러 가기(게스트) — 둘 다 타이틀 화면으로. */

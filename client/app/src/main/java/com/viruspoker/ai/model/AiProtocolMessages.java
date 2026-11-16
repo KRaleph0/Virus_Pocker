@@ -110,6 +110,24 @@ public final class AiProtocolMessages {
         return AiJson.toJson(m);
     }
 
+    /** {@code set_default_connection}: 지갑의 기본 실행 연결({@code credential_id + model_key})을 저장한다. */
+    public static String setDefaultConnection(String credentialId, String modelKey) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "set_default_connection");
+        m.put("credential_id", credentialId);
+        m.put("model_key", modelKey);
+        return AiJson.toJson(m);
+    }
+
+    /** {@code set_room_ai_connection}: 대기실에서 본인 소유 NPC 전원의 실행 연결을 일괄 변경한다. */
+    public static String setRoomAiConnection(String credentialId, String modelKey) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "set_room_ai_connection");
+        m.put("credential_id", credentialId);
+        m.put("model_key", modelKey);
+        return AiJson.toJson(m);
+    }
+
     /**
      * {@code add_ai_seat}: 대기실 빈자리에 AI 참가자를 추가한다
      * (단일 최적 추론 설정 {@link ReasoningLevel#MEDIUM} 자동 적용).
@@ -120,6 +138,27 @@ public final class AiProtocolMessages {
             AiPersona persona
     ) {
         return addAiSeat(modelKey, credentialId, ReasoningLevel.MEDIUM, persona);
+    }
+
+    /** {@code add_ai_seat}: 방/지갑 기본 연결로 고정 NPC를 추가한다. */
+    public static String addAiSeat(String npcId) {
+        return addAiSeat(npcId, (String) null, (String) null);
+    }
+
+    /** {@code add_ai_seat}: 대기실 빈자리에 고정 NPC를 추가한다 ({@code npcId}·선택적 연결 지정). */
+    public static String addAiSeat(String npcId, String modelKey, String credentialId) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "add_ai_seat");
+        if (npcId != null && !npcId.isEmpty()) {
+            m.put("npc_id", npcId);
+        }
+        if (modelKey != null && !modelKey.isEmpty()) {
+            m.put("model_key", modelKey);
+        }
+        if (credentialId != null && !credentialId.isEmpty()) {
+            m.put("credential_id", credentialId);
+        }
+        return AiJson.toJson(m);
     }
 
     /** {@code add_ai_seat}: 대기실 빈자리에 AI 참가자를 추가한다. */
@@ -138,6 +177,31 @@ public final class AiProtocolMessages {
         }
         if (persona != null) {
             m.put("persona", persona.wire);
+        }
+        return AiJson.toJson(m);
+    }
+
+    /**
+     * {@code update_ai_seat}: 배치된 AI 좌석의 NPC 또는 연결 설정을 변경한다.
+     * 기존 연결을 유지하고 NPC만 바꿀 때는 {@code modelKey}, {@code credentialId}에 {@code null}을 전달한다.
+     */
+    public static String updateAiSeatNpc(
+            String aiId,
+            String npcId,
+            String modelKey,
+            String credentialId
+    ) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "update_ai_seat");
+        m.put("ai_id", aiId);
+        if (npcId != null && !npcId.isEmpty()) {
+            m.put("npc_id", npcId);
+        }
+        if (modelKey != null && !modelKey.isEmpty()) {
+            m.put("model_key", modelKey);
+        }
+        if (credentialId != null && !credentialId.isEmpty()) {
+            m.put("credential_id", credentialId);
         }
         return AiJson.toJson(m);
     }

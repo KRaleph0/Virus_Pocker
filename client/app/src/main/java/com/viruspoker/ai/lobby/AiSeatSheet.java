@@ -1,296 +1,1015 @@
 package com.viruspoker.ai.lobby;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.os.Bundle;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.*;
-import com.viruspoker.ai.model.*;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+
+import com.viruspoker.R;
+import com.viruspoker.ai.model.AiJson;
+import com.viruspoker.ai.model.AiSeatInfo;
+import com.viruspoker.ai.model.CredentialSummary;
+import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.ai.session.AiConnection;
 import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.ai.wallet.AiWalletManager;
+import com.viruspoker.game.CardView;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
+
 import org.json.JSONObject;
-import java.util.*;
 
-/** 대기실의 AI 추가·수정·삭제 바텀시트. 확인된 room 응답으로만 완료한다. */
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 대기실 통합 6인 NPC 순환 선택 캐러셀.
+ * 빈 좌석 추가, 본인 좌석 NPC 변경·제외, 방장의 타인 NPC 제외를 하나의 모달에서 처리하며
+ * AI 모델·인증 키 등 메타 정보는 노출하지 않는다.
+ */
 public final class AiSeatSheet extends Dialog implements ServerConnection.Listener, AiWalletManager.Listener {
-    private final ServerConnection connection;
-    private final AiConnection ai;
-    private final AiSeatSelection selection;
-    private final Set<String> originalIds = new HashSet<>();
-    private Spinner credentials;
-    private Spinner models;
-    private LinearLayout personas;
-    private TextView detail;
-    private TextView status;
-    private Button save;
-    private Button remove;
-    private String pending;
-    private boolean binding;
-    private List<CredentialSummary> choices = Collections.emptyList();
-    private List<ModelInfo> modelChoices = Collections.emptyList();
-    private AiRoomState room;
+    private enum PendingAction { NONE, ADD, SWAP, REMOVE }
 
-    public AiSeatSheet(Context context, AiSeatInfo seat) {
-        super(context);
-        connection = ServerConnection.get(context);
-        ai = AiConnection.get(context);
-        selection = new AiSeatSelection(seat);
-        updateRoom();
-        for (AiSeatInfo entry : room.seats) originalIds.add(entry.aiId);
+    private final AiSeatSelection selection;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean submitting;
+    private PendingAction pendingAction = PendingAction.NONE;
+    private NpcProfile pendingNpc;
+    private String noticeMessage = "";
+    private final Runnable submitTimeoutRunnable = () -> {
+        if (!submitting) return;
+        submitting = false;
+        pendingAction = PendingAction.NONE;
+        noticeMessage = "서버 응답이 지연되고 있습니다. 다시 시도하세요.";
+        render();
+    };
+
+    private TextView pageIndicator;
+    private CarouselStageView carouselStage;
+    private Button prevButton;
+    private Button nextButton;
+    private TextView noticeView;
+    private Button closeButton;
+    private Button primaryButton;
+    private NpcProfile renderedChromeNpc;
+
+    public AiSeatSheet(Context context, AiSeatInfo seat, CredentialSummary.ConnectionOption confirmed) {
+        this(context, seat, Collections.emptyList(), true, confirmed);
     }
 
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
+    public AiSeatSheet(
+            Context context,
+            AiSeatInfo seat,
+            List<AiSeatInfo> roomSeats,
+            boolean editable,
+            CredentialSummary.ConnectionOption confirmed
+    ) {
+        super(context);
+        this.selection = new AiSeatSelection(seat, roomSeats, editable, confirmed);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(getContext());
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(20), dp(12), dp(20), dp(12));
-        panel.setBackgroundColor(PixelUi.PANEL_FILL);
-        PixelUi.apply(panel, PixelUi.panel(getContext().getResources(), PixelUi.PanelTone.GOLD));
-        panel.addView(label(selection.original == null ? "AI 참가자 추가" : "AI 참가자 설정", 19, 0xFFFFD54F));
-        ScrollView scroll = new ScrollView(getContext());
-        LinearLayout content = new LinearLayout(getContext());
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, dp(8), 0, dp(8));
-        scroll.addView(content);
-        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        buildUi();
+        render();
+    }
 
-        if (selection.original != null) {
-            content.addView(label(selection.original.modelLabel + " · " + selection.original.ownerNickname + " 추가", 13, 0xFFB0BEC5));
+    private void buildUi() {
+        Context c = getContext();
+        Resources res = c.getResources();
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+        if (!PixelUi.apply(root, PixelUi.panel(res, PixelUi.PanelTone.BLUE))) {
+            root.setBackgroundColor(PixelUi.PANEL_FILL);
         }
-        content.addView(label("1. 내 인증 정보", 14, 0xFFECEFF1));
-        credentials = new Spinner(getContext());
-        content.addView(credentials, new LinearLayout.LayoutParams(-1, dp(48)));
-        Button settings = button("AI 연결 · 키 등록", PixelUi.Tone.WHITE);
-        settings.setOnClickListener(v -> {
-            dismiss();
-            getContext().startActivity(new Intent(getContext(), AiSettingsActivity.class));
-        });
-        content.addView(settings);
-        content.addView(label("2. 모델", 14, 0xFFECEFF1));
-        models = new Spinner(getContext());
-        content.addView(models, new LinearLayout.LayoutParams(-1, dp(48)));
-        content.addView(label("3. 플레이스타일", 14, 0xFFECEFF1));
-        personas = new LinearLayout(getContext());
-        personas.setOrientation(LinearLayout.HORIZONTAL);
-        content.addView(personas);
-        detail = label("", 13, 0xFFB0BEC5);
-        content.addView(detail);
-        status = label("", 13, 0xFFFFD54F);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        panel.addView(status);
-        LinearLayout footer = new LinearLayout(getContext());
-        footer.setGravity(Gravity.END);
-        Button close = button("닫기", PixelUi.Tone.WHITE);
-        close.setOnClickListener(v -> dismiss());
-        footer.addView(close);
-        remove = button("좌석 삭제", PixelUi.Tone.RED);
-        remove.setOnClickListener(v -> submit(true));
-        footer.addView(remove);
-        save = button(selection.original == null ? "AI 추가" : "변경 저장", PixelUi.Tone.BLUE);
-        save.setOnClickListener(v -> submit(false));
-        footer.addView(save);
-        panel.addView(footer);
-        setContentView(panel);
-        credentials.setOnItemSelectedListener(new SelectionListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (binding) return;
-                CredentialSummary picked = position == 0 ? null : choices.get(position - 1);
-                if (Objects.equals(selection.credentialId, picked == null ? null : picked.id)) return;
-                selection.chooseCredential(picked);
-                bindModels();
-                refresh();
+
+        // 상단 제목 + 순환 인덱스 (예: "1 / 6")
+        LinearLayout header = new LinearLayout(c);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView titleView = new TextView(c);
+        titleView.setText(selection.isHostViewOnly() ? "NPC 좌석 관리" : "NPC 선택");
+        titleView.setTextColor(0xFFFFFFFF);
+        titleView.setTextSize(17);
+        PixelUi.boldText(titleView);
+        header.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        pageIndicator = new TextView(c);
+        pageIndicator.setTextColor(0xFF90A4AE);
+        pageIndicator.setTextSize(12);
+        PixelUi.boldText(pageIndicator);
+        header.addView(pageIndicator);
+
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerLp.bottomMargin = dp(8);
+        root.addView(header, headerLp);
+
+        // 중앙 순환 캐러셀 영역: ◀ [5슬롯 2D 보간 스테이지] ▶
+        LinearLayout strip = new LinearLayout(c);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+
+        prevButton = navButton("◀", v -> {
+            if (!submitting && selection.canBrowse()) {
+                carouselStage.stepByAction(1);
             }
         });
-        models.setOnItemSelectedListener(new SelectionListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!binding && selection.credentialId != null && position < modelChoices.size()) {
-                    selection.modelKey = modelChoices.get(position).key;
-                    refresh();
+        strip.addView(prevButton, navParams());
+
+        carouselStage = new CarouselStageView(c);
+        LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        stageLp.leftMargin = dp(2);
+        stageLp.rightMargin = dp(2);
+        strip.addView(carouselStage, stageLp);
+
+        nextButton = navButton("▶", v -> {
+            if (!submitting && selection.canBrowse()) {
+                carouselStage.stepByAction(-1);
+            }
+        });
+        strip.addView(nextButton, navParams());
+
+        root.addView(strip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 안내/오류 문구 (드래그 중 다이얼로그 높이 점프를 막기 위해 1줄 높이를 상시 유지)
+        noticeView = new TextView(c);
+        noticeView.setTextSize(12);
+        noticeView.setTextColor(0xFFFF8A80);
+        noticeView.setGravity(Gravity.CENTER_HORIZONTAL);
+        noticeView.setIncludeFontPadding(false);
+        noticeView.setMinLines(1);
+        LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noticeLp.topMargin = dp(6);
+        noticeView.setVisibility(View.INVISIBLE);
+        root.addView(noticeView, noticeLp);
+
+        // 하단 버튼 영역
+        LinearLayout actions = new LinearLayout(c);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+
+        closeButton = new Button(c);
+        closeButton.setText("닫기");
+        closeButton.setTextSize(13);
+        closeButton.setMinWidth(dp(84));
+        closeButton.setPadding(dp(14), dp(6), dp(14), dp(6));
+        applyPixelButton(closeButton, PixelUi.Tone.WHITE);
+        closeButton.setOnClickListener(v -> dismiss());
+        actions.addView(closeButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+
+        primaryButton = new Button(c);
+        primaryButton.setTextSize(13);
+        primaryButton.setMinWidth(dp(136));
+        primaryButton.setPadding(dp(16), dp(6), dp(16), dp(6));
+        LinearLayout.LayoutParams primaryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        primaryLp.leftMargin = dp(8);
+        primaryButton.setOnClickListener(v -> onPrimaryAction());
+        actions.addView(primaryButton, primaryLp);
+
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(10);
+        root.addView(actions, actionsLp);
+
+        setContentView(root);
+        int dialogW = configureWindow();
+        int estimatedStageW = Math.max(dp(240), dialogW - dp(28) - dp(92));
+        carouselStage.updateMetrics(estimatedStageW);
+    }
+
+    private Button navButton(String label, View.OnClickListener listener) {
+        Button b = new Button(getContext());
+        b.setText(label);
+        b.setTextSize(14);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(dp(44));
+        b.setMinimumWidth(dp(44));
+        applyPixelButton(b, PixelUi.Tone.WHITE);
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams navParams() {
+        return new LinearLayout.LayoutParams(dp(44), dp(68));
+    }
+
+    private final class SlotHolder {
+        final int offset;
+        final LinearLayout card;
+        final ImageView portrait;
+        final TextView name;
+        final TextView badge;
+        final TextView trait;
+        final TextView intro;
+        NpcProfile boundNpc;
+        PixelUi.SeatTone appliedTone;
+
+        SlotHolder(Context c, int offset, CarouselStageView stage) {
+            this.offset = offset;
+            card = new LinearLayout(c);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setOnClickListener(v -> stage.onSlotClicked(offset));
+
+            portrait = new ImageView(c);
+            portrait.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            card.addView(portrait, new LinearLayout.LayoutParams(dp(56), dp(56)));
+
+            LinearLayout nameRow = new LinearLayout(c);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            name = new TextView(c);
+            name.setTextColor(0xFFFFFFFF);
+            name.setTextSize(16);
+            name.setMaxLines(1);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setIncludeFontPadding(false);
+            PixelUi.boldText(name);
+            nameRow.addView(name);
+
+            badge = new TextView(c);
+            badge.setTextSize(10);
+            badge.setMaxLines(1);
+            badge.setIncludeFontPadding(false);
+            badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+            PixelUi.boldText(badge);
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeLp.leftMargin = dp(6);
+            nameRow.addView(badge, badgeLp);
+
+            LinearLayout.LayoutParams nameRowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            nameRowLp.topMargin = dp(6);
+            card.addView(nameRow, nameRowLp);
+
+            trait = new TextView(c);
+            trait.setTextSize(12);
+            trait.setMaxLines(1);
+            trait.setEllipsize(TextUtils.TruncateAt.END);
+            trait.setGravity(Gravity.CENTER);
+            trait.setIncludeFontPadding(false);
+            PixelUi.boldText(trait);
+            LinearLayout.LayoutParams traitLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            traitLp.topMargin = dp(2);
+            card.addView(trait, traitLp);
+
+            intro = new TextView(c);
+            intro.setTextColor(0xFFDCE4EC);
+            intro.setTextSize(12);
+            intro.setGravity(Gravity.CENTER);
+            intro.setMinLines(2);
+            intro.setMaxLines(2);
+            intro.setEllipsize(TextUtils.TruncateAt.END);
+            intro.setLineSpacing(dp(2), 1f);
+            LinearLayout.LayoutParams introLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            introLp.topMargin = dp(6);
+            card.addView(intro, introLp);
+        }
+
+        void bind(NpcProfile npc, Resources res) {
+            boundNpc = npc;
+            appliedTone = null;
+            if (npc == null) return;
+            bindPortrait(portrait, res, npc.portraitRes);
+            name.setText(npc.name);
+            trait.setText(npc.trait);
+            trait.setTextColor(npc.accentColor);
+            intro.setText(npc.intro);
+
+            boolean takenByOther = selection.isTakenByOther(npc);
+            boolean showingCurrent = selection.isShowingCurrentSeat(npc);
+            if (takenByOther) {
+                applyBadge(badge, "참가 중", 0xFF37474F, 0xFFCFD8DC);
+            } else if (showingCurrent) {
+                applyBadge(badge, "현재 배치", 0xFF1B5E20, 0xFFB9F6CA);
+            } else {
+                badge.setVisibility(View.GONE);
+            }
+            if (offset < 0) {
+                card.setContentDescription("이전 NPC " + npc.name);
+            } else if (offset > 0) {
+                card.setContentDescription("다음 NPC " + npc.name);
+            } else {
+                card.setContentDescription(npc.name + ", " + npc.trait);
+            }
+        }
+    }
+
+    /** 5슬롯 순환 캐러셀 스테이지: 연속 드래그·플링·탄성 스냅 복귀와 2D 보간을 통합 처리한다. */
+    private final class CarouselStageView extends FrameLayout {
+        private final SlotHolder[] slots;
+        private final float density;
+        private final int touchSlop;
+        private final float minFlingVelocityPx;
+        private final float maxFlingVelocityPx;
+
+        private int cardWidthPx;
+        private float stepX = 1f;
+        private float progress;
+        private boolean dragging;
+        private float downX;
+        private float downY;
+        private float virtualAnchorX;
+        private VelocityTracker velocityTracker;
+        private ValueAnimator animator;
+        private boolean animationCancelled;
+        private int pendingCommitDir;
+
+        CarouselStageView(Context context) {
+            super(context);
+            ViewConfiguration vc = ViewConfiguration.get(context);
+            density = context.getResources().getDisplayMetrics().density;
+            touchSlop = vc.getScaledTouchSlop();
+            minFlingVelocityPx = CarouselMath.FLING_VELOCITY_DP_PER_SEC * density;
+            maxFlingVelocityPx = vc.getScaledMaximumFlingVelocity();
+
+            slots = new SlotHolder[CarouselMath.SLOT_OFFSETS.length];
+            for (int i = 0; i < CarouselMath.SLOT_OFFSETS.length; i++) {
+                SlotHolder holder = new SlotHolder(context, CarouselMath.SLOT_OFFSETS[i], this);
+                slots[i] = holder;
+                addView(holder.card, new FrameLayout.LayoutParams(
+                        dp(240), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            }
+        }
+
+        void updateMetrics(int stageWidthPx) {
+            CarouselMath.StageMetrics m = CarouselMath.measureStage(stageWidthPx, density);
+            if (m.cardWidthPx <= 0) return;
+            boolean changed = m.cardWidthPx != cardWidthPx || Math.abs(m.stepXPx - stepX) > 0.5f;
+            if (!changed) return;
+            cardWidthPx = m.cardWidthPx;
+            stepX = Math.max(1f, m.stepXPx);
+            for (SlotHolder holder : slots) {
+                ViewGroup.LayoutParams lp = holder.card.getLayoutParams();
+                if (lp.width != cardWidthPx) {
+                    lp.width = cardWidthPx;
+                    holder.card.setLayoutParams(lp);
                 }
             }
-        });
-        bindWallet();
-    }
-
-    @Override protected void onStart() {
-        super.onStart();
-        Window window = getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(0.65f);
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(Math.min(dp(760), getContext().getResources().getDisplayMetrics().widthPixels),
-                    (int) (getContext().getResources().getDisplayMetrics().heightPixels * 0.92f));
+            applyTransforms();
         }
-        connection.addListener(this);
-        ai.wallet.addListener(this);
-        ai.session.synchronize();
-        refresh();
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (w > 0) {
+                updateMetrics(w);
+            }
+            applyTransforms();
+        }
+
+        boolean isInteracting() {
+            return dragging || animator != null;
+        }
+
+        float currentProgress() {
+            return progress;
+        }
+
+        void rebindSlots() {
+            Resources res = getResources();
+            for (SlotHolder holder : slots) {
+                holder.bind(selection.npcAtOffset(holder.offset), res);
+            }
+        }
+
+        void applyTransforms() {
+            Resources res = getResources();
+            boolean canBrowse = selection.canBrowse();
+            for (SlotHolder holder : slots) {
+                if ((!canBrowse && holder.offset != 0) || holder.boundNpc == null) {
+                    holder.card.setVisibility(View.GONE);
+                    continue;
+                }
+                float pos = canBrowse ? (holder.offset + progress) : 0f;
+                boolean takenByOther = selection.isTakenByOther(holder.boundNpc);
+                boolean showingCurrent = selection.isShowingCurrentSeat(holder.boundNpc);
+                float cardAlpha = CarouselMath.alpha(pos, takenByOther);
+                if (cardAlpha <= 0.01f) {
+                    holder.card.setVisibility(View.INVISIBLE);
+                    continue;
+                }
+                holder.card.setVisibility(View.VISIBLE);
+                holder.card.setTranslationX(canBrowse ? CarouselMath.translationX(pos, stepX) : 0f);
+                float scale = CarouselMath.scale(pos);
+                holder.card.setScaleX(scale);
+                holder.card.setScaleY(scale);
+                holder.card.setAlpha(cardAlpha);
+                holder.card.setTranslationZ(CarouselMath.translationZ(pos, density));
+
+                float detailAlpha = CarouselMath.detailAlpha(pos);
+                holder.trait.setAlpha(detailAlpha);
+                holder.intro.setAlpha(detailAlpha);
+                holder.badge.setAlpha(detailAlpha);
+
+                PixelUi.SeatTone desiredTone = CarouselMath.isCenterTone(pos)
+                        ? (takenByOther ? PixelUi.SeatTone.NORMAL
+                                : (showingCurrent ? PixelUi.SeatTone.ACTIVE : PixelUi.SeatTone.TARGET))
+                        : PixelUi.SeatTone.NORMAL;
+                if (desiredTone != holder.appliedTone) {
+                    holder.appliedTone = desiredTone;
+                    if (!PixelUi.apply(holder.card, PixelUi.seat(res, desiredTone))) {
+                        holder.card.setBackgroundColor(
+                                desiredTone == PixelUi.SeatTone.NORMAL ? 0xE6182026 : 0xF01C2833);
+                    }
+                }
+            }
+        }
+
+        void cancelAnimation() {
+            pendingCommitDir = 0;
+            progress = 0f;
+            dragging = false;
+            recycleVelocityTracker();
+            if (animator != null) {
+                animationCancelled = true;
+                animator.cancel();
+                animator = null;
+            }
+        }
+
+        /** 주 버튼 클릭 시 진행 중이던 카드 이동 애니메이션을 즉시 확정한다. */
+        void finishInFlightIfAny() {
+            dragging = false;
+            recycleVelocityTracker();
+            if (animator != null) {
+                int dir = pendingCommitDir;
+                animationCancelled = true;
+                animator.cancel();
+                animator = null;
+                pendingCommitDir = 0;
+                if (dir > 0) selection.movePrev();
+                else if (dir < 0) selection.moveNext();
+            }
+            progress = 0f;
+            rebindSlots();
+            applyTransforms();
+            updateChrome(true);
+        }
+
+        private void cancelAnimationKeepingProgress() {
+            pendingCommitDir = 0;
+            if (animator != null) {
+                animationCancelled = true;
+                animator.cancel();
+                animator = null;
+            }
+        }
+
+        void stepByAction(int dir) {
+            if (submitting || !selection.canBrowse() || dir == 0) return;
+            noticeMessage = "";
+            if (dragging) return;
+            if (animator != null) {
+                int inFlightDir = pendingCommitDir;
+                animationCancelled = true;
+                animator.cancel();
+                animator = null;
+                pendingCommitDir = 0;
+                if (inFlightDir > 0) selection.movePrev();
+                else if (inFlightDir < 0) selection.moveNext();
+                if (inFlightDir != 0) {
+                    progress = 0f;
+                    rebindSlots();
+                    applyTransforms();
+                    updateChrome(true);
+                }
+            }
+            if (!CardView.isAnimated(getContext())) {
+                commitDirectionNow(dir);
+                return;
+            }
+            animateProgressTo(dir, dir, 220L, 140L);
+        }
+
+        void onSlotClicked(int offset) {
+            if (submitting || !selection.canBrowse() || dragging) return;
+            if (offset < 0) {
+                stepByAction(1);
+            } else if (offset > 0) {
+                stepByAction(-1);
+            } else if (Math.abs(progress) > 0.001f) {
+                settleFromCurrentProgress(0f);
+            }
+        }
+
+        private void commitDirectionNow(int dir) {
+            if (dir > 0) selection.movePrev();
+            else if (dir < 0) selection.moveNext();
+            progress = 0f;
+            pendingCommitDir = 0;
+            noticeMessage = "";
+            rebindSlots();
+            applyTransforms();
+            updateChrome(true);
+        }
+
+        private void settleFromCurrentProgress(float velocityX) {
+            int dir = CarouselMath.commitDirection(progress, velocityX, minFlingVelocityPx);
+            if (!CardView.isAnimated(getContext())) {
+                commitDirectionNow(dir);
+                return;
+            }
+            if (dir == 0) {
+                animateProgressTo(0, 0f, 200L, 150L);
+            } else {
+                animateProgressTo(dir, dir, 220L, 140L);
+            }
+        }
+
+        private void animateProgressTo(int commitDir, float targetProgress, long fullMs, long minMs) {
+            float startProgress = progress;
+            long duration = CarouselMath.remainingDurationMs(startProgress, targetProgress, fullMs, minMs);
+            pendingCommitDir = commitDir;
+            animationCancelled = false;
+            ValueAnimator anim = ValueAnimator.ofFloat(startProgress, targetProgress);
+            anim.setDuration(duration);
+            anim.setInterpolator(new DecelerateInterpolator(1.6f));
+            anim.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                applyTransforms();
+                updateChrome(false);
+            });
+            anim.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationCancel(Animator animation) {
+                    animationCancelled = true;
+                }
+
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animator == animation) {
+                        animator = null;
+                    }
+                    if (animationCancelled) return;
+                    commitDirectionNow(pendingCommitDir);
+                }
+            });
+            animator = anim;
+            anim.start();
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (submitting || !selection.canBrowse() || stepX <= 1f) return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (animator != null) {
+                        cancelAnimationKeepingProgress();
+                    }
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    virtualAnchorX = downX - progress * stepX;
+                    dragging = false;
+                    resetVelocityTracker(ev);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    trackVelocity(ev);
+                    if (dragging) return true;
+                    float dx = Math.abs(ev.getX() - downX);
+                    float dy = Math.abs(ev.getY() - downY);
+                    if (dx > touchSlop && dx > dy * 0.8f) {
+                        dragging = true;
+                        virtualAnchorX = ev.getX() - progress * stepX;
+                        if (getParent() != null) {
+                            getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!dragging) {
+                        recycleVelocityTracker();
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return dragging;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (submitting || !selection.canBrowse() || stepX <= 1f) {
+                return super.onTouchEvent(event);
+            }
+            int action = event.getActionMasked();
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    trackVelocity(event);
+                    if (!dragging) {
+                        float dx = Math.abs(event.getX() - downX);
+                        float dy = Math.abs(event.getY() - downY);
+                        if (dx > touchSlop && dx > dy * 0.8f) {
+                            dragging = true;
+                            virtualAnchorX = event.getX() - progress * stepX;
+                            if (getParent() != null) {
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                            }
+                        }
+                    }
+                    if (dragging) {
+                        float nextProgress = (event.getX() - virtualAnchorX) / stepX;
+                        while (nextProgress >= 1f) {
+                            selection.movePrev();
+                            nextProgress -= 1f;
+                            virtualAnchorX += stepX;
+                            rebindSlots();
+                        }
+                        while (nextProgress <= -1f) {
+                            selection.moveNext();
+                            nextProgress += 1f;
+                            virtualAnchorX -= stepX;
+                            rebindSlots();
+                        }
+                        progress = nextProgress;
+                        applyTransforms();
+                        updateChrome(false);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    float vx = 0f;
+                    boolean wasDragging = dragging;
+                    dragging = false;
+                    if (velocityTracker != null) {
+                        velocityTracker.addMovement(event);
+                        velocityTracker.computeCurrentVelocity(1000, maxFlingVelocityPx);
+                        vx = velocityTracker.getXVelocity();
+                        recycleVelocityTracker();
+                    }
+                    if (wasDragging) {
+                        noticeMessage = "";
+                        settleFromCurrentProgress(action == MotionEvent.ACTION_CANCEL ? 0f : vx);
+                    } else if (Math.abs(progress) > 0.001f) {
+                        settleFromCurrentProgress(0f);
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        private void resetVelocityTracker(MotionEvent ev) {
+            recycleVelocityTracker();
+            velocityTracker = VelocityTracker.obtain();
+            velocityTracker.addMovement(ev);
+        }
+
+        private void trackVelocity(MotionEvent ev) {
+            if (velocityTracker == null) {
+                velocityTracker = VelocityTracker.obtain();
+            }
+            velocityTracker.addMovement(ev);
+        }
+
+        private void recycleVelocityTracker() {
+            if (velocityTracker != null) {
+                velocityTracker.recycle();
+                velocityTracker = null;
+            }
+        }
     }
 
-    @Override protected void onStop() {
-        connection.removeListener(this);
-        ai.wallet.removeListener(this);
+    private int configureWindow() {
+        Window window = getWindow();
+        if (window == null) return 0;
+        Context c = getContext();
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        int areaW = dm.widthPixels;
+        if (c instanceof Activity) {
+            View area = ((Activity) c).findViewById(R.id.safeArea);
+            if (area != null && area.getWidth() > 0) areaW = area.getWidth();
+        }
+        int dialogW = Math.min(dp(620), Math.max(dp(300), areaW - dp(16)));
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(0.45f);
+        window.setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, window.getDecorView());
+        bars.hide(WindowInsetsCompat.Type.systemBars());
+        bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        return dialogW;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        ServerConnection.get(getContext()).addListener(this);
+        AiConnection.get(getContext()).wallet.addListener(this);
+        render();
+    }
+
+    @Override
+    protected void onStop() {
+        handler.removeCallbacks(submitTimeoutRunnable);
+        if (carouselStage != null) carouselStage.cancelAnimation();
+        ServerConnection.get(getContext()).removeListener(this);
+        AiConnection.get(getContext()).wallet.removeListener(this);
         super.onStop();
     }
 
-    private void updateRoom() {
-        JSONObject latest = connection.lastRoom();
-        room = new AiRoomState(latest == null ? Collections.emptyMap() : AiJson.parseObject(latest.toString()));
+    @Override
+    public void dismiss() {
+        if (carouselStage != null) carouselStage.cancelAnimation();
+        super.dismiss();
     }
 
-    private void bindWallet() {
-        if (credentials == null) return;
-        binding = true;
-        choices = ai.wallet.getCredentials();
-        List<String> labels = new ArrayList<>();
-        labels.add(selection.original == null ? "인증 정보를 선택해 주세요" : "기존 인증 정보·모델 유지");
-        int selected = 0;
-        for (int i = 0; i < choices.size(); i++) {
-            CredentialSummary c = choices.get(i);
-            labels.add(c.alias + " · " + c.hint + (c.isOk() ? "" : " · 연결 확인 필요"));
-            if (c.id.equals(selection.credentialId)) selected = i + 1;
+    private void onPrimaryAction() {
+        if (submitting) return;
+        if (carouselStage != null) {
+            carouselStage.finishInFlightIfAny();
         }
-        if (selected == 0) selection.chooseCredential(null);
-        credentials.setAdapter(adapter(labels));
-        credentials.setSelection(selected);
-        binding = false;
-        bindModels();
-        refresh();
-    }
-
-    private void bindModels() {
-        binding = true;
-        modelChoices = Collections.emptyList();
-        for (CredentialSummary c : choices) {
-            if (c.id.equals(selection.credentialId)) modelChoices = c.resolveModels(ai.wallet.getLastCatalogResponse());
-        }
-        List<String> labels = new ArrayList<>();
-        int index = 0;
-        for (int i = 0; i < modelChoices.size(); i++) {
-            ModelInfo model = modelChoices.get(i);
-            labels.add(model.label + (model.isDynamic ? " · 추가 모델" : " · 카탈로그"));
-            if (model.key.equals(selection.modelKey)) index = i;
-        }
-        if (labels.isEmpty()) labels.add(selection.original != null && selection.credentialId == null
-                ? selection.original.modelLabel : "인증 정보의 모델 목록을 확인해 주세요");
-        models.setAdapter(adapter(labels));
-        models.setSelection(index);
-        binding = false;
-    }
-
-    private void refresh() {
-        if (save == null) return;
-        boolean online = connection.state() == ServerConnection.State.CONNECTED;
-        boolean editable = selection.original == null ? room.canAdd() : room.canEdit(connection.myId(), selection.original);
-        boolean enabled = online && ai.session.isReady() && editable && pending == null;
-        credentials.setEnabled(enabled);
-        models.setEnabled(enabled && selection.credentialId != null && !modelChoices.isEmpty());
-        personas.removeAllViews();
-        for (AiPersona persona : AiPersona.values()) {
-            Button choice = button(persona.label, persona == selection.persona ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE);
-            choice.setSelected(persona == selection.persona);
-            choice.setContentDescription(persona.label + (persona == selection.persona ? " 선택됨" : ""));
-            choice.setEnabled(enabled);
-            choice.setOnClickListener(v -> { selection.persona = persona; refresh(); });
-            personas.addView(choice, new LinearLayout.LayoutParams(0, dp(48), 1));
-        }
-        detail.setText(selection.persona.summary + "\n사용량은 선택한 인증 정보에 합산됩니다. 모델별 실제 접근 권한은 연결·모델 검증으로 확인하세요.");
-        for (CredentialSummary c : choices) {
-            if (c.id.equals(selection.credentialId)) detail.append("\n오늘 남은 호출 " + c.usageToday.remainingDailyCalls + "회 · 한 판 한도 " + c.limits.perGame + "회");
-        }
-        save.setVisibility(editable ? View.VISIBLE : View.GONE);
-        save.setEnabled(enabled && selection.isValid(choices));
-        remove.setVisibility(selection.original != null && room.canRemove(connection.myId(), selection.original) ? View.VISIBLE : View.GONE);
-        remove.setEnabled(online && pending == null);
-        if (pending != null) status.setText("서버에서 좌석을 반영하는 중…");
-        else if (!ai.session.isReady()) status.setText(ai.session.statusText());
-        else if (choices.isEmpty()) status.setText("먼저 AI 연결 화면에서 사용할 키를 등록해 주세요.");
-        else if (!room.canAdd() && selection.original == null) status.setText("빈 좌석이 없습니다.");
-        else status.setText("페르소나에 따라 판단 방식과 대사가 달라집니다.");
-    }
-
-    private void submit(boolean deleting) {
-        updateRoom();
-        if (pending != null) return;
-        if (deleting) {
-            if (selection.original == null || !room.canRemove(connection.myId(), selection.original)) return;
-        } else {
-            if (!ai.session.isReady() || !selection.isValid(ai.wallet.getCredentials())) return;
-            if (selection.original == null ? !room.canAdd() : !room.canEdit(connection.myId(), selection.original)) return;
-        }
-        String message = deleting ? AiProtocolMessages.removeAiSeat(selection.original.aiId) : selection.message();
-        if (!connection.sendJson(message)) {
-            status.setText("서버에 연결되어 있지 않습니다. 다시 연결한 뒤 시도해 주세요.");
+        if (needsWalletSetup()) {
+            dismiss();
+            getContext().startActivity(new Intent(getContext(), AiSettingsActivity.class));
             return;
         }
-        pending = deleting ? "remove_ai_seat" : (selection.original == null ? "add_ai_seat" : "update_ai_seat");
-        refresh();
-    }
-
-    @Override public void onMessage(String type, JSONObject message) {
-        if ("room".equals(type)) {
-            updateRoom();
-            if (room.playing) { dismiss(); return; }
-            boolean exists = false;
-            for (AiSeatInfo seat : room.seats) {
-                if (selection.original != null && seat.aiId.equals(selection.original.aiId)) exists = true;
-                boolean target = selection.original == null ? !originalIds.contains(seat.aiId) && seat.owner.equals(connection.myId())
-                        : seat.aiId.equals(selection.original.aiId);
-                if (pending != null && !"remove_ai_seat".equals(pending) && target
-                        && seat.modelKey.equals(selection.modelKey) && seat.persona == selection.persona) { dismiss(); return; }
-            }
-            if (selection.original != null && !exists) { dismiss(); return; }
-            refresh();
-        } else if ("left_room".equals(type)) dismiss();
-        else if ("error".equals(type) && pending != null && pending.equals(message.optString("request"))) {
-            pending = null;
-            refresh();
-            status.setText(message.optString("message", "좌석을 변경하지 못했습니다."));
+        if (selection.canAddFocused()) {
+            sendAction(PendingAction.ADD, selection.focused(), selection.addMessage());
+        } else if (selection.canSwapToFocused()) {
+            sendAction(PendingAction.SWAP, selection.focused(), selection.swapMessage());
+        } else if (selection.canRemoveCurrent()) {
+            sendAction(PendingAction.REMOVE, selection.focused(), selection.removeMessage());
         }
     }
 
-    @Override public void onConnectionState(ServerConnection.State state) {
-        // 응답을 잃은 요청을 재전송하지 않는다. 재접속 후 새 방 상태에서 다시 선택한다.
-        if (pending != null && state != ServerConnection.State.CONNECTED) dismiss();
-        else refresh();
+    private void sendAction(PendingAction action, NpcProfile npc, String json) {
+        if (json == null || json.isEmpty()) return;
+        noticeMessage = "";
+        submitting = true;
+        pendingAction = action;
+        pendingNpc = npc;
+        render();
+        if (!ServerConnection.get(getContext()).sendJson(json)) {
+            submitting = false;
+            pendingAction = PendingAction.NONE;
+            noticeMessage = "서버 연결이 끊어져 요청을 보낼 수 없습니다.";
+            render();
+            return;
+        }
+        handler.removeCallbacks(submitTimeoutRunnable);
+        handler.postDelayed(submitTimeoutRunnable, 10000L);
     }
-    @Override public void onWalletUpdated(CredentialSummary.WalletResponse wallet) { bindWallet(); }
-    @Override public void onCatalogUpdated(ModelInfo.CatalogResponse catalog) { bindModels(); refresh(); }
 
-    private ArrayAdapter<String> adapter(List<String> labels) {
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_item, labels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        return adapter;
+    private boolean needsWalletSetup() {
+        if (selection.isEditMode()) return false;
+        if (selection.confirmedConnection() != null) return false;
+        AiConnection ai = AiConnection.get(getContext());
+        if (ai == null || !ai.session.isReady()) return false;
+        return !AiSeatSelection.hasUsableCredential(ai.wallet.getCredentials());
     }
-    private TextView label(String text, int size, int color) {
-        TextView label = new TextView(getContext());
-        label.setText(text); label.setTextSize(size); label.setTextColor(color);
-        label.setTypeface(PixelUi.regular(getContext())); label.setPadding(0, dp(4), 0, dp(4));
-        return label;
+
+    private void render() {
+        render(true);
     }
-    private Button button(String text, PixelUi.Tone tone) {
-        Button button = new Button(getContext());
-        button.setText(text); button.setTextSize(13); button.setTextColor(0xFFFFFFFF); button.setAllCaps(false);
-        button.setMinHeight(dp(48)); button.setMinimumHeight(dp(48));
-        button.setTypeface(PixelUi.bold(getContext()));
-        PixelUi.apply(button, PixelUi.button(getContext().getResources(), tone));
-        return button;
+
+    private void render(boolean resetMotion) {
+        boolean canBrowse = selection.canBrowse();
+        int navVisibility = canBrowse ? View.VISIBLE : View.GONE;
+        prevButton.setVisibility(navVisibility);
+        nextButton.setVisibility(navVisibility);
+        prevButton.setEnabled(!submitting && canBrowse);
+        nextButton.setEnabled(!submitting && canBrowse);
+
+        if (carouselStage != null) {
+            if (resetMotion || !canBrowse) {
+                carouselStage.cancelAnimation();
+            }
+            carouselStage.rebindSlots();
+            carouselStage.applyTransforms();
+        }
+        updateChrome(true);
     }
-    private int dp(int value) { return Math.round(value * getContext().getResources().getDisplayMetrics().density); }
-    private abstract static class SelectionListener implements AdapterView.OnItemSelectedListener {
-        @Override public void onNothingSelected(AdapterView<?> parent) { }
+
+    private void updateChrome(boolean force) {
+        boolean canBrowse = selection.canBrowse();
+        float prog = carouselStage != null ? carouselStage.currentProgress() : 0f;
+        NpcProfile preview = canBrowse ? selection.previewFocused(prog) : selection.focused();
+        if (!force && preview == renderedChromeNpc) {
+            return;
+        }
+        renderedChromeNpc = preview;
+
+        pageIndicator.setText(canBrowse
+                ? (selection.numberOf(preview) + " / " + selection.totalCount())
+                : "현재 참가 좌석");
+
+        boolean takenByOther = selection.isTakenByOther(preview);
+        boolean missingWallet = needsWalletSetup();
+        if (submitting) {
+            applyPixelButton(primaryButton, PixelUi.Tone.BLUE);
+            primaryButton.setText("적용 중…");
+            primaryButton.setEnabled(false);
+            primaryButton.setAlpha(0.75f);
+        } else if (missingWallet) {
+            applyPixelButton(primaryButton, PixelUi.Tone.WHITE);
+            primaryButton.setText("내 AI 지갑 열기");
+            primaryButton.setEnabled(true);
+            primaryButton.setAlpha(1f);
+        } else if (selection.canRemove(preview)) {
+            applyPixelButton(primaryButton, PixelUi.Tone.RED);
+            primaryButton.setText("좌석에서 제외");
+            primaryButton.setEnabled(true);
+            primaryButton.setAlpha(1f);
+        } else if (selection.canSwapTo(preview)) {
+            applyPixelButton(primaryButton, PixelUi.Tone.BLUE);
+            primaryButton.setText("이 NPC로 변경");
+            primaryButton.setEnabled(true);
+            primaryButton.setAlpha(1f);
+        } else if (selection.isEditMode()) {
+            applyPixelButton(primaryButton, PixelUi.Tone.WHITE);
+            primaryButton.setText("참가 중");
+            primaryButton.setEnabled(false);
+            primaryButton.setAlpha(0.55f);
+        } else if (selection.canAdd(preview)) {
+            applyPixelButton(primaryButton, PixelUi.Tone.BLUE);
+            primaryButton.setText("NPC 추가");
+            primaryButton.setEnabled(true);
+            primaryButton.setAlpha(1f);
+        } else {
+            applyPixelButton(primaryButton, PixelUi.Tone.WHITE);
+            primaryButton.setText("참가 중");
+            primaryButton.setEnabled(false);
+            primaryButton.setAlpha(0.55f);
+        }
+        closeButton.setEnabled(!submitting);
+
+        // 안내 / 오류 메시지 (높이 고정을 위해 비어 있어도 INVISIBLE 유지)
+        String helperText = noticeMessage;
+        if (helperText.isEmpty() && missingWallet) {
+            helperText = getContext().getString(R.string.room_npc_missing);
+        } else if (helperText.isEmpty() && takenByOther) {
+            helperText = "이미 방에 참가 중인 NPC입니다.";
+        }
+        if (helperText.isEmpty()) {
+            noticeView.setText("");
+            noticeView.setVisibility(View.INVISIBLE);
+        } else {
+            noticeView.setText(helperText);
+            noticeView.setTextColor(!noticeMessage.isEmpty() || missingWallet ? 0xFFFF8A80 : 0xFFB0BEC5);
+            noticeView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void bindPortrait(ImageView view, Resources res, int drawableRes) {
+        Drawable crisp = PixelUi.pixelDrawable(res, drawableRes);
+        if (crisp != null) {
+            view.setImageDrawable(crisp);
+        } else {
+            view.setImageResource(drawableRes);
+        }
+    }
+
+    private void applyBadge(TextView badge, String text, int bgColor, int textColor) {
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(bgColor);
+        pill.setCornerRadius(dp(4));
+        badge.setBackground(pill);
+        badge.setText(text);
+        badge.setTextColor(textColor);
+        badge.setVisibility(View.VISIBLE);
+    }
+
+    private void applyPixelButton(Button button, PixelUi.Tone tone) {
+        if (PixelUi.apply(button, PixelUi.button(getContext().getResources(), tone))) {
+            button.setTextColor(0xFFFFFFFF);
+        } else {
+            button.setBackgroundColor(tone == PixelUi.Tone.RED ? 0xFFB71C1C
+                    : tone == PixelUi.Tone.BLUE ? 0xFF1565C0 : 0xFF2E3B46);
+            button.setTextColor(0xFFFFFFFF);
+        }
+        PixelUi.boldText(button);
+        button.setAllCaps(false);
+        button.setStateListAnimator(null);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getContext().getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void onWalletUpdated(CredentialSummary.WalletResponse wallet) {
+        render(false);
+    }
+
+    @Override
+    public void onConnectionState(ServerConnection.State state) {
+        if (state != ServerConnection.State.CONNECTED && submitting) {
+            handler.removeCallbacks(submitTimeoutRunnable);
+            submitting = false;
+            pendingAction = PendingAction.NONE;
+            noticeMessage = "서버 연결이 끊어졌습니다.";
+            render();
+        }
+    }
+
+    @Override
+    public void onMessage(String type, JSONObject message) {
+        if ("error".equals(type)) {
+            handler.removeCallbacks(submitTimeoutRunnable);
+            submitting = false;
+            pendingAction = PendingAction.NONE;
+            String text = message.optString("message", "");
+            noticeMessage = text.isEmpty() ? "요청을 처리하지 못했습니다." : text;
+            render();
+            return;
+        }
+        if (!"room".equals(type)) return;
+
+        AiRoomState roomState = new AiRoomState(AiJson.parseObject(message.toString()));
+        if (roomState.playing) {
+            handler.removeCallbacks(submitTimeoutRunnable);
+            dismiss();
+            return;
+        }
+        selection.updateRoomSeats(roomState.seats);
+
+        if (submitting) {
+            if (isConfirmed(roomState)) {
+                handler.removeCallbacks(submitTimeoutRunnable);
+                submitting = false;
+                pendingAction = PendingAction.NONE;
+                dismiss();
+                return;
+            }
+            render();
+            return;
+        }
+
+        if (selection.isEditMode() && findSeatById(roomState.seats, selection.original.aiId) == null) {
+            dismiss();
+            return;
+        }
+        render(false);
+    }
+
+    private boolean isConfirmed(AiRoomState roomState) {
+        String myId = ServerConnection.get(getContext()).myId();
+        if (pendingAction == PendingAction.ADD && pendingNpc != null) {
+            for (AiSeatInfo s : roomState.seats) {
+                if (s.owner.equals(myId) && s.npcProfile() == pendingNpc) return true;
+            }
+            return false;
+        }
+        if (pendingAction == PendingAction.SWAP && pendingNpc != null && selection.original != null) {
+            AiSeatInfo updated = findSeatById(roomState.seats, selection.original.aiId);
+            return updated != null && updated.npcProfile() == pendingNpc;
+        }
+        if (pendingAction == PendingAction.REMOVE && selection.original != null) {
+            return findSeatById(roomState.seats, selection.original.aiId) == null;
+        }
+        return false;
+    }
+
+    private static AiSeatInfo findSeatById(List<AiSeatInfo> seats, String aiId) {
+        if (seats == null || aiId == null || aiId.isEmpty()) return null;
+        for (AiSeatInfo s : seats) {
+            if (aiId.equals(s.aiId)) return s;
+        }
+        return null;
     }
 }

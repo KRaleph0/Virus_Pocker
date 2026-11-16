@@ -220,11 +220,14 @@ public class OnlineActivity extends AppCompatActivity implements ServerConnectio
     private void renderRooms(List<RoomInfo.Summary> rooms) {
         roomList.removeAllViews();
         if (rooms.isEmpty()) {
-            TextView empty = text("열려 있는 공개방이 없습니다. [방 생성]으로 새 방을 열어 보세요", 13, 0xFFB0BEC5);
-            empty.setPadding(dp(4), dp(14), 0, 0);
+            roomList.setGravity(Gravity.CENTER);
+            TextView empty = text("열려 있는 공개방이 없습니다. [방 생성]으로 새 방을 만드세요", 13, 0xFFB0BEC5);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(16), dp(16), dp(16));
             roomList.addView(empty);
             return;
         }
+        roomList.setGravity(Gravity.TOP);
         for (RoomInfo.Summary r : rooms) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);

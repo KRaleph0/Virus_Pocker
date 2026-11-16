@@ -64,6 +64,8 @@ public class GameOverlay extends FrameLayout {
     /** 본문과 버튼 사이에 넣는 설정 줄 (토글 등). show할 때마다 비운다. */
     private final LinearLayout rows;
     private boolean dismissOnOutside;
+    /** 안내창이 닫힐 때 부른다 (없으면 null). */
+    private Runnable onHidden;
 
     public GameOverlay(Context context) {
         this(context, null);
@@ -92,6 +94,7 @@ public class GameOverlay extends FrameLayout {
         panel.addView(banner, wrap(0, dp(10)));
 
         title = text(context, 17, 0xFFFFD54F, true);
+        title.setGravity(Gravity.CENTER);
         panel.addView(title, wrap(0, dp(6)));
         applyTheme(Theme.DEFAULT);
 
@@ -105,7 +108,7 @@ public class GameOverlay extends FrameLayout {
                 // GONE에서 처음 열릴 때는 아직 높이가 0이므로 창 높이를 기준으로 제한한다.
                 int available = GameOverlay.this.getHeight();
                 if (available <= 0) available = GameOverlay.this.getRootView().getHeight();
-                int cap = (int) (available * 0.5f);
+                int cap = (int) (available * 0.62f);
                 if (cap > 0) heightSpec = MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST);
                 super.onMeasure(widthSpec, heightSpec);
             }
@@ -214,8 +217,13 @@ public class GameOverlay extends FrameLayout {
         panel.setMinimumWidth(Math.min(dp(480), getResources().getDisplayMetrics().widthPixels - dp(32)));
     }
 
+    public void setOnHidden(Runnable onHidden) {
+        this.onHidden = onHidden;
+    }
+
     public void hide() {
         setVisibility(GONE);
+        if (onHidden != null) onHidden.run();
     }
 
     public boolean isShowing() {
@@ -236,6 +244,13 @@ public class GameOverlay extends FrameLayout {
     private static void setPart(TextView tv, String text) {
         tv.setVisibility(text == null || text.isEmpty() ? GONE : VISIBLE);
         tv.setText(text);
+    }
+
+    /** 이미 떠 있는 안내창의 제목과 본문만 애니메이션 없이 바꾼다. */
+    public void updateText(String titleText, String bodyText) {
+        setPart(title, titleText);
+        setPart(body, bodyText);
+        bodyScroll.setVisibility(body.getVisibility());
     }
 
     private TextView text(Context c, float sp, int color, boolean isBold) {

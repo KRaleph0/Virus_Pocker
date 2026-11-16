@@ -39,6 +39,10 @@ android {
 
     buildTypes {
         debug {
+            // 가짜 인증 정보로 촬영하는 전용 QA 빌드에서만 명시적으로 허용한다.
+            val qaWalletCapture = providers.gradleProperty("vpQaWalletCapture").getOrElse("false")
+            require(qaWalletCapture in listOf("true", "false")) { "vpQaWalletCapture는 true 또는 false여야 합니다" }
+            buildConfigField("boolean", "QA_WALLET_CAPTURE", qaWalletCapture)
             val debugUrl = providers.gradleProperty("vpServerUrl").getOrElse("wss://poker.dreamlens.cc/ws")
             if (debugUrl != "wss://poker.dreamlens.cc/ws") {
                 // 로컬 검증 앱은 운영 접속용 앱의 세션·지갑과 저장 공간을 공유하지 않는다.
@@ -49,6 +53,7 @@ android {
             buildConfigField("String", "SERVER_URL", "\"$debugUrl\"")
         }
         release {
+            buildConfigField("boolean", "QA_WALLET_CAPTURE", "false")
             buildConfigField("String", "SERVER_URL", "\"wss://poker.dreamlens.cc/ws\"")
             optimization {
                 enable = false
