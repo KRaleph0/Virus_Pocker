@@ -39,6 +39,7 @@ import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.ai.spectator.SpectatorGameClient;
 import com.viruspoker.ai.spectator.SpectatorSnapshot;
 import com.viruspoker.ai.spectator.SpectatorSocket;
+import com.viruspoker.engine.BotBrain;
 import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Action;
 import com.viruspoker.model.Card;
@@ -203,7 +204,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
         safeArea = findViewById(R.id.safeArea);
         tableMat = new TableMatDrawable(this, getColor(R.color.table));
-        safeArea.setBackground(tableMat);
+        // 테이블은 16:9 안전영역 바깥(좌우 여백)까지 화면 전체에 깐다
+        findViewById(R.id.gameRoot).setBackground(tableMat);
         myTurnBadge = findViewById(R.id.myTurnBadge);
         myTurnBg.setCornerRadius(dp(3));
         myTurnBadge.setBackground(myTurnBg);
@@ -556,8 +558,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void startGame(int numPlayers, boolean exploits) {
         resetTable();
-        client = new LocalGameClient(numPlayers,
-                exploits ? new LocalGame.Rules() : LocalGame.Rules.noExploits(), new Random(), scheduler);
+        // 안내창(익스플로잇 안내·설정 등)이 떠 있는 동안 봇은 두지 않고 기다렸다가, 창이 닫히면 이어 둔다
+        Random rng = new Random();
+        LocalGameClient local = new LocalGameClient(
+                new LocalGame(numPlayers, exploits ? new LocalGame.Rules() : LocalGame.Rules.noExploits(), rng),
+                (pid, v) -> overlay.isShowing() ? null : BotBrain.decide(v, rng), scheduler);
+        client = local;
+        overlay.setOnHidden(local::resumeBots);
         client.setListener(this);
         client.start();
     }
@@ -896,7 +903,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         float panelTop = SeatLayout.centerPanelTopPx(
                 safeH, 0.44f, panelH, minSeatTop + seatH + dp(3), myAreaTop - dp(3));
         if (tableMat != null) {
-            tableMat.setArenaCenterY(panelTop + panelH * 0.5f);
+            tableMat.setArenaCenterY(safeArea.getTop() + panelTop + panelH * 0.5f);
         }
 
         ConstraintSet set = new ConstraintSet();
@@ -923,6 +930,22 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             }
         }
         set.applyTo(safeArea);
+        safeArea.post(this::anchorTableToSeats);
+    }
+
+    /** 상대 좌석이 테이블 테두리 위에 앉아 보이도록, 좌석 위치에 맞춰 테이블 원근을 다시 잡는다. */
+    private void anchorTableToSeats() {
+        if (tableMat == null || seats.isEmpty()) return;
+        float farY = Float.MAX_VALUE, sideX = -1f, sideY = -1f;
+        for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
+            View s = e.getValue();
+            if (s.getHeight() == 0) return;  // 아직 배치 전 — 다음 배치 때 다시
+            float y = safeArea.getTop() + s.getY() + s.getHeight() / 2f;
+            float x = safeArea.getLeft() + s.getX() + s.getWidth() / 2f;
+            farY = Math.min(farY, y);
+            if (seatAngles.get(e.getKey()) == 270) { sideX = x; sideY = y; }
+        }
+        tableMat.setSeatAnchors(farY, sideY, sideX);
     }
 
     private void onSeatClick(int id) {

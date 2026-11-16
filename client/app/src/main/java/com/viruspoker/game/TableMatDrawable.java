@@ -1,51 +1,87 @@
 package com.viruspoker.game;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.DashPathEffect;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
+import java.util.Random;
+
 /**
- * 1인칭 원근 사다리꼴 사이버 포커 테이블 매트.
- * 상단 여백(0~0.082h)을 바깥 어두운 공간(#070C13)으로 비워 상단 HUD와 레일 충돌을 없애고,
- * 북쪽 원근 변(0.082h)에서 남쪽 전면 플레이어 레일(0.775h~0.988h)까지 하나의 연속된 테이블로 이어
- * 상대 좌석과 내 손패/프로필/익스플로잇이 같은 테이블 위에 놓이도록 그린다.
+ * 테이블탑 시뮬레이터처럼 "의자에 앉아 내려다본" 실물 테이블.
+ *
+ * 테이블을 바닥 평면 위의 둥근 직사각형(가로 X ∈ [-1, 1], 깊이 Z ∈ [Z_NEAR, Z_FAR])으로 두고
+ * 원근 투영(x = cx + fx·X/Z, y = yH + fy/Z)으로 그린다. 그래서 먼 쪽은 좁고 테두리가 얇으며,
+ * 가까운 쪽은 넓게 벌어져 화면 아래로 빠져나간다. 나무 테두리 → 안쪽 그림자 → 천 펠트 → 위 조명 순으로 쌓는다.
+ * 화면 전체(16:9 안전영역 바깥 포함)에 깔리며, 좌표는 이 드로어블 기준 px.
  */
 public class TableMatDrawable extends Drawable {
-    private static final int OUTER_SPACE_COLOR = 0xFF070C13;
-    private static final int APRON_COLOR = 0xFF0B1622;
-    private static final int APRON_RIM_COLOR = 0xFF1A3146;
-    private static final int[] BOARD_SPOTLIGHT = {0xFF1C354C, 0xFF112334, 0xFF0A1520};
-    private static final float[] BOARD_STOPS = {0.0f, 0.58f, 1.0f};
+    // 깊이 범위: 가까운 테두리는 화면 아래 밖, 먼 테두리는 위쪽 HUD 바로 아래
+    private static final float Z_NEAR = 1.0f;
+    private static final float Z_FAR = 2.7f;
+    private static final float FAR_Y = 0.115f;   // 먼 테두리 바깥선 높이 (h 비율)
+    private static final float NEAR_Y = 1.10f;   // 가까운 테두리 높이 (화면 밖)
+    private static final float FAR_HALF = 0.315f; // 먼 테두리 반폭 (w 비율)
+    private static final float CORNER = 0.30f;   // 모서리 반지름 (월드 단위)
+    private static final float RIM = 0.13f;     // 나무 테두리 폭 (월드 단위)
+
+    private static final int[] FELT = {0xFF1F4A5C, 0xFF153646, 0xFF0D2230, 0xFF081620};
+    private static final float[] FELT_STOPS = {0f, 0.35f, 0.75f, 1f};
 
     private final float density;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path tablePath = new Path();
-    private final Path innerPath = new Path();
-    private final RectF arenaRect = new RectF();
-    private RadialGradient boardShader;
-    private int lastW = -1;
-    private int lastH = -1;
-    private float lastShaderY = -1f;
+    private final Path rimPath = new Path();
+    private final Path feltPath = new Path();
+    private final Path tmp = new Path();
+    private final DashPathEffect dash;
+    private final Bitmap noise;
+    private Shader roomShader, lampShader, woodShader, feltShader, noiseShader, shadeShader;
+    private int lastW = -1, lastH = -1;
+    private float lastArenaY = -1f;
     private float arenaCenterY = -1f;
+    // 좌석 기준점 (px). 먼 테두리·옆 테두리가 좌석 한가운데 밑을 지나가게 원근을 맞춘다. 음수면 기본값
+    private float seatFarY = -1f, seatSideY = -1f, seatSideX = -1f;
+
+    // 투영 계수 (draw마다 화면 크기로 정한다)
+    private float cx, fx, fy, yH;
 
     public TableMatDrawable(Context context, int baseColor) {
         this.density = context.getResources().getDisplayMetrics().density;
+        dash = new DashPathEffect(new float[]{7f * density, 6f * density}, 0f);
+        noise = makeNoise(96);
     }
 
-    /** 실제 centerPanel 정중앙 y(px)와 아레나 링·조명 중심을 1px 오차 없이 동기화한다. */
+    /** 중앙 패널 정중앙 y(이 드로어블 좌표, px). 조명과 가운데 원이 이 높이에 맞춰진다. */
     public void setArenaCenterY(float centerY) {
         if (Math.abs(this.arenaCenterY - centerY) >= 0.5f) {
             this.arenaCenterY = centerY;
             invalidateSelf();
         }
+    }
+
+    /**
+     * 상대 좌석이 테이블 가장자리에 앉도록 테두리 위치를 맞춘다.
+     * @param farY  가장 위 좌석의 가운데 y — 먼 테두리가 여기를 지난다
+     * @param sideY 옆(왼쪽) 좌석의 가운데 y, 옆 좌석이 없으면 음수
+     * @param sideX 옆(왼쪽) 좌석의 가운데 x — 옆 테두리가 여기를 지난다
+     */
+    public void setSeatAnchors(float farY, float sideY, float sideX) {
+        if (Math.abs(farY - seatFarY) + Math.abs(sideY - seatSideY) + Math.abs(sideX - seatSideX) < 1f) return;
+        seatFarY = farY;
+        seatSideY = sideY;
+        seatSideX = sideX;
+        lastW = -1;  // 셰이더도 새 테이블 크기로
+        invalidateSelf();
     }
 
     @Override
@@ -54,201 +90,201 @@ public class TableMatDrawable extends Drawable {
         int w = bounds.width();
         int h = bounds.height();
         if (w <= 0 || h <= 0) return;
+        canvas.save();
+        canvas.translate(bounds.left, bounds.top);
 
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(OUTER_SPACE_COLOR);
-        canvas.drawRect(bounds, paint);
-
-        float cx = w * 0.5f;
+        // 좌석이 있으면 테두리 한가운데(Z_FAR - RIM/2)가 맨 위 좌석 가운데를 지나게 한다
+        cx = w * 0.5f;
+        float zRim = Z_FAR - RIM * 0.5f;
+        float farY = seatFarY > 0f ? seatFarY : FAR_Y * h;
+        fy = (NEAR_Y * h - farY) / (1f / Z_NEAR - 1f / zRim);
+        yH = NEAR_Y * h - fy / Z_NEAR;
+        fx = FAR_HALF * w * Z_FAR;
+        if (seatSideY > farY && seatSideX > 0f && seatSideX < cx) {
+            // 옆 테두리 한가운데(X = 1 - RIM/2)가 옆 좌석 가운데를 지나게
+            float zSide = Math.max(Z_NEAR + RIM, Math.min(zRim, fy / (seatSideY - yH)));
+            fx = (cx - seatSideX) * zSide / (1f - RIM * 0.5f);
+        }
         float arenaY = arenaCenterY > 0f ? arenaCenterY : h * 0.44f;
+        float arenaZ = Math.max(Z_NEAR, Math.min(Z_FAR, fy / (arenaY - yH)));
 
-        float farTopY = h * 0.086f;
-        float farHalfW = w * 0.355f;
-        float shoulderY = h * 0.205f;
-        float shoulderHalfW = w * 0.468f;
-        float feltBottomY = h * 0.775f;
-        float joinHalfW = w * 0.491f;
-        float southBotY = h * 0.990f;
-        float southHalfW = w * 0.496f;
+        roundRect(rimPath, 1f, Z_NEAR, Z_FAR, CORNER);
+        roundRect(feltPath, 1f - RIM, Z_NEAR + RIM, Z_FAR - RIM, CORNER - RIM);
+        float farEdgeY = py(Z_FAR);
 
-        if (boardShader == null || w != lastW || h != lastH || Math.abs(arenaY - lastShaderY) >= 0.5f) {
-            float radius = Math.max(w * 0.56f, h * 0.58f);
-            boardShader = new RadialGradient(cx, arenaY, Math.max(1f, radius),
-                    BOARD_SPOTLIGHT, BOARD_STOPS, Shader.TileMode.CLAMP);
+        if (w != lastW || h != lastH || Math.abs(arenaY - lastArenaY) >= 0.5f) {
+            roomShader = new LinearGradient(0, 0, 0, h, 0xFF0C1218, 0xFF05080B, Shader.TileMode.CLAMP);
+            lampShader = new RadialGradient(cx, arenaY, Math.max(w * 0.55f, h * 0.9f),
+                    new int[]{0x22FFE9C4, 0x0AFFE9C4, 0x00000000}, new float[]{0f, 0.45f, 1f},
+                    Shader.TileMode.CLAMP);
+            woodShader = new LinearGradient(0, farEdgeY, 0, h,
+                    new int[]{0xFF7A5536, 0xFF5E3F27, 0xFF432C1B}, new float[]{0f, 0.4f, 1f},
+                    Shader.TileMode.CLAMP);
+            feltShader = new RadialGradient(cx, arenaY, Math.max(w * 0.5f, h * 0.75f),
+                    FELT, FELT_STOPS, Shader.TileMode.CLAMP);
+            noiseShader = new BitmapShader(noise, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            shadeShader = new LinearGradient(0, h * 0.72f, 0, h, 0x00000000, 0x99030608,
+                    Shader.TileMode.CLAMP);
             lastW = w;
             lastH = h;
-            lastShaderY = arenaY;
+            lastArenaY = arenaY;
         }
 
-        buildTrapezoid(tablePath, cx,
-                farTopY, farHalfW,
-                shoulderY, shoulderHalfW,
-                feltBottomY, joinHalfW,
-                southBotY, southHalfW);
-
-        // 1. 연속 사다리꼴 내측 펠트 스포트라이트
+        // 1. 방 (어두운 바닥 + 테이블 위 조명이 번진 자리)
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(boardShader);
-        canvas.drawPath(tablePath, paint);
+        paint.setShader(roomShader);
+        canvas.drawRect(0, 0, w, h, paint);
+        paint.setShader(lampShader);
+        canvas.drawRect(0, 0, w, h, paint);
         paint.setShader(null);
 
-        // 2. 사다리꼴 내부 클리핑 영역에 원근 펠트 선과 남쪽 전면 플레이어 레일(apron) 결합
-        canvas.save();
-        canvas.clipPath(tablePath);
-        drawPerspectiveFeltLines(canvas, cx, farTopY, feltBottomY, southHalfW, w);
-        drawSouthPlayerApron(canvas, w, feltBottomY, southBotY);
-        canvas.restore();
+        // 2. 테이블이 바닥에 드리운 그림자 (몇 겹으로 번지게)
+        for (int i = 3; i >= 1; i--) {
+            roundRect(tmp, 1f + 0.02f * i, Z_NEAR, Z_FAR + 0.03f * i, CORNER + 0.02f * i);
+            paint.setColor(0x26000000);
+            canvas.drawPath(tmp, paint);
+        }
 
-        // 3. 내측 보조 트랙 · 외곽 메탈 베젤 · 네온 리벳
-        float insetX = 5f * density;
-        float insetY = 4f * density;
-        buildTrapezoid(innerPath, cx,
-                farTopY + insetY, Math.max(20f, farHalfW - insetX),
-                shoulderY + insetY * 0.5f, Math.max(20f, shoulderHalfW - insetX),
-                feltBottomY, Math.max(20f, joinHalfW - insetX),
-                southBotY - insetY, Math.max(20f, southHalfW - insetX));
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1f, density));
-        paint.setColor(0x2E40E0FF);
-        canvas.drawPath(innerPath, paint);
-
-        drawBezelAndRivets(canvas, cx, farTopY, farHalfW, shoulderY, shoulderHalfW, feltBottomY, joinHalfW);
-
-        // 4. centerPanel과 정합되는 중앙 아레나 링 & 레티클
-        drawArenaRing(canvas, cx, arenaY, w, h);
-        drawCenterReticle(canvas, cx, arenaY);
-    }
-
-    private void drawPerspectiveFeltLines(Canvas canvas, float cx, float farTopY,
-            float feltBottomY, float southHalfW, int w) {
+        // 3. 나무 테두리 + 결 (테두리와 나란히 도는 가는 선)
+        paint.setShader(woodShader);
+        canvas.drawPath(rimPath, paint);
+        paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(1f, 0.8f * density));
-        paint.setColor(0x1626C6DA);
-
-        // 윗쪽으로 수렴하는 원근 종선
-        float vanishY = -feltBottomY * 0.55f;
-        float[] spread = {-0.88f, -0.58f, -0.29f, 0f, 0.29f, 0.58f, 0.88f};
-        for (float factor : spread) {
-            float endX = cx + southHalfW * factor;
-            float t = (farTopY - vanishY) / (feltBottomY - vanishY);
-            float startX = cx + (endX - cx) * t;
-            canvas.drawLine(startX, farTopY, endX, feltBottomY, paint);
+        float[] grain = {0.016f, 0.030f, 0.041f, 0.058f, 0.072f, 0.086f, 0.101f, 0.114f};
+        for (int i = 0; i < grain.length; i++) {
+            float d = grain[i];
+            roundRect(tmp, 1f - d, Z_NEAR + d, Z_FAR - d, CORNER - d);
+            paint.setColor(i % 2 == 0 ? 0x26000000 : 0x18FFD9B0);
+            canvas.drawPath(tmp, paint);
         }
+        // 테두리 윗면 하이라이트 (위 조명이 비친 바깥 모서리)
+        roundRect(tmp, 1f - 0.006f, Z_NEAR + 0.006f, Z_FAR - 0.006f, CORNER - 0.006f);
+        paint.setStrokeWidth(Math.max(1f, 1.2f * density));
+        paint.setColor(0x60FFDDB5);
+        canvas.drawPath(tmp, paint);
+        paint.setStrokeWidth(2f * density);
+        paint.setColor(0xFF120B07);
+        canvas.drawPath(rimPath, paint);
 
-        // 아래로 갈수록 간격이 넓어지는 원근 횡선
-        float[] depths = {0.16f, 0.36f, 0.58f, 0.82f};
-        float spanY = feltBottomY - farTopY;
-        for (float d : depths) {
-            float y = farTopY + spanY * d;
-            canvas.drawLine(0f, y, w, y, paint);
-        }
-    }
-
-    private void drawSouthPlayerApron(Canvas canvas, int w, float feltBottomY, float southBotY) {
+        // 테두리 안쪽 턱: 펠트로 떨어지는 경사면을 어두운 띠로
+        roundRect(tmp, 1f - RIM + 0.018f, Z_NEAR + RIM - 0.018f, Z_FAR - RIM + 0.018f, CORNER - RIM + 0.018f);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(APRON_COLOR);
-        canvas.drawRect(0f, feltBottomY, w, southBotY, paint);
+        paint.setColor(0xFF2A1A10);
+        canvas.drawPath(tmp, paint);
 
-        // 펠트와 전면 쿠션 레일을 나누는 입체 턱과 은은한 시안 경계선
-        paint.setColor(APRON_RIM_COLOR);
-        canvas.drawRect(0f, feltBottomY, w, feltBottomY + 2.5f * density, paint);
-        paint.setColor(0x4026C6DA);
-        canvas.drawRect(0f, feltBottomY, w, feltBottomY + Math.max(1f, density), paint);
-    }
-
-    private void drawBezelAndRivets(Canvas canvas, float cx,
-            float farTopY, float farHalfW,
-            float shoulderY, float shoulderHalfW,
-            float feltBottomY, float joinHalfW) {
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(2f, 4.2f * density));
-        paint.setColor(0xFF182E40);
-        canvas.drawPath(tablePath, paint);
-
-        paint.setStrokeWidth(Math.max(1.2f, 1.5f * density));
-        paint.setColor(0x6426C6DA);
-        canvas.drawPath(tablePath, paint);
-
-        float halfRivet = 1.4f * density;
-        float[] vx = {
-                cx - farHalfW, cx + farHalfW,
-                cx + shoulderHalfW, cx + joinHalfW,
-                cx - joinHalfW, cx - shoulderHalfW
-        };
-        float[] vy = {
-                farTopY, farTopY,
-                shoulderY, feltBottomY,
-                feltBottomY, shoulderY
-        };
+        // 4. 펠트 (조명 + 천 결)
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x9940E0FF);
-        for (int i = 0; i < vx.length; i++) {
-            canvas.drawRect(vx[i] - halfRivet, vy[i] - halfRivet,
-                    vx[i] + halfRivet, vy[i] + halfRivet, paint);
-        }
-    }
+        paint.setShader(feltShader);
+        canvas.drawPath(feltPath, paint);
+        paint.setShader(noiseShader);
+        canvas.drawPath(feltPath, paint);
+        paint.setShader(null);
 
-    private void drawArenaRing(Canvas canvas, float cx, float cy, int w, int h) {
-        float ringRx = Math.min(w * 0.30f, 166f * density);
-        float ringRy = Math.min(h * 0.135f, 48f * density);
-        if (ringRx <= 12f * density || ringRy <= 12f * density) return;
-
+        canvas.save();
+        canvas.clipPath(feltPath);
+        // 5. 테두리가 펠트에 드리운 안쪽 그림자 (먼 쪽은 짙게, 가까운 쪽은 옅게)
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1.1f, 1.4f * density));
-        paint.setColor(0x3240E0FF);
-        arenaRect.set(cx - ringRx, cy - ringRy, cx + ringRx, cy + ringRy);
-        canvas.drawRoundRect(arenaRect, ringRy * 0.55f, ringRy * 0.55f, paint);
-
-        float pad = 4f * density;
+        for (int i = 0; i < 4; i++) {
+            paint.setStrokeWidth((14f - i * 3f) * density);
+            paint.setColor(0x1A000000);
+            canvas.drawPath(feltPath, paint);
+        }
+        // 6. 펠트에 인쇄된 선: 안쪽 점선 트랙 + 가운데 원 (바닥에 누운 원이라 납작한 타원으로 보인다)
+        float track = 0.11f;
+        roundRect(tmp, 1f - RIM - track, Z_NEAR + RIM + track, Z_FAR - RIM - track, CORNER - RIM);
+        paint.setStrokeWidth(Math.max(1f, 1.3f * density));
+        paint.setColor(0x3826C6DA);
+        paint.setPathEffect(dash);
+        canvas.drawPath(tmp, paint);
+        paint.setPathEffect(null);
+        ellipseOnTable(tmp, 0f, arenaZ, 0.40f, 0.30f);
+        paint.setStrokeWidth(Math.max(1.2f, 1.6f * density));
+        paint.setColor(0x3040E0FF);
+        canvas.drawPath(tmp, paint);
+        ellipseOnTable(tmp, 0f, arenaZ, 0.44f, 0.335f);
         paint.setStrokeWidth(Math.max(1f, 0.8f * density));
         paint.setColor(0x1A40E0FF);
-        arenaRect.inset(pad, pad);
-        canvas.drawRoundRect(arenaRect, Math.max(4f, ringRy * 0.55f - pad),
-                Math.max(4f, ringRy * 0.55f - pad), paint);
+        canvas.drawPath(tmp, paint);
+        canvas.restore();
 
-        float arm = 10f * density;
-        float bxL = cx - ringRx - 6f * density;
-        float bxR = cx + ringRx + 6f * density;
-        float byT = cy - ringRy * 0.42f;
-        float byB = cy + ringRy * 0.42f;
-        paint.setStrokeWidth(Math.max(1.1f, 1.3f * density));
-        paint.setColor(0x4840E0FF);
-        canvas.drawLine(bxL, byT, bxL + arm, byT, paint);
-        canvas.drawLine(bxL, byT, bxL, byB, paint);
-        canvas.drawLine(bxL, byB, bxL + arm, byB, paint);
-        canvas.drawLine(bxR, byT, bxR - arm, byT, paint);
-        canvas.drawLine(bxR, byT, bxR, byB, paint);
-        canvas.drawLine(bxR, byB, bxR - arm, byB, paint);
-    }
-
-    private void drawCenterReticle(Canvas canvas, float cx, float cy) {
-        float r = 14f * density;
+        // 7. 테두리 안쪽 모서리의 가는 네온 상감 (사이버 느낌만 살짝)
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1f, density));
-        paint.setColor(0x2840E0FF);
-        canvas.drawCircle(cx, cy, r, paint);
-        canvas.drawLine(cx - r * 1.4f, cy, cx - r * 0.45f, cy, paint);
-        canvas.drawLine(cx + r * 0.45f, cy, cx + r * 1.4f, cy, paint);
-        canvas.drawLine(cx, cy - r * 1.4f, cx, cy - r * 0.45f, paint);
-        canvas.drawLine(cx, cy + r * 0.45f, cx, cy + r * 1.4f, paint);
+        paint.setStrokeWidth(Math.max(1f, 1.1f * density));
+        paint.setColor(0x7026C6DA);
+        canvas.drawPath(feltPath, paint);
+
+        // 8. 내 손패 자리(가까운 쪽)는 선 없이 그림자로만 눌러 준다
+        paint.setStyle(Paint.Style.FILL);
+        paint.setShader(shadeShader);
+        canvas.drawRect(0, h * 0.72f, w, h, paint);
+        paint.setShader(null);
+        canvas.restore();
+
     }
 
-    private static void buildTrapezoid(Path path, float cx,
-            float y0, float hw0,
-            float y1, float hw1,
-            float y2, float hw2,
-            float y3, float hw3) {
-        path.reset();
-        path.moveTo(cx - hw0, y0);
-        path.lineTo(cx + hw0, y0);
-        path.lineTo(cx + hw1, y1);
-        path.lineTo(cx + hw2, y2);
-        path.lineTo(cx + hw3, y3);
-        path.lineTo(cx - hw3, y3);
-        path.lineTo(cx - hw2, y2);
-        path.lineTo(cx - hw1, y1);
-        path.close();
+    private float px(float x, float z) {
+        return cx + fx * x / z;
+    }
+
+    private float py(float z) {
+        return yH + fy / z;
+    }
+
+    /** 테이블 평면 위 둥근 직사각형(반폭 half, 깊이 zn~zf, 모서리 r)을 투영한 경로. */
+    private void roundRect(Path p, float half, float zn, float zf, float r) {
+        r = Math.max(0.01f, Math.min(r, Math.min(half, (zf - zn) / 2f)));
+        p.reset();
+        p.moveTo(px(-half + r, zf), py(zf));
+        p.lineTo(px(half - r, zf), py(zf));
+        corner(p, half - r, zf - r, r, 90, 0);
+        p.lineTo(px(half, zn + r), py(zn + r));
+        corner(p, half - r, zn + r, r, 0, -90);
+        p.lineTo(px(-half + r, zn), py(zn));
+        corner(p, -half + r, zn + r, r, -90, -180);
+        p.lineTo(px(-half, zf - r), py(zf - r));
+        corner(p, -half + r, zf - r, r, 180, 90);
+        p.close();
+    }
+
+    /** 모서리 호를 잘게 나눠 투영 (직선은 투영해도 직선이라 모서리만 나누면 된다). */
+    private void corner(Path p, float ox, float oz, float r, float fromDeg, float toDeg) {
+        int steps = 10;
+        for (int i = 1; i <= steps; i++) {
+            double a = Math.toRadians(fromDeg + (toDeg - fromDeg) * i / steps);
+            float x = ox + r * (float) Math.cos(a);
+            float z = oz + r * (float) Math.sin(a);
+            p.lineTo(px(x, z), py(z));
+        }
+    }
+
+    /** 테이블 평면 위 타원(가로 반지름 rx, 깊이 반지름 rz)을 투영한 경로. */
+    private void ellipseOnTable(Path p, float ox, float oz, float rx, float rz) {
+        p.reset();
+        int steps = 48;
+        for (int i = 0; i <= steps; i++) {
+            double a = 2 * Math.PI * i / steps;
+            float x = ox + rx * (float) Math.cos(a);
+            float z = Math.max(Z_NEAR + 0.01f, oz + rz * (float) Math.sin(a));
+            if (i == 0) p.moveTo(px(x, z), py(z));
+            else p.lineTo(px(x, z), py(z));
+        }
+        p.close();
+    }
+
+    /** 펠트 천 결: 아주 옅은 밝고 어두운 점을 흩뿌린 작은 타일. */
+    private static Bitmap makeNoise(int size) {
+        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Random r = new Random(7);
+        int[] px = new int[size * size];
+        for (int i = 0; i < px.length; i++) {
+            int v = r.nextInt(100);
+            if (v < 18) px[i] = 0x0E000000;
+            else if (v < 30) px[i] = 0x0AFFFFFF;
+            else px[i] = 0;
+        }
+        b.setPixels(px, 0, size, 0, 0, size, size);
+        return b;
     }
 
     @Override

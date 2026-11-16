@@ -2,6 +2,7 @@
 <!-- 바깥은 여백/배경, 안쪽 safeArea가 16:9 안전영역 (결정사항 문서 "화면 설계") -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/gameRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/table_outer">
@@ -11,7 +12,6 @@
         android:id="@+id/safeArea"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:background="@color/table"
         android:clipChildren="false"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="16:9"
