@@ -1302,11 +1302,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 case "CARD_QUARANTINED": {
                     int q = e.i("player");
                     Card card = e.card("card");
-                    View from = hotfixFrom >= 0 ? quarantineView(hotfixFrom) : transferSlot;
+                    View from = hotfixFrom >= 0 ? quarantineView(hotfixFrom, card.virus) : transferSlot;
                     if (from == transferSlot) {
                         pre.add(TableFx.instant(() -> transferCard.setVisibility(View.INVISIBLE)));
                     }
-                    pre.add(fx.flyCard(from, quarantineView(q), card, 0.45f, 560));
+                    // 상대는 격리소 판의 해당 바이러스 칸으로 작게 빨려 들어간다
+                    View slot = quarantineView(q, card.virus);
+                    pre.add(fx.flyCard(from, slot, card, q == view.you ? 0.45f : 0.22f, 560));
                     hotfixFrom = -1;
 
                     GameView.PlayerView after = f.view.player(q);
@@ -1315,14 +1317,16 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     // 문구는 내 것은 내 격리소 줄 위, 상대 것은 좌석 가운데에서 (좌석 위 대사 말풍선을 가리지 않게)
                     View label = q == view.you ? quarantineView(q) : seatView(q);
                     float lift = q == view.you ? 0 : -1;
-                    post.add(TableFx.together(fx.sprite(quarantineView(q), FxSprite.INFECT, 100, false),
+                    float infectDp = q == view.you ? 100 : 60;
+                    post.add(TableFx.together(fx.sprite(quarantineView(q, card.virus), FxSprite.INFECT, infectDp, false),
                             fx.pulse(seatView(q), color),
                             fx.floatText(label, "+1 " + card.virus.shortName + " (" + count + "/"
                                     + LocalGame.SAME_VIRUS_LIMIT + ")", color, lift)));
                     boolean nearSame = count >= LocalGame.SAME_VIRUS_LIMIT - 1;
                     boolean nearHighlander = after.distinctKinds() >= Virus.values().length - 1;
                     if (f.view.phase != Phase.GAME_OVER && (nearSame || nearHighlander)) {
-                        post.add(TableFx.together(fx.sprite(quarantineView(q), FxSprite.DANGER, 64, false),
+                        View dangerAt = nearSame ? quarantineView(q, card.virus) : quarantineView(q);
+                        post.add(TableFx.together(fx.sprite(dangerAt, FxSprite.DANGER, q == view.you ? 64 : 48, false),
                                 fx.shake(seatView(q)), fx.floatText(label,
                                 nearSame ? "위험! " + card.virus.shortName + " " + count + "장" : "위험! 하이랜더 직전",
                                 BAD_COLOR, lift)));
@@ -1366,7 +1370,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     int p = e.i("player");
                     View to = handAnchorView(p);
                     float endScale = p == view.you ? 1f : 0.45f;
-                    pre.add(TableFx.together(fx.flyCard(quarantineView(p), to, e.card("card"), endScale, 600),
+                    pre.add(TableFx.together(fx.flyCard(quarantineView(p, e.card("card").virus), to, e.card("card"), endScale, 600),
                             fx.floatText(quarantineView(p), "격리소 → 손패", Exploit.SYSTEM_RESTORE.color)));
                     break;
                 }
@@ -1411,6 +1415,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     /** 카드가 빨려 들어갈 격리소 자리 (나는 내 격리소 카드 줄, 상대는 좌석 내 격리소 영역). */
+    /** 상대면 격리소 판의 해당 바이러스 칸, 나는 내 격리소 줄. */
+    private View quarantineView(int id, Virus virus) {
+        if (view != null && id == view.you) return quarantineView(id);
+        OpponentView seat = seats.get(id);
+        if (seat == null) return null;
+        View anchor = seat.quarantineAnchor(virus);
+        return anchor.getWidth() > 0 ? anchor : quarantineView(id);
+    }
+
     private View quarantineView(int id) {
         if (view != null && id == view.you) return myQuarantine.getWidth() > 0 ? myQuarantine : myInfo;
         OpponentView seat = seats.get(id);

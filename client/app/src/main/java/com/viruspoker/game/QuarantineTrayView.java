@@ -17,7 +17,8 @@ import com.viruspoker.model.Virus;
 /**
  * 상대 명패 아래에 놓인 격리소 판: 바이러스 8종마다 고정 칸 하나.
  * 빈칸은 점선 테두리에 흐린 코드만, 카드가 들어오면 코드만 적힌 미니 카드가 놓인다 (그림은 작아서 빼고 색·코드로 구분).
- * 같은 종류 여러 장은 오른쪽 위 대각선으로 겹쳐 쌓되 3장까지만 겹치고, 장수 숫자는 카드 밑에 적는다.
+ * 같은 종류 여러 장은 새 카드가 오른쪽 아래로 비켜 올라가는 계단식으로 겹쳐 쌓되 3장까지만 겹치고,
+ * 장수 숫자는 카드 밑에 적는다. 카드가 새로 들어오면 앞 카드 자리에서 미끄러져 내려앉는다.
  * 카드 크기는 장수·종류 수와 상관없이 고정이라 많이 쌓여도 작아지지 않는다.
  */
 public class QuarantineTrayView extends View {
@@ -31,8 +32,13 @@ public class QuarantineTrayView extends View {
     private final DashPathEffect dash;
     private final float d;
     private final int[] counts = new int[KINDS.length];
+    /** 칸별로 새 카드가 내려앉기 시작한 시각 (uptime ms, 0이면 연출 없음). */
+    private final long[] dropStart = new long[KINDS.length];
+    private boolean bound;
 
-    private float cardW, cardH, step, gap, pad, numH;
+    private static final long DROP_MS = 260;
+
+    private float cardW, cardH, stepX, stepY, gap, pad, numH;
     private Shader trayShader;
     private int shaderH = -1;
 
@@ -59,7 +65,8 @@ public class QuarantineTrayView extends View {
     public void setCardWidthDp(int widthDp) {
         cardW = widthDp * d;
         cardH = Math.round(cardW * 1.4f);
-        step = Math.max(1.5f * d, cardW * 0.11f);
+        stepX = Math.max(2f * d, cardW * 0.2f);
+        stepY = Math.max(2f * d, cardH * 0.13f);
         gap = 1.5f * d;
         pad = 3f * d;
         numH = Math.max(7.5f * d, cardW * 0.55f);
@@ -73,21 +80,37 @@ public class QuarantineTrayView extends View {
     }
 
     private float slotW() {
-        return cardW + step * (MAX_STACK - 1);
+        return cardW + stepX * (MAX_STACK - 1);
     }
 
     public void bind(GameView.PlayerView p) {
         boolean changed = false;
+        long now = android.os.SystemClock.uptimeMillis();
         for (int i = 0; i < KINDS.length; i++) {
             int c = p.countOf(KINDS[i]);
-            if (c != counts[i]) { counts[i] = c; changed = true; }
+            if (c != counts[i]) {
+                // 처음 그릴 때(판 시작·화면 복귀)는 연출 없이 바로 놓는다
+                dropStart[i] = bound && c > counts[i] ? now : 0L;
+                counts[i] = c;
+                changed = true;
+            }
         }
+        bound = true;
         if (changed) invalidate();
+    }
+
+    /** 이 종류의 맨 위 카드 자리 (판 기준 px, left/top/right/bottom). 카드가 날아갈 목표·이펙트 위치. */
+    public void topCardRect(Virus v, RectF out) {
+        int i = v.ordinal();
+        int j = Math.max(0, Math.min(counts[i], MAX_STACK) - 1);
+        float x = pad + i * (slotW() + gap) + j * stepX;
+        float y = pad + j * stepY;
+        out.set(x, y, x + cardW, y + cardH);
     }
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        float slotH = cardH + step * (MAX_STACK - 1) + numH;
+        float slotH = cardH + stepY * (MAX_STACK - 1) + numH;
         setMeasuredDimension(trayWidthPx(), Math.round(pad * 2 + slotH));
     }
 
@@ -114,19 +137,27 @@ public class QuarantineTrayView extends View {
         r.inset(2f * d, 2f * d);
         canvas.drawRoundRect(r, radius - 2f * d, radius - 2f * d, paint);
 
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean animating = false;
         for (int i = 0; i < KINDS.length; i++) {
             float x = pad + i * (slotW() + gap);
-            drawSlot(canvas, KINDS[i], counts[i], x, pad);
+            float t = 1f;
+            if (dropStart[i] > 0) {
+                t = Math.min(1f, (now - dropStart[i]) / (float) DROP_MS);
+                if (t >= 1f) dropStart[i] = 0L;
+                else animating = true;
+            }
+            drawSlot(canvas, KINDS[i], counts[i], x, pad, t);
         }
+        if (animating) postInvalidateOnAnimation();
     }
 
-    private void drawSlot(Canvas canvas, Virus v, int count, float x, float y) {
+    /** @param t 새 카드 내려앉기 진행도 (0~1, 1이면 제자리). */
+    private void drawSlot(Canvas canvas, Virus v, int count, float x, float y, float t) {
         float corner = 2f * d;
-        float lift = step * (MAX_STACK - 1);
-        float fx = x, fy = y + lift;  // 맨 앞 카드 자리 (뒷장은 오른쪽 위로)
 
         if (count <= 0) {
-            r.set(fx, fy, fx + cardW, fy + cardH);
+            r.set(x, y, x + cardW, y + cardH);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x220D1B2E);
             canvas.drawRoundRect(r, corner, corner, paint);
@@ -145,45 +176,58 @@ public class QuarantineTrayView extends View {
         }
 
         int face = GameColors.cardFaceColor(v);
-        int layers = Math.min(count, MAX_STACK) - 1;
-        for (int k = layers; k >= 1; k--) {
-            r.set(fx + k * step, fy - k * step, fx + k * step + cardW, fy - k * step + cardH);
+        boolean danger = count >= 3;
+        int shown = Math.min(count, MAX_STACK);
+        // 감속 곡선: 빠르게 와서 살짝 늦춰 내려앉는다
+        float e = 1f - (1f - t) * (1f - t);
+
+        for (int j = 0; j < shown; j++) {
+            boolean top = j == shown - 1;
+            float cx = x + j * stepX, cy = y + j * stepY;
+            int alpha = 255;
+            if (top && t < 1f) {
+                // 앞 카드 자리(첫 장이면 위쪽)에서 미끄러져 온다
+                float sx = j > 0 ? x + (j - 1) * stepX : cx;
+                float sy = j > 0 ? y + (j - 1) * stepY - cardH * 0.25f : cy - cardH * 0.45f;
+                cx = sx + (cx - sx) * e;
+                cy = sy + (cy - sy) * e;
+                alpha = Math.round(255 * Math.min(1f, t * 2.2f));
+            }
+            r.set(cx, cy, cx + cardW, cy + cardH);
+
+            // 밑장은 조금 어둡게, 맨 위 장은 원색
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(GameColors.darker(face, 0.35f + 0.15f * (layers - k)));
+            paint.setColor(top ? face : GameColors.darker(face, 0.78f - 0.12f * (shown - 2 - j)));
+            paint.setAlpha(alpha);
             canvas.drawRoundRect(r, corner, corner, paint);
+
+            if (top) {
+                int fg = v.textColor();
+                text.setColor(fg);
+                text.setAlpha(alpha);
+                if (fg == Color.WHITE) text.setShadowLayer(1.2f * d, 0f, 0.5f * d, 0xAA000000);
+                else text.clearShadowLayer();
+                fitText(v.code, cardW * 0.46f, cardW - 2.4f * d);
+                canvas.drawText(v.code, r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2f, text);
+                text.setTextScaleX(1f);
+            }
+
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, 0.8f * d));
-            paint.setColor(0xCC060C16);
-            canvas.drawRoundRect(r, corner, corner, paint);
+            boolean red = top && danger;
+            paint.setStrokeWidth(red ? Math.max(1.5f, 1.4f * d) : Math.max(1f, 0.9f * d));
+            paint.setColor(red ? QuarantineChips.DANGER_COLOR : 0xE6060C16);
+            paint.setAlpha(alpha);
+            float half = paint.getStrokeWidth() / 2f;
+            canvas.drawRoundRect(r.left + half, r.top + half, r.right - half, r.bottom - half, corner, corner, paint);
         }
 
-        boolean danger = count >= 3;
-        r.set(fx, fy, fx + cardW, fy + cardH);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(face);
-        canvas.drawRoundRect(r, corner, corner, paint);
-
-        // 코드 (카드 가운데)
-        int fg = v.textColor();
-        text.setColor(fg);
-        if (fg == Color.WHITE) text.setShadowLayer(1.2f * d, 0f, 0.5f * d, 0xAA000000);
-        else text.clearShadowLayer();
-        fitText(v.code, cardW * 0.46f, cardW - 2.4f * d);
-        canvas.drawText(v.code, r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2f, text);
-        text.setTextScaleX(1f);
-
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(danger ? Math.max(1.5f, 1.4f * d) : Math.max(1f, 0.9f * d));
-        paint.setColor(danger ? QuarantineChips.DANGER_COLOR : 0xD90A101A);
-        float half = paint.getStrokeWidth() / 2f;
-        canvas.drawRoundRect(r.left + half, r.top + half, r.right - half, r.bottom - half, corner, corner, paint);
-
-        // 장수: 카드 밑에 (3장 이상은 빨간색 — 한 장 더 오면 탈락)
+        // 장수: 칸 맨 밑, 맨 위 카드 자리 아래 (3장 이상은 빨간색 — 한 장 더 오면 탈락)
         text.clearShadowLayer();
         text.setColor(danger ? QuarantineChips.DANGER_COLOR : 0xFFE0E6EA);
         text.setTextSize(numH * 0.9f);
-        float cx = r.centerX();  // 맨 앞 카드 바로 밑
-        canvas.drawText("×" + count, cx, r.bottom + numH * 0.5f - (text.descent() + text.ascent()) / 2f, text);
+        float numX = x + (shown - 1) * stepX + cardW / 2f;
+        float numTop = y + stepY * (MAX_STACK - 1) + cardH;
+        canvas.drawText("×" + count, numX, numTop + numH * 0.5f - (text.descent() + text.ascent()) / 2f, text);
     }
 
     /** 글자 크기를 정하고, 폭을 넘으면 가로로 눌러 맞춘다. */

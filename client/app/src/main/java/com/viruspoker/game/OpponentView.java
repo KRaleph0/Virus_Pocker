@@ -33,6 +33,10 @@ public class OpponentView extends LinearLayout {
     /** 명패 (나무 판 배경 + 상태 Glow). 격리소 판은 이 아래에 따로 놓인다. */
     private final LinearLayout plate;
     private final QuarantineTrayView tray;
+    /** 격리소 판 + 그 위에 겹친 종류별 투명 앵커 (카드 비행·이펙트가 해당 칸을 겨누게). */
+    private final android.widget.FrameLayout trayBox;
+    private final View[] slotAnchors = new View[com.viruspoker.model.Virus.values().length];
+    private final RectF slotRect = new RectF();
     private final LinearLayout footerRow;
     private final TextView info;
     private final DangerMeter danger;
@@ -101,9 +105,19 @@ public class OpponentView extends LinearLayout {
 
         // 명패 아래 격리소 판 (명패보다 넓을 수 있어 좌석 폭은 둘 중 큰 쪽)
         tray = new QuarantineTrayView(context);
+        trayBox = new android.widget.FrameLayout(context);
+        trayBox.setClipChildren(false);
+        trayBox.addView(tray, new android.widget.FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        for (int i = 0; i < slotAnchors.length; i++) {
+            View a = new View(context);
+            a.setClickable(false);
+            slotAnchors[i] = a;
+            trayBox.addView(a, new android.widget.FrameLayout.LayoutParams(1, 1));
+        }
         LayoutParams tlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         tlp.topMargin = dp(1);
-        addView(tray, tlp);
+        addView(trayBox, tlp);
 
         setPlayerCount(4);
     }
@@ -112,6 +126,13 @@ public class OpponentView extends LinearLayout {
     public void setPlayerCount(int numPlayers) {
         this.spec = SeatLayout.specFor(Math.max(2, Math.min(6, numPlayers)));
         tray.setCardWidthDp(QuarantineTrayView.cardWidthDpFor(spec.numPlayers));
+        tray.topCardRect(com.viruspoker.model.Virus.values()[0], slotRect);
+        for (View anchor : slotAnchors) {
+            ViewGroup.LayoutParams alp = anchor.getLayoutParams();
+            alp.width = Math.round(slotRect.width());
+            alp.height = Math.round(slotRect.height());
+            anchor.setLayoutParams(alp);
+        }
         int plateW = dp(spec.outerWidthDp);
         LayoutParams plp = (LayoutParams) plate.getLayoutParams();
         plp.width = plateW;
@@ -134,7 +155,24 @@ public class OpponentView extends LinearLayout {
 
     /** 비행 연출용 격리소 스택 앵커 뷰를 돌려준다. */
     public View quarantineAnchor() {
-        return tray;
+        return trayBox;
+    }
+
+    /** 이 바이러스 칸의 맨 위 카드 자리 (카드가 날아가 앉을 곳·이펙트 위치). */
+    public View quarantineAnchor(com.viruspoker.model.Virus virus) {
+        if (virus == null) return trayBox;
+        View a = slotAnchors[virus.ordinal()];
+        tray.topCardRect(virus, slotRect);
+        android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) a.getLayoutParams();
+        int w = Math.round(slotRect.width()), h = Math.round(slotRect.height());
+        if (lp.width != w || lp.height != h) {
+            lp.width = w;
+            lp.height = h;
+            a.setLayoutParams(lp);
+        }
+        a.setTranslationX(slotRect.left);
+        a.setTranslationY(slotRect.top);
+        return a.getWidth() > 0 ? a : trayBox;
     }
 
     /** 명패 (좌석 위치·테이블 테두리 기준점). */
