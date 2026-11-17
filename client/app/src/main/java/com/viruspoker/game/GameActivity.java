@@ -1333,9 +1333,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     // 문구는 내 것은 내 격리소 줄 위, 상대 것은 좌석 가운데에서 (좌석 위 대사 말풍선을 가리지 않게)
                     View label = q == view.you ? quarantineView(q) : seatView(q);
                     float lift = q == view.you ? 0 : -1;
-                    // 폭발 이펙트: 나는 내 격리소에서, 상대는 명패에서 (작은 격리소 칸을 덮지 않게)
-                    View burstAt = q == view.you ? quarantineView(q) : seatView(q);
-                    post.add(TableFx.together(fx.sprite(burstAt, FxSprite.INFECT, 100, false),
+                    float infectDp = q == view.you ? 100 : 60;
+                    post.add(TableFx.together(fx.sprite(quarantineView(q, card.virus), FxSprite.INFECT, infectDp, false),
                             fx.pulse(seatView(q), color),
                             fx.floatText(label, "+1 " + card.virus.shortName + " (" + count + "/"
                                     + LocalGame.SAME_VIRUS_LIMIT + ")", color, lift)));
@@ -1403,7 +1402,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         // 판이 끝나면 결과 안내창을 띄우기 전에 패배한 사람의 격리소가 폭발한다
         if (f.view.phase == Phase.GAME_OVER && f.view.loser != null) {
-            post.add(fx.sprite(quarantineView(f.view.loser), FxSprite.LOSE, 180, true));
+            // 게임 오버 폭발: 나는 내 격리소에서, 상대는 명패에서
+            int loser = f.view.loser;
+            post.add(fx.sprite(loser == view.you ? quarantineView(loser) : seatView(loser), FxSprite.LOSE, 180, true));
         }
     }
 
