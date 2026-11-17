@@ -127,6 +127,35 @@ public final class QuarantineChips {
         }
     }
 
+    /** 이 종류의 미니 카드 뷰 (없으면 null). 핫픽스·시스템복원 카드가 출발할 자리. */
+    public static View cardFor(android.view.ViewGroup row, Virus virus) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (c instanceof MiniQuarantineCardView && ((MiniQuarantineCardView) c).virus == virus) return c;
+            if (c instanceof android.view.ViewGroup) {
+                View found = cardFor((android.view.ViewGroup) c, virus);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 핫픽스로 이 종류 1장을 집어 드는 순간, 줄에서 먼저 뺀다 (마지막 1장이면 자리는 두고 숨긴다).
+     * 실제 상태는 다음 bind에서 다시 맞춰진다.
+     */
+    public static void peel(android.view.ViewGroup row, Virus virus) {
+        View c = cardFor(row, virus);
+        if (!(c instanceof MiniQuarantineCardView)) return;
+        MiniQuarantineCardView card = (MiniQuarantineCardView) c;
+        if (card.count <= 1) {
+            card.setVisibility(View.INVISIBLE);
+        } else {
+            card.count--;
+            card.invalidate();
+        }
+    }
+
     /** 격리 카드가 0장일 때 자리를 유지하는 빈 슬롯 표시. */
     private static final class EmptySlotView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -188,7 +217,7 @@ public final class QuarantineChips {
         private final RectF badge = new RectF();
         private final android.graphics.Rect src = new android.graphics.Rect();
         private final Virus virus;
-        private final int count;
+        private int count;
         private final int slotW;
         private final int slotH;
         private final int cardW;

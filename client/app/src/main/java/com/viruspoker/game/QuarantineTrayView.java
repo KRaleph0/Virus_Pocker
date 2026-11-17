@@ -99,6 +99,16 @@ public class QuarantineTrayView extends View {
         if (changed) invalidate();
     }
 
+    /** 맨 위 카드 1장을 미리 들어낸다 (핫픽스로 집어 드는 순간). 실제 상태는 다음 bind에서 맞춰진다. */
+    public void peel(Virus v) {
+        int i = v.ordinal();
+        if (counts[i] > 0) {
+            counts[i]--;
+            dropStart[i] = 0L;
+            invalidate();
+        }
+    }
+
     /** 이 종류의 맨 위 카드 자리 (판 기준 px, left/top/right/bottom). 카드가 날아갈 목표·이펙트 위치. */
     public void topCardRect(Virus v, RectF out) {
         int i = v.ordinal();

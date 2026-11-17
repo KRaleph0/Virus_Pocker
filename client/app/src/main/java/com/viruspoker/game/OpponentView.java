@@ -158,6 +158,11 @@ public class OpponentView extends LinearLayout {
         return trayBox;
     }
 
+    /** 핫픽스로 이 종류의 맨 위 카드를 집어 드는 순간, 판에서 먼저 뺀다. */
+    public void peelQuarantine(com.viruspoker.model.Virus virus) {
+        tray.peel(virus);
+    }
+
     /** 이 바이러스 칸의 맨 위 카드 자리 (카드가 날아가 앉을 곳·이펙트 위치). */
     public View quarantineAnchor(com.viruspoker.model.Virus virus) {
         if (virus == null) return trayBox;

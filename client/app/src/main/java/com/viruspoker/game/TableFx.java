@@ -107,6 +107,89 @@ public final class TableFx {
     // ---- 카드 ----
 
     /**
+     * 핫픽스: 격리소 카드를 집어 들어 상대 격리소로 던진다.
+     * 1) 출발 칸에서 카드가 튀어 올라 커지며 흔들린다 (집어 듦)
+     * 2) 높은 포물선을 그리며 한 바퀴 돌아 날아가, 3) 도착 칸 크기로 줄어들며 내려앉는다.
+     * 비행 중에는 지나간 자리에 옅은 잔상을 남긴다.
+     * @param startScale 출발 칸에 놓여 있던 카드 크기 (유령 카드 대비)
+     * @param endScale   도착할 때 크기
+     */
+    public Step tossCard(View from, View to, Card face, float startScale, float endScale, int trailColor) {
+        return done -> {
+            if (from == null || to == null || !laidOut(from) || !laidOut(to)) {
+                done.run();
+                return;
+            }
+            CardView card = ghost(face);
+            float[] a = centerOf(from);
+            float[] b = centerOf(to);
+            int w = card.getLayoutParams().width;
+            int h = card.getLayoutParams().height;
+            float pickY = a[1] - dp(26);
+            card.setX(a[0] - w / 2f);
+            card.setY(a[1] - h / 2f);
+            card.setScaleX(startScale);
+            card.setScaleY(startScale);
+
+            // 1) 집어 들기: 위로 튀어 오르며 커지고, 좌우로 살짝 흔들린다
+            ValueAnimator pick = ValueAnimator.ofFloat(0f, 1f).setDuration(320);
+            pick.setInterpolator(new OvershootInterpolator(1.6f));
+            pick.addUpdateListener(v -> {
+                float t = (float) v.getAnimatedValue();
+                card.setY(a[1] + (pickY - a[1]) * t - h / 2f);
+                float sc = startScale + (0.8f - startScale) * t;
+                card.setScaleX(sc);
+                card.setScaleY(sc);
+                card.setRotation((float) Math.sin(t * Math.PI * 3) * 9f * (1 - t * 0.6f));
+            });
+
+            // 2) 던지기: 높은 포물선 + 한 바퀴 회전, 잔상
+            float lift = dp(70) + Math.abs(b[0] - a[0]) * 0.12f;
+            ValueAnimator path = ValueAnimator.ofFloat(0f, 1f).setDuration(620);
+            path.setInterpolator(new AccelerateDecelerateInterpolator());
+            final float[] lastTrail = {-1f};
+            path.addUpdateListener(v -> {
+                float t = (float) v.getAnimatedValue();
+                float x = a[0] + (b[0] - a[0]) * t;
+                float y = pickY + (b[1] - pickY) * t - lift * 4 * t * (1 - t);
+                card.setX(x - w / 2f);
+                card.setY(y - h / 2f);
+                float sc = 0.8f + (endScale - 0.8f) * t;
+                card.setScaleX(sc);
+                card.setScaleY(sc);
+                card.setRotation(360f * t);
+                if (t - lastTrail[0] >= 0.09f && t < 0.92f) {
+                    lastTrail[0] = t;
+                    trailDot(x, y, sc, trailColor);
+                }
+            });
+
+            AnimatorSet seq = new AnimatorSet();
+            seq.playSequentially(pick, path);
+            play(seq, () -> {
+                layer.removeView(card);
+                done.run();
+            });
+        };
+    }
+
+    /** 던진 카드가 지나간 자리에 남는 옅은 잔상 하나. */
+    private void trailDot(float cx, float cy, float scale, int color) {
+        View dot = new View(layer.getContext());
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor((color & 0x00FFFFFF) | 0x66000000);
+        bg.setCornerRadius(dp(4));
+        dot.setBackground(bg);
+        int w = Math.max(4, Math.round(dp(52) * scale * 0.7f));
+        int h = Math.max(6, Math.round(dp(74) * scale * 0.7f));
+        layer.addView(dot, new FrameLayout.LayoutParams(w, h));
+        dot.setX(cx - w / 2f);
+        dot.setY(cy - h / 2f);
+        dot.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(380)
+                .withEndAction(() -> layer.removeView(dot)).start();
+    }
+
+    /**
      * 카드 1장이 from 뷰 가운데에서 to 뷰 가운데로 날아간다. face가 null이면 뒷면.
      * @param endScale 도착할 때 크기 (격리소로 빨려 들어가면 작게)
      */

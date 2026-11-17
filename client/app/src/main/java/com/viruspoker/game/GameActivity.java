@@ -1308,7 +1308,23 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     }
                     // 상대는 격리소 판의 해당 바이러스 칸으로 작게 빨려 들어간다
                     View slot = quarantineView(q, card.virus);
-                    pre.add(fx.flyCard(from, slot, card, q == view.you ? 0.45f : 0.22f, 560));
+                    float endScale = q == view.you ? 0.45f : 0.22f;
+                    if (hotfixFrom >= 0) {
+                        // 핫픽스: 보낸 사람 격리소에서 카드를 집어 들어 받는 사람 격리소로 던진다
+                        int sender = hotfixFrom;
+                        OpponentView senderSeat = seats.get(sender);
+                        int hf = Exploit.HOTFIX.color;
+                        pre.add(TableFx.instant(() -> {
+                            if (senderSeat != null) senderSeat.peelQuarantine(card.virus);
+                            else if (sender == view.you && myQuarantine != null) QuarantineChips.peel(myQuarantine, card.virus);
+                        }));
+                        pre.add(TableFx.together(
+                                fx.tossCard(from, slot, card, sender == view.you ? 0.4f : 0.25f, endScale, hf),
+                                fx.floatText(seatView(sender), "핫픽스! → " + nameOf(q), hf, -1),
+                                fx.pulse(seatView(sender), hf)));
+                    } else {
+                        pre.add(fx.flyCard(from, slot, card, endScale, 560));
+                    }
                     hotfixFrom = -1;
 
                     GameView.PlayerView after = f.view.player(q);
@@ -1317,8 +1333,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     // 문구는 내 것은 내 격리소 줄 위, 상대 것은 좌석 가운데에서 (좌석 위 대사 말풍선을 가리지 않게)
                     View label = q == view.you ? quarantineView(q) : seatView(q);
                     float lift = q == view.you ? 0 : -1;
-                    float infectDp = q == view.you ? 100 : 60;
-                    post.add(TableFx.together(fx.sprite(quarantineView(q, card.virus), FxSprite.INFECT, infectDp, false),
+                    // 폭발 이펙트: 나는 내 격리소에서, 상대는 명패에서 (작은 격리소 칸을 덮지 않게)
+                    View burstAt = q == view.you ? quarantineView(q) : seatView(q);
+                    post.add(TableFx.together(fx.sprite(burstAt, FxSprite.INFECT, 100, false),
                             fx.pulse(seatView(q), color),
                             fx.floatText(label, "+1 " + card.virus.shortName + " (" + count + "/"
                                     + LocalGame.SAME_VIRUS_LIMIT + ")", color, lift)));
@@ -1417,7 +1434,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /** 카드가 빨려 들어갈 격리소 자리 (나는 내 격리소 카드 줄, 상대는 좌석 내 격리소 영역). */
     /** 상대면 격리소 판의 해당 바이러스 칸, 나는 내 격리소 줄. */
     private View quarantineView(int id, Virus virus) {
-        if (view != null && id == view.you) return quarantineView(id);
+        if (view != null && id == view.you) {
+            View chip = virus != null && myQuarantine != null ? QuarantineChips.cardFor(myQuarantine, virus) : null;
+            return chip != null && chip.getWidth() > 0 ? chip : quarantineView(id);
+        }
         OpponentView seat = seats.get(id);
         if (seat == null) return null;
         View anchor = seat.quarantineAnchor(virus);
