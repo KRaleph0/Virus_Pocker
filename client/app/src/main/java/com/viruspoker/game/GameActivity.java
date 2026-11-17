@@ -592,7 +592,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             @Override public boolean exploitTargeting() { return exploitMode != null; }
             @Override public View hand() { return handView; }
             @Override public View handCard(Virus virus) { return handView.cardViewFor(virus); }
-            @Override public View seat(int id) { return seats.get(id); }
+            @Override public View seat(int id) { return seatView(id); }
             @Override public View pickerOption(Virus virus) { return claimPicker.optionFor(virus); }
             @Override public View myQuarantine() { return quarantineView(view.you); }
             @Override public View myDanger() { return myDanger; }
@@ -865,7 +865,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void buildSeats() {
         int n = view.players.size();
-        SeatLayout.SeatSpec spec = SeatLayout.specFor(n);
         int[] angles = SeatLayout.anglesFor(n);
         for (int k = 0; k < n - 1; k++) {
             int id = (view.you + 1 + k) % n;
@@ -873,8 +872,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             seat.setId(View.generateViewId());
             seat.setPlayerCount(n);
             seat.setOnClickListener(v -> onSeatClick(id));
+            // 좌석 폭 = 명패와 그 아래 격리소 판 중 넓은 쪽 (setPlayerCount가 정함)
             safeArea.addView(seat, new ConstraintLayout.LayoutParams(
-                    Math.round(dp(spec.outerWidthDp)), ConstraintLayout.LayoutParams.WRAP_CONTENT));
+                    seat.getMinimumWidth(), ConstraintLayout.LayoutParams.WRAP_CONTENT));
             seats.put(id, seat);
             seatAngles.put(id, angles[k]);
         }
@@ -943,9 +943,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (tableMat == null || seats.isEmpty()) return;
         float farY = Float.MAX_VALUE, sideX = -1f, sideY = -1f;
         for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
-            View s = e.getValue();
-            if (s.getHeight() == 0) return;  // 아직 배치 전 — 다음 배치 때 다시
-            float y = safeArea.getTop() + s.getY() + s.getHeight() / 2f;
+            OpponentView s = e.getValue();
+            View plate = s.plateView();
+            if (s.getHeight() == 0 || plate.getHeight() == 0) return;  // 아직 배치 전 — 다음 배치 때 다시
+            // 테이블 테두리는 명패에 맞춘다 (아래 격리소 판은 테이블 안쪽에 놓인다)
+            float y = safeArea.getTop() + s.getY() + plate.getTop() + plate.getHeight() / 2f;
             float x = safeArea.getLeft() + s.getX() + s.getWidth() / 2f;
             farY = Math.min(farY, y);
             if (seatAngles.get(e.getKey()) == 270) { sideX = x; sideY = y; }
@@ -1392,9 +1394,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         return -1;
     }
 
-    /** 플레이어 자리 (나는 왼쪽 아래 프로필). */
+    /** 플레이어 자리 (나는 왼쪽 아래 프로필, 상대는 명패 — 아래 격리소 판은 빼고 강조한다). */
     private View seatView(int id) {
-        return view != null && id == view.you ? myProfile : seats.get(id);
+        if (view != null && id == view.you) return myProfile;
+        OpponentView seat = seats.get(id);
+        return seat != null ? seat.plateView() : null;
     }
 
     /** 카드가 오가는 손패 자리 (나는 부채꼴 손패, 상대는 미니 손패 팬). */

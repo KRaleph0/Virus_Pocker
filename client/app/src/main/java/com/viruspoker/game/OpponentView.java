@@ -22,15 +22,17 @@ import com.viruspoker.model.GameView;
 import com.viruspoker.model.SeatInfo;
 
 /**
- * 상대 플레이어 좌석 뷰: 3단 압축 구조.
- * 상단(프로필/이름/말풍선) → 중단(미니 손패 팬 | 미니 격리소 스택) → 하단(상태 + 위험도 게이지).
- * 내부 과잉 장식선 없이 외곽 상태 Glow와 카드 판독성에 집중한다.
+ * 상대 플레이어 좌석 뷰: 나무 명패 + 그 아래 격리소 판.
+ * 명패: 상단(프로필/이름/말풍선) → 중단(미니 손패 팬) → 하단(상태 + 위험도 게이지).
+ * 격리소 판: 바이러스 8종 고정 칸 (QuarantineTrayView).
  */
 public class OpponentView extends LinearLayout {
     private final SeatProfileView profile;
     private final LinearLayout tableRow;
     private final OpponentHandFanView handFan;
-    private final LinearLayout chips;
+    /** 명패 (나무 판 배경 + 상태 Glow). 격리소 판은 이 아래에 따로 놓인다. */
+    private final LinearLayout plate;
+    private final QuarantineTrayView tray;
     private final LinearLayout footerRow;
     private final TextView info;
     private final DangerMeter danger;
@@ -46,15 +48,21 @@ public class OpponentView extends LinearLayout {
         setClipToPadding(false);
 
         // 테이블 테두리 위에 놓인 나무 명패 (차례·대상 표시는 Glow가 덧그린다)
-        SeatPlateDrawable plate = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
-        setPadding(dp(9), dp(5), dp(9), dp(5) + plate.shadowPx());
-        setBackground(plate);
+        plate = new LinearLayout(context);
+        plate.setOrientation(VERTICAL);
+        plate.setGravity(Gravity.CENTER_HORIZONTAL);
+        plate.setClipChildren(false);
+        plate.setClipToPadding(false);
+        SeatPlateDrawable plateBg = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
+        plate.setPadding(dp(9), dp(5), dp(9), dp(5) + plateBg.shadowPx());
+        plate.setBackground(plateBg);
+        addView(plate, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
-        glow = new Glow(this, 5, 6);
+        glow = new Glow(plate, 5, 6);
 
         profile = new SeatProfileView(context);
         profile.setCenterIdentity(true);
-        addView(profile, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        plate.addView(profile, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         tableRow = new LinearLayout(context);
         tableRow.setOrientation(HORIZONTAL);
@@ -64,18 +72,9 @@ public class OpponentView extends LinearLayout {
         handFan = new OpponentHandFanView(context);
         tableRow.addView(handFan, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
-        chips = new LinearLayout(context);
-        chips.setOrientation(HORIZONTAL);
-        chips.setGravity(Gravity.CENTER_VERTICAL);
-        chips.setClipChildren(false);
-        chips.setClipToPadding(false);
-        LayoutParams clp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = dp(4);
-        tableRow.addView(chips, clp);
-
         LayoutParams rowLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         rowLp.topMargin = dp(2);
-        addView(tableRow, rowLp);
+        plate.addView(tableRow, rowLp);
 
         footerRow = new LinearLayout(context);
         footerRow.setOrientation(HORIZONTAL);
@@ -98,7 +97,13 @@ public class OpponentView extends LinearLayout {
 
         LayoutParams flp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         flp.topMargin = dp(2);
-        addView(footerRow, flp);
+        plate.addView(footerRow, flp);
+
+        // 명패 아래 격리소 판 (명패보다 넓을 수 있어 좌석 폭은 둘 중 큰 쪽)
+        tray = new QuarantineTrayView(context);
+        LayoutParams tlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(1);
+        addView(tray, tlp);
 
         setPlayerCount(4);
     }
@@ -106,7 +111,12 @@ public class OpponentView extends LinearLayout {
     /** 인원수(2~6명)에 맞춰 좌석 폭·손패 팬·격리소 미니 카드·말풍선 규격을 일괄 적용한다. */
     public void setPlayerCount(int numPlayers) {
         this.spec = SeatLayout.specFor(Math.max(2, Math.min(6, numPlayers)));
-        int outerW = dp(spec.outerWidthDp);
+        tray.setCardWidthDp(QuarantineTrayView.cardWidthDpFor(spec.numPlayers));
+        int plateW = dp(spec.outerWidthDp);
+        LayoutParams plp = (LayoutParams) plate.getLayoutParams();
+        plp.width = plateW;
+        plate.setLayoutParams(plp);
+        int outerW = Math.max(plateW, tray.trayWidthPx());
         setMinimumWidth(outerW);
         ViewGroup.LayoutParams lp = getLayoutParams();
         if (lp != null && lp.width != outerW) {
@@ -124,7 +134,12 @@ public class OpponentView extends LinearLayout {
 
     /** 비행 연출용 격리소 스택 앵커 뷰를 돌려준다. */
     public View quarantineAnchor() {
-        return chips;
+        return tray;
+    }
+
+    /** 명패 (좌석 위치·테이블 테두리 기준점). */
+    public View plateView() {
+        return plate;
     }
 
     /**
@@ -148,7 +163,7 @@ public class OpponentView extends LinearLayout {
         info.setText(sb);
 
         danger.setLevel(DangerMeter.levelOf(p));
-        QuarantineChips.bind(chips, p, spec.chipCardWidthDp, spec.chipCardHeightDp, spec.chipsMaxRowWidthDp, true);
+        tray.bind(p);
 
         if (selectable) glow.show(GameColors.TARGET, true);
         else if (holding) glow.show(GameColors.HOLDING, false);
