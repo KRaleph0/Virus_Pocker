@@ -1,13 +1,11 @@
 package com.viruspoker.game;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -18,7 +16,7 @@ import com.viruspoker.model.Virus;
 
 /**
  * 상대 명패 아래에 놓인 격리소 판: 바이러스 8종마다 고정 칸 하나.
- * 빈칸은 점선 테두리에 흐린 코드만, 카드가 들어오면 미니 카드(코드 + 그림)가 놓인다.
+ * 빈칸은 점선 테두리에 흐린 코드만, 카드가 들어오면 코드만 적힌 미니 카드가 놓인다 (그림은 작아서 빼고 색·코드로 구분).
  * 같은 종류 여러 장은 오른쪽 위 대각선으로 겹쳐 쌓되 3장까지만 겹치고, 장수 숫자는 카드 밑에 적는다.
  * 카드 크기는 장수·종류 수와 상관없이 고정이라 많이 쌓여도 작아지지 않는다.
  */
@@ -30,8 +28,6 @@ public class QuarantineTrayView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
-    private final RectF art = new RectF();
-    private final Rect src = new Rect();
     private final DashPathEffect dash;
     private final float d;
     private final int[] counts = new int[KINDS.length];
@@ -52,11 +48,11 @@ public class QuarantineTrayView extends View {
     /** 인원수별 카드 폭(dp). 위쪽 좌석끼리 판이 부딪히지 않는 크기로 고른다. */
     public static int cardWidthDpFor(int numPlayers) {
         switch (numPlayers) {
-            case 2: return 20;
-            case 3: return 18;
-            case 4: return 18;
-            case 5: return 16;
-            default: return 15;
+            case 2: return 17;
+            case 3: return 15;
+            case 4: return 15;
+            case 5: return 14;
+            default: return 13;
         }
     }
 
@@ -66,7 +62,7 @@ public class QuarantineTrayView extends View {
         step = Math.max(1.5f * d, cardW * 0.11f);
         gap = 1.5f * d;
         pad = 3f * d;
-        numH = Math.max(8f * d, cardW * 0.5f);
+        numH = Math.max(7.5f * d, cardW * 0.55f);
         requestLayout();
         invalidate();
     }
@@ -167,32 +163,14 @@ public class QuarantineTrayView extends View {
         paint.setColor(face);
         canvas.drawRoundRect(r, corner, corner, paint);
 
-        // 코드 (맨 위)
+        // 코드 (카드 가운데)
         int fg = v.textColor();
         text.setColor(fg);
         if (fg == Color.WHITE) text.setShadowLayer(1.2f * d, 0f, 0.5f * d, 0xAA000000);
         else text.clearShadowLayer();
-        fitText(v.code, cardW * 0.34f, cardW - 2.4f * d);
-        float base = r.top + 1.2f * d - text.ascent();
-        canvas.drawText(v.code, r.centerX(), base, text);
+        fitText(v.code, cardW * 0.46f, cardW - 2.4f * d);
+        canvas.drawText(v.code, r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2f, text);
         text.setTextScaleX(1f);
-
-        // 그림 (코드 아래 남은 자리)
-        float ap = Math.max(1f, 0.9f * d);
-        art.set(r.left + ap, base + text.descent() + 0.4f * d, r.right - ap, r.bottom - ap);
-        float side = Math.min(art.width(), art.height());
-        if (side > 3f * d) {
-            art.set(art.centerX() - side / 2f, art.centerY() - side / 2f,
-                    art.centerX() + side / 2f, art.centerY() + side / 2f);
-            Bitmap bmp = CardView.artFor(getResources(), v);
-            if (bmp != null) {
-                src.set(0, 0, bmp.getWidth(), bmp.getHeight());
-                paint.setFilterBitmap(true);
-                canvas.drawBitmap(bmp, src, art, paint);
-            } else {
-                CardPixelArt.drawVirusEmblem(canvas, paint, art, v);
-            }
-        }
 
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(danger ? Math.max(1.5f, 1.4f * d) : Math.max(1f, 0.9f * d));
