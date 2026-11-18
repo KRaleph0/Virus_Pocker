@@ -221,6 +221,13 @@ class Game:
         resume, self._resume = self._resume, None
         resume()
 
+    @_action
+    def surrender(self, pid: int) -> None:
+        """참가자가 항복한다. 차례와 무관하게 즉시 해당 좌석 패배로 게임이 종료된다."""
+        if not 0 <= pid < len(self.players):
+            raise IllegalAction("잘못된 좌석입니다")
+        self._lose(pid, "SURRENDER")
+
     # ---- 조회 ----
 
     def pass_targets(self) -> list[int]:
@@ -353,6 +360,8 @@ class Game:
     def _lose(self, pid: int, reason: str) -> None:
         self.phase = Phase.GAME_OVER
         self.transfer = None
+        self.pending_exploit = None
+        self._resume = None
         self.loser = pid
         self.loss_reason = reason
         self._emit("GAME_OVER", loser=pid, reason=reason)

@@ -310,6 +310,14 @@ class ExploitTest(unittest.TestCase):
         self.assertEqual([len(p.hand) for p in g.players], before_sizes)
         self.assertEqual(sorted(c.id for p in g.players for c in p.hand), before_cards)
 
+    def test_surrender_ends_game_immediately_even_off_turn(self):
+        g = make(hands=[[V.CIH] * 2, [V.MEMZ] * 2, [V.BEN_DROWNED] * 2], exploits=False)
+        events = g.surrender(2)  # 0번 차례여도 2번이 즉시 항복 가능
+        self.assertEqual((g.phase, g.loser, g.loss_reason), (Phase.GAME_OVER, 2, "SURRENDER"))
+        self.assertEqual([(e.kind, e.data) for e in events], [("GAME_OVER", {"loser": 2, "reason": "SURRENDER"})])
+        with self.assertRaises(IllegalAction):
+            g.surrender(1)
+
 
 class BotTest(unittest.TestCase):
     """서버 봇(나간 자리·시간 초과 대리)이 익스플로잇을 포함해 합법 행동만 하고 판을 끝내는지."""
