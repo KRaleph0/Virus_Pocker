@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="spectator_menu">관전 메뉴</string>
-    <string name="spectator_hidden">손패·속마음 비공개 · 좌석을 눌러 시점 변경</string>
-    <string name="spectator_follow_help">좌석을 눌러 시점 변경 · 아래 프로필을 눌러 상세 보기</string>
-    <string name="spectator_thought_short">속마음: %1$s</string>
+    <string name="spectator_follow_help">좌석 탭: 시점 변경 · 아래 프로필: 상세 보기</string>
     <string name="spectator_waiting_shared">관전 상태를 기다리는 중…</string>
 </resources>

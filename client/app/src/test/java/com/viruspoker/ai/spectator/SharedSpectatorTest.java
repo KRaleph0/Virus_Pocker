@@ -32,11 +32,13 @@ public class SharedSpectatorTest {
         assertEquals(Exploit.CAPTCHA, s.perspective(0).exploits.mine.kind);
     }
 
-    @Test public void privateModeRejectsHandThoughtTransferAndExploitEvenIfPresent() throws Exception {
+    @Test public void alwaysRevealKeepsHandTransferAndExploitEvenWhenLegacyRevealFalse() throws Exception {
         SpectatorSnapshot s = new SpectatorSnapshot(snapshot(1, false));
         GameView v = s.perspective(0);
-        assertTrue(v.hand.isEmpty()); assertNull(v.transfer.card); assertNull(v.exploits.mine);
-        assertNull(s.state.reasonForSeat(0)); assertNull(s.state.transfer.isBluff);
+        assertEquals(1, v.hand.size());
+        assertEquals(Virus.MEMZ, v.transfer.card.virus);
+        assertEquals(Exploit.CAPTCHA, v.exploits.mine.kind);
+        assertTrue(v.transfer.card != null && Boolean.TRUE.equals(s.state.transfer.isBluff));
         assertEquals(3, v.me().handCount); assertTrue(v.me().hasExploit);
         assertEquals(1, v.player(1).quarantine.size());
     }
@@ -95,11 +97,11 @@ public class SharedSpectatorTest {
         h.client.jumpToLive(); assertEquals(2, h.resets);
     }
 
-    @Test public void revealRevocationPurgesOldSceneBeforeHiddenState() throws Exception {
+    @Test public void snapshotKeepsFollowedPerspectiveOnUpdate() throws Exception {
         Harness h = new Harness(); h.state(1, true); h.event("CARD_GIVEN"); h.received.clear();
         h.state(2, false);
-        assertEquals(1, h.resets); assertTrue(h.last.hand.isEmpty()); assertNull(h.last.transfer.card);
-        assertEquals(java.util.Collections.singletonList("state"), h.received);
+        assertEquals(0, h.resets); assertFalse(h.last.hand.isEmpty()); assertNotNull(h.last.transfer.card);
+        assertEquals(java.util.Arrays.asList("CARD_GIVEN", "state"), h.received);
     }
 
     @Test public void oldSnapshotsIgnoredAndNewGameAllowsSequenceReset() throws Exception {
@@ -112,11 +114,11 @@ public class SharedSpectatorTest {
         assertNull(h.client.snapshot()); h.state(1, false); assertEquals(1, h.client.snapshot().state.seq);
     }
 
-    @Test public void pauseAndReconnectClearPrivateSnapshotAndKeepFollowChoice() throws Exception {
+    @Test public void pauseAndReconnectClearSnapshotAndKeepFollowChoice() throws Exception {
         Harness h = new Harness(); h.state(1, true); h.client.follow(1); h.client.close();
         assertNull(h.client.snapshot()); assertEquals(1, h.closes);
         h.state(2, true); assertNull(h.client.snapshot());
-        h.client.start(); h.state(3, false); assertEquals(1, h.last.you); assertTrue(h.last.hand.isEmpty());
+        h.client.start(); h.state(3, false); assertEquals(1, h.last.you); assertFalse(h.last.hand.isEmpty());
         h.client.receive("welcome", new JSONObject()); assertNull(h.client.snapshot());
     }
 }

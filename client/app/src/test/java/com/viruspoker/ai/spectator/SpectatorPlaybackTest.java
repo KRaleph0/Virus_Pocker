@@ -22,17 +22,17 @@ public class SpectatorPlaybackTest {
     private GameEvent event(String kind,String data) throws Exception {
         return Protocol.event(new JSONObject("{\"kind\":\""+kind+"\",\"data\":"+data+"}"));
     }
-    @Test public void privateSnapshotDiscardsUnexpectedSecretsButKeepsPublicBoard() {
+    @Test public void spectatorSnapshotAlwaysKeepsHandsVerdictAndIgnoresLegacyFlag() {
         SpectatorStateView s=state(1,false);
-        assertTrue(s.players.get(0).hand.isEmpty()); assertTrue(s.aiReasons.isEmpty());
-        assertNull(s.transfer.card); assertNull(s.transfer.isBluff); assertNull(s.transfer.formattedVerdictBadge());
+        assertEquals(1,s.players.get(0).hand.size()); assertTrue(s.reveal);
+        assertEquals("🔴 블러핑!",s.transfer.formattedVerdictBadge());
         assertEquals(1,s.players.get(0).quarantine.size()); assertEquals(2,s.players.get(0).handCount);
         assertTrue(s.players.get(0).hasExploit); assertTrue(s.players.get(0).firewall);
     }
     @Test public void revealedSnapshotKeepsServerVerdictAndTurn() {
         SpectatorStateView s=state(1,true);
         assertEquals(3,s.turn); assertEquals(1,s.players.get(0).hand.size());
-        assertEquals("검증용 판단 근거",s.reasonForSeat(0)); assertEquals("🔴 블러핑!",s.transfer.formattedVerdictBadge());
+        assertEquals("🔴 블러핑!",s.transfer.formattedVerdictBadge());
     }
     @Test public void firstSnapshotImmediateAndNextActionWaitsReadingTime() {
         SpectatorPlayback p=new SpectatorPlayback(); p.offer(state(1,true),0); p.offer(state(2,true),100);
@@ -46,10 +46,10 @@ public class SpectatorPlaybackTest {
         p.offer(state(3,true),300); p.offer(state(3,true),400); assertEquals(1,p.pendingCount());
         p.tick(2500); assertEquals(3,p.current().state.seq);
     }
-    @Test public void revokingRevealPurgesOldFramesImmediately() {
+    @Test public void queuedFramesAdvanceSmoothlyRegardlessOfLegacyRevealFlag() {
         SpectatorPlayback p=new SpectatorPlayback(); p.offer(state(1,true),0); p.offer(state(2,true),10);
-        p.offer(state(3,false),20); assertEquals(3,p.current().state.seq); assertEquals(0,p.pendingCount());
-        assertFalse(p.current().state.reveal); assertNull(p.current().state.reasonForSeat(0));
+        p.offer(state(3,false),20); assertEquals(1,p.current().state.seq); assertEquals(2,p.pendingCount());
+        assertTrue(p.current().state.reveal);
     }
     @Test public void queuedSpeechDoesNotAppearOnAnEarlierScene() throws Exception {
         SpectatorPlayback p=new SpectatorPlayback(); p.offer(state(1,true),0); p.offer(state(2,true),10);

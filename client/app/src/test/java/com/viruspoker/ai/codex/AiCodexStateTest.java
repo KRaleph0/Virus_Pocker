@@ -31,14 +31,14 @@ public class AiCodexStateTest {
     @Test
     public void testEmptyOrNullCatalogReturnsEmptyList() {
         assertTrue(AiCodexState.computeRows(null, Collections.emptyList(), true, true, true).isEmpty());
-        ModelInfo.CatalogResponse empty = new ModelInfo.CatalogResponse(Collections.emptyList(), Collections.emptyList());
+        ModelInfo.CatalogResponse empty = new ModelInfo.CatalogResponse(Collections.emptyList());
         assertTrue(AiCodexState.computeRows(empty, Collections.emptyList(), true, true, true).isEmpty());
     }
 
     @Test
     public void testGlobalConnectionAndSessionStates() {
         ModelInfo m = makeModel("gemini/flash", "gemini", "Gemini Flash");
-        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(Collections.singletonList(m), Collections.emptyList());
+        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(Collections.singletonList(m));
         List<CredentialSummary> creds = Collections.singletonList(
                 makeCred("c1", "gemini", "ok", Collections.singletonList("gemini/flash"))
         );
@@ -64,8 +64,7 @@ public class AiCodexStateTest {
         ModelInfo m2 = makeModel("m2", "p1", "Model 2");
 
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Arrays.asList(m1, m1Dup, blank, m2),
-                Collections.emptyList()
+                Arrays.asList(m1, m1Dup, blank, m2)
         );
 
         List<AiCodexState.ModelRow> rows = AiCodexState.computeRows(cat, Collections.emptyList(), true, true, true);
@@ -82,8 +81,7 @@ public class AiCodexStateTest {
         ModelInfo mVertex = makeModel("vertex/model-x", "vertex", "Vertex X");
 
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Arrays.asList(mGemini, mVertex),
-                Collections.emptyList()
+                Arrays.asList(mGemini, mVertex)
         );
 
         // gemini 키만 등록된 경우
@@ -102,8 +100,7 @@ public class AiCodexStateTest {
         ModelInfo mMini = makeModel("openai/gpt-4o-mini", "openai", "GPT-4o Mini");
 
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Arrays.asList(mExact, mMini),
-                Collections.emptyList()
+                Arrays.asList(mExact, mMini)
         );
 
         // gpt-4o 키만 허용된 인증 정보
@@ -121,8 +118,7 @@ public class AiCodexStateTest {
     public void testNormalAndFailedCredentialsMix() {
         ModelInfo m = makeModel("anthropic/claude-3-5", "anthropic", "Claude 3.5");
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Collections.singletonList(m),
-                Collections.emptyList()
+                Collections.singletonList(m)
         );
 
         // 동일 키를 가진 실패한 키와 정상 키가 공존할 때 -> 하나라도 정상이면 AVAILABLE
@@ -139,8 +135,7 @@ public class AiCodexStateTest {
     public void testCredentialErrorWhenAllMatchingAreFailed() {
         ModelInfo m = makeModel("anthropic/claude-3-5", "anthropic", "Claude 3.5");
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Collections.singletonList(m),
-                Collections.emptyList()
+                Collections.singletonList(m)
         );
 
         List<CredentialSummary> creds = Collections.singletonList(
@@ -155,8 +150,7 @@ public class AiCodexStateTest {
     public void testCredentialErrorWhenProviderCredentialsAreAllFailed() {
         ModelInfo m = makeModel("anthropic/claude-3-5", "anthropic", "Claude 3.5");
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Collections.singletonList(m),
-                Collections.emptyList()
+                Collections.singletonList(m)
         );
 
         // anthropic 키가 있지만 키 자체가 error 상태이고 모델 목록에 claude-3-5가 없음
@@ -172,8 +166,7 @@ public class AiCodexStateTest {
     public void testNeedsKeyWhenNoProviderCredentials() {
         ModelInfo m = makeModel("deepseek/deepseek-chat", "deepseek", "DeepSeek Chat");
         ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(
-                Collections.singletonList(m),
-                Collections.emptyList()
+                Collections.singletonList(m)
         );
 
         // 다른 공급자 키만 존재
@@ -189,7 +182,7 @@ public class AiCodexStateTest {
     public void testInputImmutability() {
         ModelInfo m = makeModel("m1", "p1", "M1");
         List<ModelInfo> modelList = new ArrayList<>(Collections.singletonList(m));
-        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(modelList, Collections.emptyList());
+        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(modelList);
 
         CredentialSummary c = makeCred("c1", "p1", "ok", Collections.singletonList("m1"));
         List<CredentialSummary> credList = new ArrayList<>(Collections.singletonList(c));
@@ -249,7 +242,7 @@ public class AiCodexStateTest {
     @Test
     public void testFindUpdatedModelRow_disconnectedOrMissingReturnsNull() {
         ModelInfo m = makeModel("gemini/flash", "gemini", "Flash");
-        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(Collections.singletonList(m), Collections.emptyList());
+        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(Collections.singletonList(m));
         List<AiCodexState.ModelRow> rows = AiCodexState.computeRows(cat, Collections.emptyList(), true, true, true);
 
         // 1. 정상 연결 시 존재하는 모델은 정상 조회
@@ -271,7 +264,7 @@ public class AiCodexStateTest {
     @Test
     public void testFindUpdatedModelRow_reflectsStateChanges() {
         ModelInfo m = makeModel("gemini/flash", "gemini", "Flash");
-        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(Collections.singletonList(m), Collections.emptyList());
+        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(Collections.singletonList(m));
 
         // A. 처음에는 정상 키가 등록되어 AVAILABLE 상태
         CredentialSummary credOk = makeCred("c1", "gemini", "ok", Collections.singletonList("gemini/flash"));
@@ -306,7 +299,7 @@ public class AiCodexStateTest {
                 makeModel("openai/gpt-6-luna", "openai", "GPT-6 Luna"),
                 makeModel("anthropic/claude-haiku-5-5", "anthropic", "Claude Haiku 5.5")
         );
-        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(models, Collections.emptyList());
+        ModelInfo.CatalogResponse cat = new ModelInfo.CatalogResponse(models);
         List<AiCodexState.ModelRow> exposed = AiCodexState.computeExposedRows(cat, Collections.emptyList(), true, true, true);
         assertEquals(6, exposed.size());
         assertEquals("gemini/gemini-3.8-flash", exposed.get(0).model.key);
@@ -320,9 +313,9 @@ public class AiCodexStateTest {
         ModelInfo hidden = makeModel("vertex/gemini-4-argon", "vertex", "Hidden");
         ModelInfo flash = makeModel("gemini/gemini-3.8-flash", "gemini", "Flash");
         ModelInfo luna = makeModel("openai/gpt-6-luna", "openai", "Luna");
-        ModelInfo.CatalogResponse old = new ModelInfo.CatalogResponse(Collections.singletonList(hidden), Collections.emptyList());
+        ModelInfo.CatalogResponse old = new ModelInfo.CatalogResponse(Collections.singletonList(hidden));
         assertTrue(AiCodexState.computeExposedRows(old, Collections.emptyList(), true, true, true).isEmpty());
-        ModelInfo.CatalogResponse shuffled = new ModelInfo.CatalogResponse(Arrays.asList(luna, hidden, flash), Collections.emptyList());
+        ModelInfo.CatalogResponse shuffled = new ModelInfo.CatalogResponse(Arrays.asList(luna, hidden, flash));
         List<AiCodexState.ModelRow> rows = AiCodexState.computeExposedRows(shuffled, Collections.emptyList(), true, true, true);
         assertEquals(flash.key, rows.get(0).model.key);
         assertEquals(luna.key, rows.get(1).model.key);

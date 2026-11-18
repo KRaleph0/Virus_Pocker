@@ -6,7 +6,6 @@ import com.viruspoker.model.Virus;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
@@ -14,10 +13,9 @@ import java.util.Locale;
 /**
  * 관전자에게 전달되는 {@code spectator_state} 메시지 해석 모델.
  *
- * <p>사람 플레이어가 0명인 AI 전용 판에서 방장이 전체 공개를 켠 경우({@code reveal == true})에만
- * 각 좌석의 손패 앞면({@link PlayerSpectatorView#hand}), 전달 중인 카드의 실제 정체와
- * 진실/블러핑 판정 배지({@link TransferSpectatorView#verdictBadge}, {@link TransferSpectatorView#verdictLabel}),
- * AI 속마음({@link #aiReasons})이 채워진다.</p>
+ * <p>블록 11부터 관전자는 별도 비공개 옵션 없이 각 좌석의 손패 앞면({@link PlayerSpectatorView#hand}),
+ * 전달 중인 카드의 실제 정체와 진실/블러핑 판정 배지({@link TransferSpectatorView#verdictBadge},
+ * {@link TransferSpectatorView#verdictLabel})를 항상 확인할 수 있다.</p>
  */
 public final class SpectatorStateView {
     public final int seq;
@@ -29,7 +27,6 @@ public final class SpectatorStateView {
     public final List<String> seatNicknames;
     public final List<PlayerSpectatorView> players;
     public final TransferSpectatorView transfer;
-    public final Map<Integer, String> aiReasons;
     public final Integer loser;
     public final String lossReason;
 
@@ -43,36 +40,24 @@ public final class SpectatorStateView {
             List<String> seatNicknames,
             List<PlayerSpectatorView> players,
             TransferSpectatorView transfer,
-            Map<Integer, String> aiReasons,
             Integer loser,
             String lossReason
     ) {
         this.seq = seq;
-        this.reveal = reveal;
+        this.reveal = true;
         this.phase = phase != null ? phase : Phase.PLAY;
         this.turn = turn;
         this.active = active;
         this.aiSeats = Collections.unmodifiableList(new ArrayList<>(aiSeats));
         this.seatNicknames = Collections.unmodifiableList(new ArrayList<>(seatNicknames));
-        List<PlayerSpectatorView> visiblePlayers = new ArrayList<>();
-        for (PlayerSpectatorView p : players) visiblePlayers.add(new PlayerSpectatorView(p.id, p.handCount,
-                p.quarantine, reveal ? p.hand : Collections.emptyList(), p.hasExploit, p.firewall));
-        this.players = Collections.unmodifiableList(visiblePlayers);
-        this.transfer = transfer == null || reveal ? transfer : new TransferSpectatorView(transfer.sender,
-                transfer.receiver, transfer.claim, transfer.canPass, transfer.seenBy, null, null, null, null);
-        this.aiReasons = Collections.unmodifiableMap(reveal ? new LinkedHashMap<>(aiReasons) : new LinkedHashMap<>());
+        this.players = Collections.unmodifiableList(new ArrayList<>(players));
+        this.transfer = transfer;
         this.loser = loser;
         this.lossReason = lossReason;
     }
 
-    /** 특정 좌석의 최근 AI 판단 근거(속마음)를 반환한다. 비공개거나 없으면 null. */
-    public String reasonForSeat(int seatIndex) {
-        return aiReasons.get(seatIndex);
-    }
-
     public static SpectatorStateView fromMap(Map<String, Object> msgMap) {
         int seq = AiJson.intVal(msgMap, "seq", 0);
-        boolean reveal = AiJson.bool(msgMap, "reveal", false);
 
         List<AiSeatInfo> aiSeats = new ArrayList<>();
         List<String> seatNicknames = new ArrayList<>();
@@ -100,31 +85,12 @@ public final class SpectatorStateView {
 
         TransferSpectatorView transfer = TransferSpectatorView.fromMap(AiJson.obj(viewMap, "transfer"));
 
-        Map<Integer, String> reasons = new LinkedHashMap<>();
-        Map<String, Object> reasonsRaw = AiJson.obj(msgMap, "ai_reasons");
-        if (reasonsRaw == null) {
-            reasonsRaw = AiJson.obj(viewMap, "ai_reasons");
-        }
-        if (reasonsRaw != null) {
-            for (Map.Entry<String, Object> e : reasonsRaw.entrySet()) {
-                if (e.getValue() == null) continue;
-                try {
-                    int seatIdx = Integer.parseInt(e.getKey().trim());
-                    String text = String.valueOf(e.getValue()).trim();
-                    if (!text.isEmpty()) {
-                        reasons.put(seatIdx, text);
-                    }
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-
         Integer loser = AiJson.nullableInt(viewMap, "loser");
         String lossReason = AiJson.nullableStr(viewMap, "loss_reason");
 
         return new SpectatorStateView(
-                seq, reveal, phase, turn, active,
-                aiSeats, seatNicknames, players, transfer, reasons, loser, lossReason
+                seq, true, phase, turn, active,
+                aiSeats, seatNicknames, players, transfer, loser, lossReason
         );
     }
 

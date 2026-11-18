@@ -1,5 +1,4 @@
-"""관전자 뷰(spectate.py) 및 비공개 정보 차단 단위 테스트."""
-import json
+"""관전자 뷰(spectate.py) 항상 전체 공개 및 실시간 ai_reasons 미노출 단위 테스트."""
 import random
 import unittest
 
@@ -22,53 +21,15 @@ class TestAiSpectate(unittest.TestCase):
         self.game.players[0].exploit = ExploitCard(id=99, kind=Exploit.FIREWALL)
         self.ai_reasons = {self.active: "상대 격리소에 MEMZ가 많아 압박"}
 
-    def test_normal_spectator_view_hides_all_private_info(self) -> None:
-        """일반 관전(reveal=False)에서 손패, 전달 카드, 익스플로잇 상세, AI 판단 근거가 숨겨지는지 검증."""
+    def test_spectator_view_always_reveals_hands_transfer_and_hides_ai_reasons(self) -> None:
+        """블록 11: 관전 뷰는 비공개 옵션 없이 항상 손패·전달 카드·익스플로잇을 공개하고 실시간 ai_reasons는 포함하지 않는다."""
         self.game.play(self.active, self.card.id, self.receiver, Virus.MEMZ)
         view = spectator_view(self.game, reveal=False, ai_reasons=self.ai_reasons)
 
         self.assertNotIn("ai_reasons", view)
-        self.assertNotIn("hand", view)
-        self.assertIsNotNone(view["transfer"])
-        self.assertIsNone(view["transfer"]["card"])
-
-        for p in view["players"]:
-            self.assertNotIn("hand", p)
-            self.assertNotIn("exploit", p)
-            self.assertIn("hand_count", p)
-            self.assertIn("has_exploit", p)
-
-        # JSON 직렬화 문자열에도 전달 중인 카드의 실제 id가 없어야 함
-        dumped = json.dumps(view)
-        self.assertNotIn(f'"id": {self.card.id}', dumped)
-        self.assertNotIn("상대 격리소에 MEMZ가 많아 압박", dumped)
-
-    def test_normal_spectator_view_after_peek_still_hides_card(self) -> None:
-        """우회 1단계(peek) 직후에도 일반 관전(reveal=False)에는 전달 카드가 노출되지 않는지 검증."""
-        self.game.play(self.active, self.card.id, self.receiver, Virus.MEMZ)
-        events = self.game.peek(self.receiver)
-
-        # 수신자 본인 view에는 카드가 보이지만 일반 관전자 view에는 여전히 None이어야 함
-        receiver_view = self.game.view(self.receiver)
-        self.assertIsNotNone(receiver_view["transfer"]["card"])
-
-        spec_view = spectator_view(self.game, reveal=False, ai_reasons=self.ai_reasons)
-        self.assertIsNone(spec_view["transfer"]["card"])
-
-        # CARD_PEEKED 이벤트는 일반 관전에게 차단되고 전체 공개 관전에게만 허용됨
-        peek_events = [e for e in events if e.kind == "CARD_PEEKED"]
-        self.assertEqual(len(peek_events), 1)
-        self.assertFalse(event_visible_to_spectator(peek_events[0], reveal=False))
-        self.assertTrue(event_visible_to_spectator(peek_events[0], reveal=True))
-
-    def test_full_reveal_spectator_view_includes_everything(self) -> None:
-        """전체 공개 관전(reveal=True)에서 모든 손패, 전달 카드, 익스플로잇, AI 판단 근거가 포함되는지 검증."""
-        self.game.play(self.active, self.card.id, self.receiver, Virus.WANNACRY)
-        view = spectator_view(self.game, reveal=True, ai_reasons=self.ai_reasons)
-
         self.assertIsNotNone(view["transfer"]["card"])
         self.assertEqual(view["transfer"]["card"]["id"], self.card.id)
-        self.assertEqual(view["ai_reasons"][self.active], "상대 격리소에 MEMZ가 많아 압박")
+        self.assertEqual(view["transfer"]["verdict_badge"], "TRUTH" if self.card.virus == Virus.MEMZ else "BLUFF")
 
         for p in view["players"]:
             self.assertIn("hand", p)
@@ -76,18 +37,28 @@ class TestAiSpectate(unittest.TestCase):
             self.assertIn("exploit", p)
         self.assertEqual(view["players"][0]["exploit"]["kind"], "FIREWALL")
 
-    def test_event_visibility_and_can_reveal_guard(self) -> None:
-        """비공개 이벤트 차단 및 인간 참가자 유무에 따른 전체 공개 허용 규칙 검증."""
+    def test_spectator_view_after_peek_keeps_card_and_events_visible(self) -> None:
+        """우회 1단계(peek) 직후에도 관전자는 전달 카드와 PEEK 이벤트를 계속 볼 수 있다."""
+        self.game.play(self.active, self.card.id, self.receiver, Virus.MEMZ)
+        events = self.game.peek(self.receiver)
+
+        spec_view = spectator_view(self.game, ai_reasons=self.ai_reasons)
+        self.assertEqual(spec_view["transfer"]["card"]["id"], self.card.id)
+        self.assertNotIn("ai_reasons", spec_view)
+
+        peek_events = [e for e in events if e.kind == "CARD_PEEKED"]
+        self.assertEqual(len(peek_events), 1)
+        self.assertTrue(event_visible_to_spectator(peek_events[0], reveal=False))
+        self.assertTrue(event_visible_to_spectator(peek_events[0], reveal=True))
+
+    def test_event_visibility_and_can_reveal_always_open(self) -> None:
+        """관전 이벤트 및 can_reveal_to_spectators는 사람 참가자·방 옵션과 무관하게 항상 공개를 반환한다."""
         pub_evt = Event("CARD_GIVEN", {"sender": 0, "receiver": 1}, visible_to=None)
         priv_evt = Event("EXPLOIT_RECEIVED", {"exploit": {"id": 1, "kind": "HOTFIX"}}, visible_to=frozenset({0}))
 
-        self.assertTrue(event_visible_to_spectator(pub_evt, reveal=False))
-        self.assertFalse(event_visible_to_spectator(priv_evt, reveal=False))
-        self.assertTrue(event_visible_to_spectator(priv_evt, reveal=True))
-
-        # 인간 플레이어가 1명이라도 있으면 전체 공개 불가
-        self.assertFalse(can_reveal_to_spectators(human_player_count=1, reveal_requested=True))
-        self.assertFalse(can_reveal_to_spectators(human_player_count=0, reveal_requested=False))
+        self.assertTrue(event_visible_to_spectator(pub_evt))
+        self.assertTrue(event_visible_to_spectator(priv_evt))
+        self.assertTrue(can_reveal_to_spectators(human_player_count=1, reveal_requested=False))
         self.assertTrue(can_reveal_to_spectators(human_player_count=0, reveal_requested=True))
 
 

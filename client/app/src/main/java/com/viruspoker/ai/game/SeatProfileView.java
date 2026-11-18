@@ -241,8 +241,8 @@ public final class SeatProfileView extends LinearLayout {
             if (scale != lastFrameScale) {
                 lastFrameScale = scale;
                 // pixel_panel_digital_blue.png 테두리(상하 브래킷 6px, 좌우 5px)와 글자가 겹쳐 잘리지 않게 여백 확보
-                int hPad = Math.max(dp(9), scale * 7 + dp(2));
-                int vPad = Math.max(dp(6), scale * 7 + dp(2));
+                int hPad = Math.max(dp(11), scale * 9 + dp(4));
+                int vPad = Math.max(dp(8), scale * 8 + dp(3));
                 bubble.setPadding(hPad, vPad, hPad, vPad);
                 bubble.setLineSpacing(dp(1), 1f);
             }

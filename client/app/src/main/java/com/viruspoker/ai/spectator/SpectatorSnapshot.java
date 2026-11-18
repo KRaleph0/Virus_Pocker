@@ -32,7 +32,7 @@ public final class SpectatorSnapshot {
         JSONArray players = view.getJSONArray("players");
         exploits = new ArrayList<>();
         for (int i = 0; i < players.length(); i++) {
-            JSONObject raw = state.reveal ? players.getJSONObject(i).optJSONObject("exploit") : null;
+            JSONObject raw = players.getJSONObject(i).optJSONObject("exploit");
             Exploit kind = raw == null ? null : Exploit.parse(raw.optString("kind"));
             exploits.add(kind == null ? null : new ExploitCard(raw.getInt("id"), kind));
         }
@@ -49,11 +49,11 @@ public final class SpectatorSnapshot {
         }
         SpectatorStateView.TransferSpectatorView t = state.transfer;
         GameView.TransferView transfer = t == null ? null : new GameView.TransferView(t.sender, t.receiver,
-                t.claim, t.canPass, t.seenBy, state.reveal ? t.card : null);
+                t.claim, t.canPass, t.seenBy, t.card);
         return new GameView(focus, state.phase, state.turn, state.active,
-                state.reveal ? state.players.get(focus).hand : Collections.emptyList(),
+                state.players.get(focus).hand,
                 Collections.unmodifiableList(players), transfer, Collections.emptyList(), state.loser, state.lossReason,
-                new GameView.ExploitState(state.reveal ? exploits.get(focus) : null, false, captcha,
+                new GameView.ExploitState(exploits.get(focus), false, captcha,
                         kinds, banned, null), true);
     }
 

@@ -66,7 +66,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `left_room` | 나간 본인 | 방에서 나감 |
 | `game_event` | 볼 수 있는 사람만 | `kind`, `data` — 연출·로그용 (6장) |
 | `game_state` | 좌석별로 각각 | `seq`, `seats`, `view`, `timer` — 화면은 **항상 이것 기준으로** 다시 그린다 |
-| `spectator_state` | 관전자 전원 | `seq`, `seats`, `view`, `timer`, `reveal`, `ai_reasons?` (8장) |
+| `spectator_state` | 관전자 전원 | `seq`, `seats`, `view`, `timer`, `reveal` (8장) |
 | `error` | 요청자 | `request`(실패한 요청의 type), `message`(사용자에게 보여 줄 한국어 문장). 상태는 바뀌지 않음 |
 
 ### `room`
@@ -82,7 +82,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
   "state": "WAITING",
   "members": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "reconnect_seconds": null, "role": "player"}],
   "ai_seats": [],
-  "reveal_to_spectators": false,
+  "reveal_to_spectators": true,
   "estimated_wait_s": 0.0,
   "last_result": {"loser": "e5f6a7b8", "nickname": "영희", "bot": false, "reason": "SAME_VIRUS"}
 }
@@ -277,7 +277,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `ai_model_probed` | 요청자 | `credential_id`, `model: {key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}` |
 | `room.members[].role` | 방 전원 | `"player"` / `"spectator"` |
 | `room.ai_seats` | 방 전원 | `[{ai_id, nickname, npc_id, npc_name, npc_trait, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner, owner_nickname}]` |
-| `room.reveal_to_spectators` | 방 전원 | `bool` — 방 설정값 (실제 전체 공개는 사람 플레이어가 0명인 판에서만 활성화) |
+| `room.reveal_to_spectators` | 방 전원 | `bool` — 하위 호환용 필드(블록 11부터 항상 `true`, 모든 관전은 전체 공개로 동작) |
 | `room.estimated_wait_s` | 방 전원 | 같은 자격 증명·키를 공유하는 AI 수와 순차 호출 대기 기반 1수당 예상 대기 시간(초) |
 | `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
 | `room.last_result.ai_stats` | 방 전원 | 판 종료 시 NPC 좌석별 통계: `[{seat, ai_id, nickname, npc_id, npc_trait, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
@@ -286,8 +286,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `room.last_result.ai_stats[].model_key`, `icon_key` | 방 전원 | 종료 당시의 모델·브랜드 식별값. 현재 대기실 설정과 별개로 보관 |
 | `room.last_result.ai_stats[].highlight_reason`, `highlight_label` | 방 전원 | 선택적 대표 속마음(판단 근거)과 장면 설명. 블러핑 성공·가짜 선언 적중을 우선하며 없으면 `마지막 속마음`(블록 6 반영). 판 종료 후에만 공개, 한 줄 최대 240자, 근거 없는 대리 행동은 이전 근거 재사용 안 함 |
 | `game_state.seats[i].ai` | 좌석별 / 관전자 | NPC 좌석이면 `{ai_id, nickname, npc_id, npc_name, npc_trait, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner_nickname, status, subtitle, thinking_hint?}`, 사람이면 `null` |
-| `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal`. `reveal == true`(사람 0명 + 전체 공개 설정)일 때만 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`), `ai_reasons: {seat: str}` 포함 |
-| `spectator_state.view.exploit_kinds`, `banned_exploits`, `captcha_armed` | 관전자 | 공개 로테이션 종류·제외 종류·현재 캡차 적용 여부. `reveal`과 무관하게 제공하며, 보유 익스플로잇의 종류·카드 ID 공개 여부는 기존 `reveal` 정책 유지. 이전 서버에서 이 필드가 없으면 빈 목록·`false`로 해석 |
+| `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal` (항상 `true` — 블록 11에서 비공개 관전 옵션 및 `ai_reasons` 노출 폐지). 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`) 포함 |
+| `spectator_state.view.exploit_kinds`, `banned_exploits`, `captcha_armed` | 관전자 | 공개 로테이션 종류·제외 종류·현재 캡차 적용 여부. 보유 익스플로잇의 종류·카드 ID까지 함께 제공. 이전 서버에서 이 필드가 없으면 빈 목록·`false`로 해석 |
 | `ai_notice` | 소유자 본인 | `ai_id`, `kind`, `message` — 오류·한도 도달 상세 안내 |
 | `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, npc_id, npc_trait, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
 

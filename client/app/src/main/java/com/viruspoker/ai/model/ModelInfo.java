@@ -146,62 +146,13 @@ public final class ModelInfo {
     }
 
     /**
-     * 공급자별 기본 사용 한도 프리셋 (서버 {@code LimitPreset.to_dict()} 및 {@code ai_models.presets[]} 대응).
-     */
-    public static final class LimitPreset {
-        public final String key;
-        public final String provider;
-        public final String label;
-        public final int rpm;
-        public final int rpd;
-        public final int perGame;
-        public final int resetUtcHour;
-        public final String description;
-
-        public LimitPreset(
-                String key,
-                String provider,
-                String label,
-                int rpm,
-                int rpd,
-                int perGame,
-                int resetUtcHour,
-                String description
-        ) {
-            this.key = key != null ? key : "custom";
-            this.provider = provider != null ? provider : "all";
-            this.label = label != null ? label : this.key;
-            this.rpm = rpm;
-            this.rpd = rpd;
-            this.perGame = perGame;
-            this.resetUtcHour = resetUtcHour;
-            this.description = description != null ? description : "";
-        }
-
-        public static LimitPreset fromMap(Map<String, Object> map) {
-            return new LimitPreset(
-                    AiJson.str(map, "key", "custom"),
-                    AiJson.str(map, "provider", "all"),
-                    AiJson.str(map, "label", "직접 설정"),
-                    AiJson.intVal(map, "rpm", 10),
-                    AiJson.intVal(map, "rpd", 250),
-                    AiJson.intVal(map, "per_game", 40),
-                    AiJson.intVal(map, "reset_utc_hour", 0),
-                    AiJson.str(map, "description", "")
-            );
-        }
-    }
-
-    /**
-     * 서버의 {@code ai_models} 메시지 응답 전체 ({@code models} + {@code presets}).
+     * 서버의 {@code ai_models} 메시지 응답.
      */
     public static final class CatalogResponse {
         public final List<ModelInfo> models;
-        public final List<LimitPreset> presets;
 
-        public CatalogResponse(List<ModelInfo> models, List<LimitPreset> presets) {
+        public CatalogResponse(List<ModelInfo> models) {
             this.models = Collections.unmodifiableList(new ArrayList<>(models));
-            this.presets = Collections.unmodifiableList(new ArrayList<>(presets));
         }
 
         public static CatalogResponse fromMap(Map<String, Object> map) {
@@ -209,11 +160,7 @@ public final class ModelInfo {
             for (Map<String, Object> m : AiJson.objList(map, "models")) {
                 models.add(ModelInfo.fromMap(m));
             }
-            List<LimitPreset> presets = new ArrayList<>();
-            for (Map<String, Object> p : AiJson.objList(map, "presets")) {
-                presets.add(LimitPreset.fromMap(p));
-            }
-            return new CatalogResponse(models, presets);
+            return new CatalogResponse(models);
         }
 
         public static CatalogResponse fromJson(String json) {

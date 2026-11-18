@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ai_settings_preset_notice">AI Studio 키는 Gemini 3.8 Flash로 연결되며, Vertex AI 서비스 계정은 Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout를 지원합니다. 실제 호출 요금 및 할당량은 각 공급자 정책을 따릅니다.</string>
-    <string name="ai_settings_studio_plan">AI Studio 연결 안내</string>
-    <string name="ai_settings_studio_free">Gemini 3.8 Flash 고정 지원</string>
-    <string name="ai_settings_studio_paid">Gemini 3.8 Flash</string>
+    <string name="ai_settings_preset_notice">AI Studio는 Gemini 3.8 Flash, Vertex AI는 Gemini 3.8 · DeepSeek V4.1 · Llama 4를 지원합니다.</string>
+    <string name="ai_settings_vertex_supported_note">서비스 계정 1개로 Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout를 전환해 사용할 수 있습니다.</string>
 </resources>

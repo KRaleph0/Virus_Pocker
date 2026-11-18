@@ -80,9 +80,9 @@ public final class AiCodexActivity extends AppCompatActivity
 
         LinearLayout scrollBody = new LinearLayout(this);
         scrollBody.setOrientation(LinearLayout.VERTICAL);
-        int padH = dp(16);
-        int padV = dp(12);
-        scrollBody.setPadding(padH, padV, padH, dp(24));
+        int padH = dp(14);
+        int padV = dp(8);
+        scrollBody.setPadding(padH, padV, padH, dp(12));
 
         // 안내 배너
         TextView noticeView = new TextView(this);
@@ -90,21 +90,21 @@ public final class AiCodexActivity extends AppCompatActivity
         noticeView.setTextColor(0xFF8AA4BE);
         noticeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         PixelUi.boldText(noticeView);
-        noticeView.setPadding(0, 0, 0, dp(6));
+        noticeView.setPadding(0, 0, 0, dp(3));
         scrollBody.addView(noticeView);
 
         defaultConnSummaryView = new TextView(this);
         defaultConnSummaryView.setTextColor(0xFFFFD54F);
         defaultConnSummaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         PixelUi.boldText(defaultConnSummaryView);
-        defaultConnSummaryView.setPadding(0, 0, 0, dp(8));
+        defaultConnSummaryView.setPadding(0, 0, 0, dp(4));
         scrollBody.addView(defaultConnSummaryView);
 
         bannerView = new TextView(this);
         bannerView.setVisibility(View.GONE);
         bannerView.setTextColor(0xFFFFCC80);
         bannerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        bannerView.setPadding(0, 0, 0, dp(8));
+        bannerView.setPadding(0, 0, 0, dp(4));
         scrollBody.addView(bannerView);
 
         // 재시도 버튼
@@ -116,9 +116,9 @@ public final class AiCodexActivity extends AppCompatActivity
         TextView sectionModels = new TextView(this);
         sectionModels.setText(R.string.ai_codex_section_models);
         sectionModels.setTextColor(0xFFECEFF1);
-        sectionModels.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        sectionModels.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         PixelUi.boldText(sectionModels);
-        sectionModels.setPadding(0, dp(8), 0, dp(8));
+        sectionModels.setPadding(0, dp(3), 0, dp(5));
         scrollBody.addView(sectionModels);
 
         emptyModelsView = new TextView(this);
@@ -388,11 +388,17 @@ public final class AiCodexActivity extends AppCompatActivity
         // 2. 기본 연결 요약 및 모델 카드 목록 계산·렌더링
         CredentialSummary.WalletResponse walletResp = conn != null ? conn.wallet.getLastWalletResponse() : null;
         int credCount = credentials != null ? credentials.size() : 0;
-        String defaultSummary = "미지정";
+        CredentialSummary.ConnectionOption activeDefault =
+                (walletResp != null && walletResp.defaultConnection != null)
+                        ? walletResp.resolveDefaultConnection(catalog)
+                        : null;
+        String defaultSummary;
         if (walletResp != null && walletResp.defaultConnection != null) {
-            CredentialSummary.ConnectionOption activeDefault = walletResp.resolveDefaultConnection(catalog);
             defaultSummary = activeDefault != null ? activeDefault.chipLabel() : "다시 선택 필요";
+        } else {
+            defaultSummary = "미지정";
         }
+        String defaultModelKey = activeDefault != null ? activeDefault.modelKey : null;
         defaultConnSummaryView.setText("등록된 키: " + credCount + "개  |  기본 AI 모델: " + defaultSummary);
 
         List<AiCodexState.ModelRow> rows = AiCodexState.computeExposedRows(
@@ -408,7 +414,7 @@ public final class AiCodexActivity extends AppCompatActivity
             }
         } else {
             emptyModelsView.setVisibility(View.GONE);
-            renderModelRows(rows);
+            renderModelRows(rows, defaultModelKey);
         }
 
         // 3. 열린 상세 팝업 실시간 동기화
@@ -422,26 +428,25 @@ public final class AiCodexActivity extends AppCompatActivity
         }
     }
 
-    private void renderModelRows(List<AiCodexState.ModelRow> rows) {
-        boolean twoColumns = getResources().getConfiguration().screenWidthDp >= 480;
-        int step = twoColumns ? 2 : 1;
+    private void renderModelRows(List<AiCodexState.ModelRow> rows, String defaultModelKey) {
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        int columns = widthDp >= 580 ? 3 : widthDp >= 440 ? 2 : 1;
         int count = rows.size();
 
-        for (int i = 0; i < count; i += step) {
+        for (int i = 0; i < count; i += columns) {
             LinearLayout rowLayout = new LinearLayout(this);
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.setMargins(0, 0, 0, dp(8));
+            rowLp.setMargins(0, 0, 0, dp(6));
             rowLayout.setLayoutParams(rowLp);
 
-            View card1 = createModelCard(rows.get(i));
-            rowLayout.addView(card1);
-
-            if (twoColumns) {
-                if (i + 1 < count) {
-                    View card2 = createModelCard(rows.get(i + 1));
-                    rowLayout.addView(card2);
+            for (int c = 0; c < columns; c++) {
+                int idx = i + c;
+                if (idx < count) {
+                    AiCodexState.ModelRow item = rows.get(idx);
+                    boolean isDefault = defaultModelKey != null && defaultModelKey.equals(item.model.key);
+                    rowLayout.addView(createModelCard(item, isDefault));
                 } else {
                     View placeholder = new View(this);
                     LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, 1, 1.0f);
@@ -455,10 +460,10 @@ public final class AiCodexActivity extends AppCompatActivity
         }
     }
 
-    private View createModelCard(AiCodexState.ModelRow row) {
+    private View createModelCard(AiCodexState.ModelRow row, boolean isDefault) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f);
         lp.setMargins(dp(4), 0, dp(4), 0);
         card.setLayoutParams(lp);
 
@@ -469,8 +474,8 @@ public final class AiCodexActivity extends AppCompatActivity
         } else {
             card.setBackgroundColor(0xFF14202A);
         }
-        int pad = dp(12);
-        card.setPadding(pad, pad, pad, pad);
+        int pad = dp(9);
+        card.setPadding(pad, dp(8), pad, dp(8));
         card.setClickable(true);
         card.setFocusable(true);
 
@@ -479,35 +484,53 @@ public final class AiCodexActivity extends AppCompatActivity
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        top.addView(AiBrandIcon.view(this, row.model.iconKey), new LinearLayout.LayoutParams(dp(24), dp(24)));
+        top.addView(AiBrandIcon.view(this, row.model.iconKey), new LinearLayout.LayoutParams(dp(22), dp(22)));
 
         TextView labelView = new TextView(this);
         labelView.setText(row.model.label);
         labelView.setTextColor(0xFFFFFFFF);
-        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         PixelUi.boldText(labelView);
-        labelView.setPadding(dp(8), 0, 0, 0);
+        labelView.setPadding(dp(7), 0, 0, 0);
         labelView.setMaxLines(2);
         labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(labelView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         card.addView(top);
 
-        // 공급자 표시명
+        // 공급자 표시명 (Google AI Studio vs Vertex AI 구분 명확화)
         TextView keyView = new TextView(this);
         keyView.setText(formatProviderDisplayName(row.model.provider));
         keyView.setTextColor(0xFF8AA4BE);
         keyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        keyView.setPadding(0, dp(6), 0, dp(6));
+        keyView.setPadding(0, dp(4), 0, dp(4));
+        keyView.setSingleLine(true);
+        keyView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         card.addView(keyView);
 
-        // 상태 배지
+        // 하단 행: 상태 배지 + 기본 모델 태그
+        LinearLayout bottomRow = new LinearLayout(this);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomRow.setGravity(Gravity.CENTER_VERTICAL);
+        bottomRow.setPadding(0, dp(1), 0, 0);
+
         TextView badge = new TextView(this);
         badge.setText(formatModelBadgeText(row));
         badge.setTextColor(formatBadgeColor(row.state));
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         PixelUi.boldText(badge);
-        badge.setPadding(0, dp(2), 0, 0);
-        card.addView(badge);
+        bottomRow.addView(badge, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        if (isDefault) {
+            TextView defaultTag = new TextView(this);
+            defaultTag.setText(R.string.ai_codex_badge_default);
+            defaultTag.setTextColor(0xFFFFD54F);
+            defaultTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            PixelUi.boldText(defaultTag);
+            defaultTag.setPadding(dp(6), 0, 0, 0);
+            bottomRow.addView(defaultTag);
+        }
+
+        card.addView(bottomRow);
 
         card.setOnClickListener(v -> showDetailOverlay(row));
         return card;
@@ -549,9 +572,7 @@ public final class AiCodexActivity extends AppCompatActivity
         TextView details = new TextView(this);
         details.setTextColor(0xFFB0BEC5);
         details.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        boolean needsModelNotice = row.state == AiCodexState.AccessState.NEEDS_MODEL
-                || row.state == AiCodexState.AccessState.PAID_PLAN_REQUIRED
-                || row.state == AiCodexState.AccessState.PRESET_RESTRICTED;
+        boolean needsModelNotice = row.state == AiCodexState.AccessState.NEEDS_MODEL;
         details.setPadding(0, dp(12), 0, needsModelNotice ? dp(6) : dp(12));
         details.setLineSpacing(dp(3), 1.0f);
 
@@ -571,10 +592,7 @@ public final class AiCodexActivity extends AppCompatActivity
             noticeView.setLineSpacing(dp(2), 1.0f);
             noticeView.setPadding(0, 0, 0, dp(12));
             PixelUi.boldText(noticeView);
-            String noticeText = getString(row.state == AiCodexState.AccessState.PAID_PLAN_REQUIRED
-                    ? R.string.ai_codex_detail_argon_notice
-                    : row.state == AiCodexState.AccessState.PRESET_RESTRICTED
-                    ? R.string.ai_codex_detail_free_preset_notice : R.string.ai_codex_detail_model_notice);
+            String noticeText = getString(R.string.ai_codex_detail_model_notice);
             noticeView.setText(getString(R.string.ai_codex_detail_notice_format, noticeText));
             box.addView(noticeView);
         }
@@ -620,10 +638,10 @@ public final class AiCodexActivity extends AppCompatActivity
     private String formatProviderDisplayName(String provider) {
         if (provider == null) return "";
         switch (provider.toLowerCase(Locale.ROOT)) {
-            case "gemini": return "Google AI Studio (Gemini)";
-            case "vertex": return "Google Cloud Vertex AI";
-            case "openai": return "OpenAI";
-            case "anthropic": return "Anthropic";
+            case "gemini": return "Google AI Studio · API 키";
+            case "vertex": return "Vertex AI · 서비스 계정";
+            case "openai": return "OpenAI · API 키";
+            case "anthropic": return "Anthropic · API 키";
             default: return provider;
         }
     }
@@ -635,8 +653,6 @@ public final class AiCodexActivity extends AppCompatActivity
             case LOGIN_REQUIRED: return getString(R.string.ai_codex_status_login_required);
             case WALLET_PENDING: return getString(R.string.ai_codex_status_wallet_pending);
             case NEEDS_MODEL: return getString(R.string.ai_codex_status_needs_model);
-            case PAID_PLAN_REQUIRED: return getString(R.string.ai_codex_status_paid_plan_required);
-            case PRESET_RESTRICTED: return getString(R.string.ai_codex_status_preset_restricted);
             case CREDENTIAL_ERROR: return getString(R.string.ai_codex_status_credential_error);
             case NEEDS_KEY:
             default: return getString(R.string.ai_codex_status_needs_key);
@@ -644,9 +660,6 @@ public final class AiCodexActivity extends AppCompatActivity
     }
 
     private String formatModelBadgeText(AiCodexState.ModelRow row) {
-        if ("vertex".equals(row.model.provider) && row.state == AiCodexState.AccessState.AVAILABLE) {
-            return getString(R.string.ai_codex_status_connected);
-        }
         return formatBadgeText(row.state);
     }
 
@@ -657,9 +670,7 @@ public final class AiCodexActivity extends AppCompatActivity
             case CREDENTIAL_ERROR: return 0xFFE74C3C; // 빨강
             case LOGIN_REQUIRED: return 0xFF3498DB; // 파랑
             case WALLET_PENDING: return 0xFFF39C12; // 주황
-            case NEEDS_MODEL:
-            case PAID_PLAN_REQUIRED:
-            case PRESET_RESTRICTED: return 0xFFF1C40F; // 노랑
+            case NEEDS_MODEL: return 0xFFF1C40F; // 노랑
             case NEEDS_KEY:
             default: return 0xFF90A4AE; // 회색
         }

@@ -2,7 +2,6 @@ package com.viruspoker.ai.session;
 
 import android.content.Context;
 import com.viruspoker.ai.model.AiJson;
-import com.viruspoker.ai.stats.AiStatsStore;
 import com.viruspoker.ai.wallet.AiWalletManager;
 import com.viruspoker.net.ServerConnection;
 import org.json.JSONObject;
@@ -15,13 +14,11 @@ public final class AiConnection implements ServerConnection.Listener {
     public final AiWalletManager wallet;
     public final AiSession session;
     public final com.viruspoker.ai.result.AiResultStore results = new com.viruspoker.ai.result.AiResultStore();
-    public final AiStatsStore statsStore;
 
     private AiConnection(Context context, ServerConnection connection) {
         Context appCtx = context.getApplicationContext();
         wallet = AiWalletManager.getInstance(appCtx);
         session = new AiSession(wallet, connection::sendJson);
-        statsStore = AiStatsStore.getInstance(appCtx);
         connection.addListener(this);
     }
 
@@ -51,9 +48,6 @@ public final class AiConnection implements ServerConnection.Listener {
         if ("room".equals(type) || "ai_usage".equals(type) || "welcome".equals(type) || "left_room".equals(type)) {
             Map<String, Object> map = AiJson.parseObject(message.toString());
             results.receive(type, map);
-            if ("room".equals(type)) {
-                statsStore.recordResultIfEligible(map);
-            }
         }
         if ("welcome".equals(type)) {
             JSONObject account = message.optJSONObject("account");

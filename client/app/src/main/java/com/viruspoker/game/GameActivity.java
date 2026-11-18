@@ -153,6 +153,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private InGamePresentation presentation;
     private boolean foreground;
     private SpectatorSnapshot spectatorFrame;
+    private View rotationBanner;
+    private final Runnable hideRotationBanner = this::dismissRotationBanner;
 
     /** 화면 크기 변경(recreate) 시 혼자 하기 대국·로그·대사를 보존하는 뷰모델. */
     public static final class RetainedHost extends ViewModel {
@@ -167,6 +169,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         boolean rotationShown;
         Exploit exploitMode;
         int hotfixCardId = -1;
+        int followSeat = -1;
         boolean restoreSaved;
 
         @Override
@@ -286,45 +289,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             else if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
         if (isSpectator()) {
             btnTalk.setText(R.string.spectator_menu);
-            // 관전 속마음은 본문 전체를 줄바꿈한다. 긴 내용은 스크롤해 테이블을 밀어 올리지 않는다.
-            hintText.setBackground(null);
-            hintText.setPadding(0, 0, 0, 0);
-            hintText.setMaxLines(Integer.MAX_VALUE);
-            hintText.setEllipsize(null);
-            hintText.setGravity(android.view.Gravity.START);
-            hintText.setTextSize(12);
-            hintText.setIncludeFontPadding(false);
-            android.view.ViewGroup hintParent = (android.view.ViewGroup) hintText.getParent();
-            int hintIndex = hintParent.indexOfChild(hintText);
-            hintParent.removeView(hintText);
-            android.widget.ScrollView thoughtScroll = new android.widget.ScrollView(this) {
-                @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-                    super.onSizeChanged(w, h, oldw, oldh);
-                    // 좌석 말풍선용 부모의 clipChildren=false와 별개로 스크롤 본문 영역을 지킨다.
-                    setClipBounds(new android.graphics.Rect(0, 0, w, h));
-                }
-                @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                    int limit = hintText.getLineHeight() * 2 + hintText.getCompoundPaddingTop()
-                            + hintText.getCompoundPaddingBottom();
-                    super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST));
-                    android.text.Layout textLayout = hintText.getLayout();
-                    if (textLayout != null && textLayout.getLineCount() > 2) {
-                        int twoLines = textLayout.getLineTop(2) + hintText.getCompoundPaddingTop()
-                                + hintText.getCompoundPaddingBottom();
-                        setMeasuredDimension(getMeasuredWidth(), Math.min(getMeasuredHeight(), twoLines));
-                    }
-                }
-            };
-            thoughtScroll.setScrollbarFadingEnabled(false);
-            thoughtScroll.addView(hintText, new android.widget.FrameLayout.LayoutParams(-1, -2));
-            hintParent.addView(thoughtScroll, hintIndex, new android.widget.LinearLayout.LayoutParams(-1, -2));
-            hintText.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
         }
         View btnSettings = findViewById(R.id.btnGameSettings);
         PixelUi.apply(btnSettings, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnSettings.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
         btnSettings.setOnClickListener(v -> showSettings());
-        btnSettings.setVisibility(isSpectator() ? View.GONE : View.VISIBLE);  // 관전은 관전 메뉴가 있다
+        btnSettings.setVisibility(View.VISIBLE);
         applyPixelUi();
 
         findViewById(R.id.btnTrust).setOnClickListener(v -> send(Action.declare(true)));
@@ -373,8 +343,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     // ---- 온라인 게임 ----
 
-    /** 공개 해제·시점 변경·화면 중단 시 이전 시점의 화면과 연출을 함께 폐기한다. */
+    /** 시점 변경·화면 중단 시 이전 시점의 화면과 연출을 함께 폐기한다. */
     private void clearSpectatorScene() {
+        dismissRotationBanner();
         fx.cancel();
         frames.clear(); pendingEvents.clear(); playing = null;
         view = null; spectatorFrame = null; seatInfos = null; timer = null;
@@ -458,6 +429,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         client = isSpectator() ? new SpectatorGameClient(new SpectatorSocket(ServerConnection.get(this)),
                 this::clearSpectatorScene) : new RemoteGameClient(ServerConnection.get(this));
         client.setListener(this);
+        if (isSpectator() && host.followSeat >= 0) {
+            ((SpectatorGameClient) client).presetFollow(host.followSeat);
+            host.followSeat = -1;
+        }
         if (!isSpectator()) client.start();
     }
 
@@ -557,6 +532,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         host.rotationShown = rotationShown;
         host.exploitMode = exploitMode;
         host.hotfixCardId = hotfixCardId;
+        host.followSeat = isSpectator() && view != null ? view.you : -1;
         host.restoreSaved = true;
     }
 
@@ -603,6 +579,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     protected void onDestroy() {
+        dismissRotationBanner();
         boolean keepLocal = !isFinishing() && client instanceof LocalGameClient;
         if (myTurnPulse != null) myTurnPulse.cancel();
         if (online) ServerConnection.get(this).removeListener(this);
@@ -624,6 +601,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override protected void onStop() {
         foreground = false;
+        dismissRotationBanner();
         if (isSpectator()) client.close();
         else flushFrames();  // 플레이 화면이 안 보이는 동안의 연출은 건너뛴다
         handler.removeCallbacks(timerTick);
@@ -966,7 +944,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             }
             if (!isSpectator() && !rotationShown && v.exploits.enabled()) {
                 rotationShown = true;
-                showRotation(v.exploits);
+                if (online) showRotationBanner(v.exploits);
+                else showRotation(v.exploits);
             }
         }
         if (tutorial != null) tutorial.onFrame(f.events);
@@ -1254,8 +1233,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             transferCard.setVisibility(View.VISIBLE);
             if (t.card != null) transferCard.showFront(t.card);
             else transferCard.showBack();
-            if (isSpectator() && spectatorFrame != null && spectatorFrame.state.reveal
-                    && spectatorFrame.state.transfer != null) {
+            if (isSpectator() && spectatorFrame != null && spectatorFrame.state.transfer != null) {
                 String verdict = spectatorFrame.state.transfer.formattedVerdictBadge();
                 if (verdict != null) {
                     resultText.setVisibility(View.VISIBLE);
@@ -1330,14 +1308,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         if (me.distinctKinds() == Virus.values().length - 1) warnings.add("7종 — 하이랜더 주의!");
         myWarning.setText(String.join("  ", warnings));
-        // 관전은 긴 속마음 공간을 확보한다. 실제 위험 경고가 있으면 다시 표시한다.
-        if (isSpectator()) myWarning.setVisibility(warnings.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void renderHand(GameView v) {
-        if (isSpectator() && (spectatorFrame == null || !spectatorFrame.state.reveal)) {
-            handView.setHiddenHand(v.me().handCount); return;
-        }
         List<Card> hand = new ArrayList<>(v.hand);
         hand.sort(Comparator.comparing((Card c) -> c.virus).thenComparingInt(c -> c.id));
         handView.setHand(hand, selectedCardId, v.canPlay());
@@ -1354,12 +1327,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private String hint(GameView v) {
         if (v.phase == Phase.GAME_OVER) return "게임 종료";
-        if (isSpectator()) {
-            if (spectatorFrame == null || !spectatorFrame.state.reveal) return getString(R.string.spectator_hidden);
-            String reason = spectatorFrame.state.reasonForSeat(v.you);
-            return reason == null ? getString(R.string.spectator_follow_help)
-                    : getString(R.string.spectator_thought_short, reason);
-        }
+        if (isSpectator()) return getString(R.string.spectator_follow_help);
         if (v.mustChooseExploit()) return "남길 익스플로잇을 고르세요";
         if (exploitMode == Exploit.FORCE_QUIT) return "강제종료: 턴을 넘길 상대를 고르세요";
         if (exploitMode == Exploit.HOTFIX) return "핫픽스: 떠넘길 상대를 고르세요";
@@ -1669,11 +1637,141 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 }));
     }
 
-    /** 판 시작 안내: 이번 판에 쓰는 익스플로잇과 로테이션으로 빠진 종류. */
+    /** 혼자 하기 판 시작 안내: 이번 판에 쓰는 익스플로잇과 로테이션으로 빠진 종류. */
     private void showRotation(GameView.ExploitState ex) {
         overlay.show(GameOverlay.Banner.GREEN, "이번 판 익스플로잇", null,
                 rotationText(ex) + "\n\n격리소에 카드가 2장 쌓일 때마다 1장 (최대 1장 보유)\n자기 턴에 1장까지 쓸 수 있습니다",
                 true, new GameOverlay.Choice("확인", PixelUi.Tone.BLUE, null));
+    }
+
+    /** 온라인 판 시작 안내: 진행을 막지 않고 이번 판 익스플로잇 카드를 상단 배너로 보여 준다. */
+    private void showRotationBanner(GameView.ExploitState ex) {
+        dismissRotationBanner();
+        ConstraintLayout root = findViewById(R.id.gameRoot);
+        if (root == null || ex == null) return;
+
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        banner.setClickable(true);
+        banner.setOnClickListener(v -> dismissRotationBanner());
+        if (!PixelUi.apply(banner, PixelUi.panel(getResources(), PixelUi.PanelTone.BLUE))) {
+            banner.setBackgroundColor(0xEE14261E);
+        }
+        int padH = Math.round(dp(12));
+        int padV = Math.round(dp(8));
+        banner.setPadding(padH, padV, padH, padV);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("◆ 이번 판 익스플로잇");
+        title.setTextColor(0xFF69F0AE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        title.setIncludeFontPadding(false);
+        PixelUi.boldText(title);
+        header.addView(title);
+
+        TextView closeHint = new TextView(this);
+        closeHint.setText(" · 탭하여 닫기");
+        closeHint.setTextColor(0xFFB0BEC5);
+        closeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        closeHint.setIncludeFontPadding(false);
+        header.addView(closeHint);
+        banner.addView(header);
+
+        LinearLayout cardsRow = new LinearLayout(this);
+        cardsRow.setOrientation(LinearLayout.HORIZONTAL);
+        cardsRow.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = Math.round(dp(6));
+        int cardW = Math.round(dp(40));
+        int cardH = Math.round(dp(56));
+        int slotMargin = Math.round(dp(5));
+        for (Exploit kind : ex.kinds) {
+            LinearLayout slot = new LinearLayout(this);
+            slot.setOrientation(LinearLayout.VERTICAL);
+            slot.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slotLp.leftMargin = slotMargin;
+            slotLp.rightMargin = slotMargin;
+
+            CardView cv = new CardView(this);
+            cv.showExploit(kind);
+            slot.addView(cv, new LinearLayout.LayoutParams(cardW, cardH));
+
+            TextView label = new TextView(this);
+            label.setText(kind.displayName);
+            label.setTextColor(0xFFFFFFFF);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            label.setIncludeFontPadding(false);
+            label.setGravity(android.view.Gravity.CENTER);
+            PixelUi.boldText(label);
+            LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lblLp.topMargin = Math.round(dp(3));
+            slot.addView(label, lblLp);
+
+            cardsRow.addView(slot, slotLp);
+        }
+        banner.addView(cardsRow, rowLp);
+
+        if (!ex.banned.isEmpty()) {
+            StringBuilder banned = new StringBuilder("제외: ");
+            for (int i = 0; i < ex.banned.size(); i++) {
+                banned.append(i == 0 ? "" : ", ").append(ex.banned.get(i).displayName);
+            }
+            TextView bannedView = new TextView(this);
+            bannedView.setText(banned.toString());
+            bannedView.setTextColor(0xFFB0BEC5);
+            bannedView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            bannedView.setIncludeFontPadding(false);
+            bannedView.setGravity(android.view.Gravity.CENTER);
+            LinearLayout.LayoutParams banLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            banLp.topMargin = Math.round(dp(4));
+            banner.addView(bannedView, banLp);
+        }
+
+        ConstraintLayout.LayoutParams bannerLp = new ConstraintLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bannerLp.topToTop = R.id.safeArea;
+        bannerLp.bottomToBottom = R.id.safeArea;
+        bannerLp.startToStart = R.id.safeArea;
+        bannerLp.endToEnd = R.id.safeArea;
+        bannerLp.verticalBias = 0.44f;
+        banner.setElevation(dp(12));
+        root.addView(banner, bannerLp);
+        rotationBanner = banner;
+        handler.postDelayed(hideRotationBanner, 4500L);
+
+        StringBuilder entry = new StringBuilder("이번 판 익스플로잇: ");
+        for (int i = 0; i < ex.kinds.size(); i++) {
+            entry.append(i == 0 ? "" : ", ").append(ex.kinds.get(i).displayName);
+        }
+        if (!ex.banned.isEmpty()) {
+            entry.append(" (제외: ");
+            for (int i = 0; i < ex.banned.size(); i++) {
+                entry.append(i == 0 ? "" : ", ").append(ex.banned.get(i).displayName);
+            }
+            entry.append(")");
+        }
+        String line = entry.toString();
+        log.addLast(line);
+        while (log.size() > MAX_LOG_LINES) log.removeFirst();
+        if (logText != null && log.size() == 1) logText.setText("▶ " + line);
+    }
+
+    private void dismissRotationBanner() {
+        handler.removeCallbacks(hideRotationBanner);
+        if (rotationBanner != null) {
+            ViewGroup parent = (ViewGroup) rotationBanner.getParent();
+            if (parent != null) parent.removeView(rotationBanner);
+            rotationBanner = null;
+        }
     }
 
     private static String rotationText(GameView.ExploitState ex) {
@@ -1718,20 +1816,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 }
             }
         }
-        if (isSpectator() && spectatorFrame != null) {
-            if (spectatorFrame.state.reveal) {
-                sb.append("\n\n손패: ");
-                int itemIndex = 0;
-                for (Map.Entry<Virus, List<Card>> group : com.viruspoker.ai.spectator.SpectatorCards.grouped(
-                        spectatorFrame.state.players.get(id).hand).entrySet()) {
-                    if (itemIndex > 0) sb.append(itemIndex % 3 == 0 ? "\n" : " · ");
-                    sb.append(group.getKey().displayName).append(" × ").append(group.getValue().size());
-                    itemIndex++;
-                }
-                if (itemIndex == 0) sb.append("(없음)");
-                String reason = spectatorFrame.state.reasonForSeat(id);
-                sb.append("\n\n최근 속마음: ").append(reason == null ? "아직 없음" : reason);
-            } else sb.append("\n\n").append(getString(R.string.spectator_hidden));
+        if (isSpectator() && spectatorFrame != null
+                && id >= 0 && id < spectatorFrame.state.players.size()) {
+            sb.append("\n\n손패: ");
+            int itemIndex = 0;
+            for (Map.Entry<Virus, List<Card>> group : com.viruspoker.ai.spectator.SpectatorCards.grouped(
+                    spectatorFrame.state.players.get(id).hand).entrySet()) {
+                if (itemIndex > 0) sb.append(itemIndex % 3 == 0 ? "\n" : " · ");
+                sb.append(group.getKey().displayName).append(" × ").append(group.getValue().size());
+                itemIndex++;
+            }
+            if (itemIndex == 0) sb.append("(없음)");
         }
         overlay.show(GameOverlay.Banner.NONE, null, nameOf(id), sb.toString().trim(), true,
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
@@ -1765,7 +1860,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             return;
         }
         String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
-        if (isSpectator()) line = (spectatorFrame != null && spectatorFrame.state.reveal ? "전체 공개 관전 · " : "관전 · ") + line;
+        if (isSpectator()) line = "관전 · " + line;
         if (online && timer != null && timer.seat == view.actor() && view.phase != Phase.GAME_OVER && !busy()) {
             line += " · " + nameOf(timer.seat) + " " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
         }

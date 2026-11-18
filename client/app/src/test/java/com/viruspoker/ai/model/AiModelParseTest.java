@@ -36,7 +36,6 @@ public class AiModelParseTest {
 
         ModelInfo.CatalogResponse catalog = ModelInfo.CatalogResponse.fromJson(json);
         assertEquals(4, catalog.models.size());
-        assertEquals(1, catalog.presets.size());
 
         ModelInfo grok = catalog.findByKey("vertex/grok-4.7");
         assertNotNull(grok);
@@ -46,13 +45,6 @@ public class AiModelParseTest {
         assertTrue(grok.supportsReasoning);
         assertFalse(grok.isDynamic);
         assertEquals("flagship", grok.tier);
-
-        ModelInfo.LimitPreset preset = catalog.presets.get(0);
-        assertEquals("gemini_free", preset.key);
-        assertEquals(10, preset.rpm);
-        assertEquals(250, preset.rpd);
-        assertEquals(40, preset.perGame);
-        assertEquals(8, preset.resetUtcHour);
 
         // 서버 icon_key 규격(gpt, deepseek, generic) 일치 확인
         assertEquals("gpt", ModelInfo.fromModelKey("openai/gpt-6.1-sol").iconKey);
@@ -223,7 +215,6 @@ public class AiModelParseTest {
         assertEquals(Virus.WANNACRY, spec.transfer.card.virus);
         assertTrue(spec.transfer.isBluff);
         assertEquals("🔴 블러핑!", spec.transfer.formattedVerdictBadge());
-        assertEquals("상대 검역실에 워너크라이가 2장이라 일러브유로 속여서 넘김", spec.reasonForSeat(0));
     }
 
     @Test

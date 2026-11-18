@@ -96,6 +96,11 @@ final class RoomNpcDialog extends Dialog {
         error = message;
     }
 
+    void setTitleRes(int titleRes) {
+        TextView title = findViewById(R.id.panelTitle);
+        if (title != null) title.setText(titleRes);
+    }
+
     void render(List<ConnectionOption> available, boolean canEdit, boolean hasCredentials, String notice) {
         boolean pending = connection.isPending();
         editable = canEdit && !pending;
