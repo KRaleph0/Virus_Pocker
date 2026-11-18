@@ -29,8 +29,11 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 
 import com.viruspoker.R;
+import com.viruspoker.menu.UiScale;
 import com.viruspoker.ai.game.InGamePresentation;
 import com.viruspoker.ai.game.SeatProfileView;
 import com.viruspoker.ai.game.TableTalkDialog;
@@ -146,9 +149,34 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private SeatProfileView myProfile;
     private Button btnTalk;
     private TableTalkDialog talkDialog;
-    private final InGamePresentation presentation = new InGamePresentation();
+    private RetainedHost host;
+    private InGamePresentation presentation;
     private boolean foreground;
     private SpectatorSnapshot spectatorFrame;
+
+    /** 화면 크기 변경(recreate) 시 혼자 하기 대국·로그·대사를 보존하는 뷰모델. */
+    public static final class RetainedHost extends ViewModel {
+        LocalGameClient localClient;
+        InGamePresentation presentation;
+        final List<String> log = new ArrayList<>();
+        Integer selectedCardId;
+        Card lastRevealed;
+        String revealTitle;
+        String revealResult;
+        boolean revealGood;
+        boolean rotationShown;
+        Exploit exploitMode;
+        int hotfixCardId = -1;
+        boolean restoreSaved;
+
+        @Override
+        protected void onCleared() {
+            if (localClient != null) {
+                localClient.close();
+                localClient = null;
+            }
+        }
+    }
     /** 진입점만 다르고 테이블·연출·배치는 플레이와 관전이 공유한다. */
     protected boolean isSpectator() { return false; }
     private long lastTalkAt = -1500;
@@ -199,6 +227,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        host = new ViewModelProvider(this).get(RetainedHost.class);
+        if (host.presentation == null) host.presentation = new InGamePresentation();
+        presentation = host.presentation;
         setContentView(R.layout.activity_game);
         enterFullscreen();
 
@@ -308,18 +339,29 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         findViewById(R.id.centerPanel).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (b - t != ob - ot) safeArea.post(this::positionSeats);
         });
+        findViewById(R.id.myTurnBadge).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (t != ot || b != ob) syncMyBubbleClearance();
+        });
         findViewById(R.id.myArea).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (t != ot || b != ob) safeArea.post(this::positionSeats);
         });
 
         online = isSpectator() || getIntent().getBooleanExtra(EXTRA_ONLINE, false);
         btnTalk.setVisibility(online ? View.VISIBLE : View.GONE);
+        if (savedInstanceState != null && host.restoreSaved) {
+            restoreRetainedState();
+        }
         if (online) {
             startOnline();
         } else {
-            if (getIntent().getBooleanExtra(EXTRA_TUTORIAL, false)) setUpTutorial();
-            // 좌석을 배치할 수 있도록 화면 크기가 정해진 뒤에 시작
-            safeArea.post(tutorial != null ? this::startTutorial : this::startSolo);
+            boolean isTutorial = getIntent().getBooleanExtra(EXTRA_TUTORIAL, false);
+            if (isTutorial) setUpTutorial();
+            // 좌석을 배치할 수 있도록 화면 크기가 정해진 뒤에 시작 (화면 크기 변경 직후면 진행 중이던 혼자 하기 판을 이어받는다)
+            if (savedInstanceState != null && !isTutorial && host.localClient != null) {
+                resumeRetainedSolo(host.localClient);
+            } else {
+                safeArea.post(tutorial != null ? this::startTutorial : this::startSolo);
+            }
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -341,12 +383,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         presentation.clearTransient(); log.clear(); overlay.hide(); claimPicker.hide();
         transferCard.setScaleX(1f); transferCard.setVisibility(View.INVISIBLE);
         centerInfoCol.setVisibility(View.GONE); claimBadge.setVisibility(View.GONE);
-        centerPanel.setBackground(null); centerPanel.setPadding(0, 0, 0, 0);
+        setCenterDockVisible(false);
         transferLabel.setText(""); resultText.setVisibility(View.GONE);
         actionPanel.setVisibility(View.GONE); exploitSlot.setVisibility(View.GONE);
         handView.setHand(java.util.Collections.emptyList(), null, false);
         hintText.setText(""); myWarning.setText(""); myInfo.setText("");
         myQuarantine.removeAllViews(); myDanger.setLevel(0); myProfile.stopAnimation();
+        myProfile.setTranslationZ(0f);
         myProfile.bind("관전", null, "", "", false);
         for (OpponentView seat : seats.values()) { seat.stopProfileAnimation(); safeArea.removeView(seat); }
         seats.clear(); seatAngles.clear(); logText.setText("▶ 기록");
@@ -463,10 +506,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null));
     }
 
-    /** 인게임 설정(톱니). 혼자 하기는 판을 버려도 되므로 바로 나갈 수 있다. 온라인 나가기는 뒤로 가기 확인을 거친다. */
+    /** 인게임 설정(톱니). 화면 크기 조절과 즉시 항복(진행 중인 참가자)을 제공한다. */
     private void showSettings() {
         List<GameOverlay.Choice> options = new ArrayList<>();
-        if (!online) options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::finish));
+        options.add(new GameOverlay.Choice("화면 크기", PixelUi.Tone.BLUE, this::showUiScale));
+        if (!isSpectator() && tutorial == null && view != null && view.phase != Phase.GAME_OVER) {
+            options.add(new GameOverlay.Choice("항복", PixelUi.Tone.RED, this::confirmSurrender));
+        }
+        if (!online) options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.WHITE, this::finish));
         options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
@@ -474,6 +521,71 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             CardView.setAnimated(this, on);
             redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게
         }));
+    }
+
+    private void showUiScale() {
+        UiScale.showOverlay(this, overlay, this::showSettings, this::saveStateForRecreate);
+    }
+
+    private void confirmSurrender() {
+        if (isSpectator() || tutorial != null || view == null || view.phase == Phase.GAME_OVER) return;
+        overlay.show(GameOverlay.Banner.NONE, null, "정말 항복할까요?",
+                "항복하면 즉시 패배로 판정되고 게임이 종료됩니다.", true,
+                new GameOverlay.Choice("항복", PixelUi.Tone.RED, this::surrenderNow),
+                new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null));
+    }
+
+    private void surrenderNow() {
+        if (isSpectator() || tutorial != null || view == null || view.phase == Phase.GAME_OVER || client == null) {
+            return;
+        }
+        exitExploitMode();
+        claimPicker.hide();
+        flushFrames();
+        client.send(Action.surrender());
+    }
+
+    private void saveStateForRecreate() {
+        if (host == null) return;
+        host.log.clear();
+        host.log.addAll(log);
+        host.selectedCardId = selectedCardId;
+        host.lastRevealed = lastRevealed;
+        host.revealTitle = revealTitle;
+        host.revealResult = revealResult;
+        host.revealGood = revealGood;
+        host.rotationShown = rotationShown;
+        host.exploitMode = exploitMode;
+        host.hotfixCardId = hotfixCardId;
+        host.restoreSaved = true;
+    }
+
+    private void restoreRetainedState() {
+        log.clear();
+        log.addAll(host.log);
+        selectedCardId = host.selectedCardId;
+        lastRevealed = host.lastRevealed;
+        revealTitle = host.revealTitle;
+        revealResult = host.revealResult;
+        revealGood = host.revealGood;
+        rotationShown = host.rotationShown;
+        exploitMode = host.exploitMode;
+        hotfixCardId = host.hotfixCardId;
+        host.restoreSaved = false;
+    }
+
+    private void resumeRetainedSolo(LocalGameClient local) {
+        client = local;
+        Random rng = new Random();
+        local.rebind(this, scheduler, (pid, v) -> overlay.isShowing() ? null : BotBrain.decide(v, rng));
+        overlay.setOnHidden(local::resumeBots);
+        safeArea.post(() -> {
+            if (local.currentView() != null) {
+                onState(local.currentView());
+                flushFrames();
+            }
+            local.resumeBots();
+        });
     }
 
     private static void redrawAll(View v) {
@@ -491,9 +603,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override
     protected void onDestroy() {
+        boolean keepLocal = !isFinishing() && client instanceof LocalGameClient;
         if (myTurnPulse != null) myTurnPulse.cancel();
         if (online) ServerConnection.get(this).removeListener(this);
-        if (client != null) client.close();
+        if (client != null && !keepLocal) client.close();
         scheduler.cancelAll();
         super.onDestroy();
     }
@@ -568,6 +681,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         LocalGameClient local = new LocalGameClient(
                 new LocalGame(numPlayers, exploits ? new LocalGame.Rules() : LocalGame.Rules.noExploits(), rng),
                 (pid, v) -> overlay.isShowing() ? null : BotBrain.decide(v, rng), scheduler);
+        host.localClient = local;
         client = local;
         overlay.setOnHidden(local::resumeBots);
         client.setListener(this);
@@ -665,6 +779,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     /** 새 판을 시작하기 전에 이전 판의 화면·연출을 모두 비운다. */
     private void resetTable() {
+        if (host != null && client == host.localClient) host.localClient = null;
         if (client != null) client.close();
         scheduler.cancelAll();
         fx.cancel();
@@ -684,6 +799,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         for (OpponentView seat : seats.values()) safeArea.removeView(seat);
         seats.clear();
         seatAngles.clear();
+        if (myProfile != null) myProfile.setTranslationZ(0f);
     }
 
     private void send(Action action) {
@@ -867,11 +983,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         int n = view.players.size();
         SeatLayout.SeatSpec spec = SeatLayout.specFor(n);
         int[] angles = SeatLayout.anglesFor(n);
+        myProfile.setPlayerCount(n);
+        myProfile.setSeatAngle(-1);
         for (int k = 0; k < n - 1; k++) {
             int id = (view.you + 1 + k) % n;
             OpponentView seat = new OpponentView(this);
             seat.setId(View.generateViewId());
             seat.setPlayerCount(n);
+            seat.setSeatAngle(angles[k]);
             seat.setOnClickListener(v -> onSeatClick(id));
             safeArea.addView(seat, new ConstraintLayout.LayoutParams(
                     Math.round(dp(spec.outerWidthDp)), ConstraintLayout.LayoutParams.WRAP_CONTENT));
@@ -898,15 +1017,19 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             width = Math.max(width, seat.getMeasuredWidth());
             height = Math.max(height, seat.getMeasuredHeight());
         }
-        int seatH = height > 0 ? height : (int) dp(82);
+        int seatH = height > 0 ? height : (int) dp(78);
         float minSeatTop = dp(24);
-        float myAreaTop = (myArea != null && myArea.getTop() > 0) ? myArea.getTop() : safeH - dp(150);
+        float preferredSeatTop = n >= 3 ? dp(48) : dp(46);
+        float myAreaTop = (myArea != null && myArea.getTop() > 0) ? myArea.getTop() : safeH - dp(148);
         boolean panelVisible = centerPanel != null && centerPanel.getVisibility() == View.VISIBLE;
         float panelH = centerPanel != null && centerPanel.getHeight() > 0
                 ? centerPanel.getHeight() : dp(82);
 
+        float maxPanelBottom = myAreaTop - dp(4);
+        float panelMinTop = SeatLayout.balancedCenterPanelMinTopPx(
+                minSeatTop + seatH + dp(3), preferredSeatTop, seatH, dp(7), panelH, maxPanelBottom);
         float panelTop = SeatLayout.centerPanelTopPx(
-                safeH, 0.44f, panelH, minSeatTop + seatH + dp(3), myAreaTop - dp(3));
+                safeH, 0.44f, panelH, panelMinTop, maxPanelBottom);
         if (tableMat != null) {
             tableMat.setArenaCenterY(safeArea.getTop() + panelTop + panelH * 0.5f);
         }
@@ -917,9 +1040,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             set.setMargin(R.id.centerPanel, ConstraintSet.TOP, Math.round(panelTop));
         }
         if (!seats.isEmpty()) {
-            // 상단 말풍선 공간을 확보하되, 짧은 화면(1.15x)에서는 중앙 패널 위로 당겨 충돌을 막는다.
+            // 상단 말풍선 공간을 확보하되, 짧은 화면에서도 중앙 패널과 겹치지 않게 보정한다.
             float profileTop = SeatLayout.profileTopPx(center.getTop(), panelTop, panelVisible,
-                    seatH, dp(46), minSeatTop, dp(4));
+                    seatH, preferredSeatTop, minSeatTop, dp(4));
             float b = Math.max(0, center.getTop() - seatH / 2f - profileTop);
             float a = Math.max(0, safeW / 2f - Math.max(dp(74), width / 2f) - dp(12));
             float wingFloor = n >= 5 ? Math.min(safeH - dp(92), myAreaTop + dp(12)) : myAreaTop;
@@ -1060,11 +1183,22 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     live ? presentation.hint(id) : "", live && presentation.thinking(id));
         }
         SeatInfo mine = seatInfo(view.you);
+        String mySpeech = speechVisible ? presentation.speech(view.you, now) : "";
+        String myHint = isSpectator() && live ? presentation.hint(view.you) : "";
+        myProfile.setTranslationZ((!mySpeech.isEmpty() || !myHint.isEmpty()) ? dp(8) : 0f);
+        syncMyBubbleClearance();
         myProfile.bind(isSpectator() ? nameOf(view.you) + " · 관전" : mine == null ? "나" : mine.nickname + " · 나", mine,
-                speechVisible ? presentation.speech(view.you, now) : "",
-                isSpectator() && live ? presentation.hint(view.you) : "",
+                mySpeech, myHint,
                 isSpectator() && live && presentation.thinking(view.you));
         btnTalk.setEnabled(isSpectator() || (online && live && now - lastTalkAt >= 1500));
+    }
+
+    private void syncMyBubbleClearance() {
+        if (myProfile == null || myTurnBadge == null) return;
+        int clearance = myTurnBadge.getVisibility() == View.VISIBLE
+                ? (myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : Math.round(dp(26))) + Math.round(dp(4))
+                : Math.round(dp(2));
+        myProfile.setBubbleBottomClearancePx(clearance);
     }
 
     private void showTalk() {
@@ -1089,8 +1223,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
         if (t != null) {
             centerInfoCol.setVisibility(View.VISIBLE);
-            centerPanel.setBackgroundResource(R.drawable.bg_center_clash_dock);
-            centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
+            setCenterDockVisible(true);
 
             SpannableStringBuilder route = new SpannableStringBuilder();
             route.append(nameOf(t.sender));
@@ -1132,8 +1265,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             }
         } else if (lastRevealed != null) {
             centerInfoCol.setVisibility(View.VISIBLE);
-            centerPanel.setBackgroundResource(R.drawable.bg_center_clash_dock);
-            centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
+            setCenterDockVisible(true);
             transferLabel.setText(revealTitle);
             claimBadge.setVisibility(View.GONE);
             transferCard.setVisibility(View.VISIBLE);
@@ -1144,11 +1276,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         } else {
             centerInfoCol.setVisibility(View.GONE);
             claimBadge.setVisibility(View.GONE);
-            centerPanel.setBackground(null);
-            centerPanel.setPadding(0, 0, 0, 0);
+            setCenterDockVisible(false);
             transferLabel.setText("");
             transferCard.setVisibility(View.INVISIBLE);
         }
+    }
+
+    /** 중앙 도크 배경만 전환하고 상하 여백은 고정해 판정 UI 출현 시 높이가 변하지 않게 한다. */
+    private void setCenterDockVisible(boolean visible) {
+        if (visible) centerPanel.setBackgroundResource(R.drawable.bg_center_clash_dock);
+        else centerPanel.setBackground(null);
+        centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
     }
 
     /** text가 null이면 숨긴다. */
@@ -1157,6 +1295,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             if (myTurnPulse != null) myTurnPulse.cancel();
             myTurnPulse = null;
             myTurnBadge.setVisibility(View.GONE);
+            syncMyBubbleClearance();
             return;
         }
         myTurnBadge.setText(text);
@@ -1170,6 +1309,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
             myTurnPulse.start();
         }
+        syncMyBubbleClearance();
     }
 
     private void renderMe(GameView v) {

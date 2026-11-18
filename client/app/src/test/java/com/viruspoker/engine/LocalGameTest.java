@@ -303,4 +303,18 @@ public class LocalGameTest {
         assertEquals(Phase.PLAY, g.phase());
         assertEquals(Exploit.CAPTCHA, g.view(a).exploits.mine.kind);
     }
+
+    @Test
+    public void surrenderEndsGameImmediatelyEvenOffTurn() {
+        LocalGame g = new LocalGame(3, new Random(16));
+        int offTurn = (g.currentActor() + 1) % 3;
+        List<GameEvent> ev = g.surrender(offTurn);
+        assertEquals(Phase.GAME_OVER, g.phase());
+        assertEquals(Integer.valueOf(offTurn), g.view(0).loser);
+        assertEquals("SURRENDER", g.view(0).lossReason);
+        assertEquals(1, ev.size());
+        assertEquals("GAME_OVER", ev.get(0).kind);
+        assertEquals("항복", com.viruspoker.game.EventText.lossReason("SURRENDER"));
+        assertThrows(IllegalActionException.class, () -> g.surrender(0));
+    }
 }

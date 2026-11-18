@@ -7,11 +7,20 @@ import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 
+import com.viruspoker.game.GameActivity;
+import com.viruspoker.game.GameOverlay;
+import com.viruspoker.game.PixelUi;
+
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 화면 크기 설정 (작게 / 보통 / 크게): 앱 전체의 dp 배율을 바꿔 글자·버튼·카드·좌석을 한꺼번에 키우거나 줄인다.
  * 화면이 만들어지기 전(onCreate 안, setContentView 전)에 배율을 적용하므로, 바꾼 값은 다음에 열리는 화면부터 보인다.
  */
 public final class UiScale implements Application.ActivityLifecycleCallbacks {
+    private static final float GAME_LARGE_FACTOR = 1.09f;
+
     public enum Size {
         SMALL("작게", 0.85f), NORMAL("보통", 1f), LARGE("크게", 1.15f);
 
@@ -38,26 +47,59 @@ public final class UiScale implements Application.ActivityLifecycleCallbacks {
 
     public static void set(Context context, Size size) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, size.name()).apply();
-        apply(context.getApplicationContext().getResources(), size);
+        applyFactor(context.getApplicationContext().getResources(), size.factor);
+    }
+
+    /** 고정 16:9 인게임 테이블 화면에 적용할 실효 배율. */
+    public static float gameFactorFor(Size size) {
+        return size == Size.LARGE ? GAME_LARGE_FACTOR : size.factor;
+    }
+
+    /** Activity 성격(고정 16:9 테이블 여부)에 맞는 실효 배율을 돌려준다. */
+    static float effectiveFactor(Activity activity, Size size) {
+        return activity instanceof GameActivity ? gameFactorFor(size) : size.factor;
+    }
+
+    /** 메인·인게임 설정 톱니바퀴에서 공용으로 띄우는 화면 크기 선택 창. */
+    public static void showOverlay(Activity activity, GameOverlay overlay,
+            Runnable onBack, Runnable beforeRecreate) {
+        Size now = get(activity);
+        List<GameOverlay.Choice> options = new ArrayList<>();
+        for (Size size : Size.values()) {
+            options.add(new GameOverlay.Choice((size == now ? "● " : "") + size.label,
+                    size == now ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE, () -> {
+                        if (size == get(activity)) return;
+                        set(activity, size);
+                        if (beforeRecreate != null) beforeRecreate.run();
+                        activity.recreate();
+                    }));
+        }
+        options.add(new GameOverlay.Choice("뒤로", PixelUi.Tone.WHITE, onBack));
+        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 조절합니다", true,
+                options.toArray(new GameOverlay.Choice[0]));
     }
 
     /** 기기 원래 배율에 설정 배율을 곱해 넣는다. */
     static void apply(Resources res, Size size) {
+        applyFactor(res, size.factor);
+    }
+
+    static void applyFactor(Resources res, float factor) {
         DisplayMetrics sys = Resources.getSystem().getDisplayMetrics();
         DisplayMetrics dm = res.getDisplayMetrics();
-        dm.density = sys.density * size.factor;
-        dm.scaledDensity = sys.scaledDensity * size.factor;
-        dm.densityDpi = Math.round(sys.densityDpi * size.factor);
+        dm.density = sys.density * factor;
+        dm.scaledDensity = sys.scaledDensity * factor;
+        dm.densityDpi = Math.round(sys.densityDpi * factor);
     }
 
     @Override
     public void onActivityPreCreated(Activity activity, Bundle savedInstanceState) {
-        apply(activity.getResources(), get(activity));  // API 29+: super.onCreate보다 먼저
+        applyFactor(activity.getResources(), effectiveFactor(activity, get(activity)));  // API 29+: super.onCreate보다 먼저
     }
 
     @Override
     public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
-        apply(activity.getResources(), get(activity));  // 그보다 낮은 버전 (setContentView 전에 불림)
+        applyFactor(activity.getResources(), effectiveFactor(activity, get(activity)));  // 그보다 낮은 버전 (setContentView 전에 불림)
     }
 
     @Override public void onActivityStarted(Activity activity) { }

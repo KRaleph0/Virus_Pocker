@@ -22,3 +22,4 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 012 | 고정 6인 NPC 대전 상대 전환 및 대기실·인게임 UI 개편 | semplicevita | semplicevita, KRaleph0 | 진행 중 (블록 1~9 완료 · 블록 10~12 예정) |
 | 013 | 인게임 2~6인 적응형 사이버 테이블탑 · 손패 부채꼴 · 격리소 미니 카드화 개편 (블록 9) | semplicevita | semplicevita, KRaleph0 | 완료 |
 | 014 | 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 (블록 10) | semplicevita | semplicevita, KRaleph0 | 요청 |
+| 015 | 인게임 크게 배율 레이아웃·말풍선 개선, 인게임 화면 크기 설정 및 즉시 항복 기능 | semplicevita | semplicevita, KRaleph0 | 완료 |

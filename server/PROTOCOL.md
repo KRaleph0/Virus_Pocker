@@ -50,6 +50,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `pass` | `target`, `claim`, `preset_id?` | 넘기기 2단계: 새 주장으로 넘김 (`peek` 후에만) |
 | `use_exploit` | `target?`, `card_id?` | 익스플로잇 사용 (종류에 따라 필요한 필드가 다름) |
 | `choose_exploit` | `keep_id` | 보유 한도 초과 시 남길 익스플로잇 선택 |
+| `surrender` | — | 항복. 차례와 무관하게 즉시 해당 좌석 패배(`SURRENDER`)로 게임 종료 |
 | `talk` | `preset_id`, `claim?`, `target?` | 인게임 대사 프리셋 발신 (`acted_at`·`seq`는 바뀌지 않음) |
 
 `claim`은 바이러스 이름 문자열: `ILOVEYOU`, `MEMZ`, `BEN_DROWNED`, `YOU_ARE_AN_IDIOT`, `WANNACRY`, `BONZI_BUDDY`, `CIH`, `NO_ESCAPE`
@@ -193,7 +194,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `CARD_PASSED` | `sender`, `receiver`, `claim` | |
 | `CARD_REVEALED` | `player`, `card`, `claim`, `says_true`, `correct` | 검역 판정 |
 | `CARD_QUARANTINED` | `player`, `card` | |
-| `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` |
+| `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` / `SURRENDER` |
 | `AUTO_PLAYED` | `player`, `reason` | 사람 자리를 AI가 대신 둠 — `TIMEOUT`(시간 초과) / `DISCONNECTED`(끊김). 바로 뒤에 실제 행동 이벤트가 이어진다. 나간 자리(AI)의 행동에는 붙지 않음 |
 | `AI_FALLBACK` | `player`, `reason` | LLM AI 참가자를 규칙 봇이 대신 둠 — `AUTH` / `LIMIT` / `MODEL` / `TEMPORARY` / `OUTPUT` / `AI_TIMEOUT` |
 | `AI_REASONING_CHANGED` | `player`, `reasoning`, `persona?`, `persona_label?`, `subtitle?` | 인게임 추론 수준·페르소나 변경 또는 추론 미지원 폴백(`default`) 알림 |

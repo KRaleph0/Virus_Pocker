@@ -190,19 +190,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
 
     /** 화면 크기 (작게 / 보통 / 크게): 고르면 바로 다시 그려 보여 준다. 지금 값은 ● 표시. */
     private void showUiScale() {
-        UiScale.Size now = UiScale.get(this);
-        java.util.List<GameOverlay.Choice> options = new java.util.ArrayList<>();
-        for (UiScale.Size size : UiScale.Size.values()) {
-            options.add(new GameOverlay.Choice((size == now ? "● " : "") + size.label,
-                    size == now ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE, () -> {
-                        if (size == UiScale.get(this)) return;
-                        UiScale.set(this, size);
-                        recreate();
-                    }));
-        }
-        options.add(new GameOverlay.Choice("뒤로", PixelUi.Tone.WHITE, this::showSettings));
-        overlay.show(GameOverlay.Banner.NONE, null, "화면 크기", "글자·버튼·카드 크기를 한꺼번에 조절합니다", true,
-                options.toArray(new GameOverlay.Choice[0]));
+        UiScale.showOverlay(this, overlay, this::showSettings, null);
     }
 
     private void say(String text) {

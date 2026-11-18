@@ -68,6 +68,7 @@ public final class EventText {
             case "SAME_VIRUS": return "같은 바이러스 4장";
             case "HIGHLANDER": return "하이랜더 (8종 수집)";
             case "NO_CARDS": return "낼 카드 없음";
+            case "SURRENDER": return "항복";
             default: return reason;
         }
     }

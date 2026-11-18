@@ -37,6 +37,7 @@ public class OpponentView extends LinearLayout {
     /** 상태 테두리 (차례·응답·대상) — 명패 위에 굵게 덧그린다. */
     private final Glow glow;
     private SeatLayout.SeatSpec spec = SeatLayout.specFor(4);
+    private int seatAngle = -1;
 
     public OpponentView(Context context) {
         super(context);
@@ -47,7 +48,7 @@ public class OpponentView extends LinearLayout {
 
         // 테이블 테두리 위에 놓인 나무 명패 (차례·대상 표시는 Glow가 덧그린다)
         SeatPlateDrawable plate = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
-        setPadding(dp(9), dp(5), dp(9), dp(5) + plate.shadowPx());
+        setPadding(dp(9), dp(4), dp(9), dp(4) + plate.shadowPx());
         setBackground(plate);
 
         glow = new Glow(this, 5, 6);
@@ -117,6 +118,12 @@ public class OpponentView extends LinearLayout {
         handFan.setSpec(spec);
     }
 
+    /** 좌석의 나침반 배치 각도를 프로필 말풍선에 전달해 경계 겹침을 막는다. */
+    public void setSeatAngle(int angle) {
+        this.seatAngle = angle;
+        profile.setSeatAngle(angle);
+    }
+
     /** 비행/흔들림 연출용 손패 팬 앵커 뷰를 돌려준다. */
     public View handAnchor() {
         return handFan;
@@ -158,7 +165,8 @@ public class OpponentView extends LinearLayout {
 
     public void bindProfile(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {
         boolean hasBubble = (speech != null && !speech.isEmpty()) || (hint != null && !hint.isEmpty());
-        setTranslationZ(hasBubble ? dpF(8f) : 0f);
+        float activeZ = (seatAngle == 90 || seatAngle == 270) ? dpF(10f) : dpF(8f);
+        setTranslationZ(hasBubble ? activeZ : 0f);
         profile.bind(displayName, seat, speech, hint, thinking);
     }
 
