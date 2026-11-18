@@ -583,17 +583,14 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         )
 
 
-class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
-    """2-5: 관전자 비공개 정보 보호(사람 참가 판) 및 전체 공개 관전(AI 전용 판)."""
+class TestSpectatorAlwaysOpenAndActionGuard(AiLobbyTestBase):
+    """2-5(블록 11 개편): 비공개 옵션·ai_reasons 폐지 후 관전자 항상 전체 공개 및 행동 차단 검증."""
 
-    def test_human_present_game_never_leaks_private_info_to_spectator(self) -> None:
+    def test_spectator_sees_full_board_without_ai_reasons_even_with_human_player(self) -> None:
         host, _, host_cred = self.connect_with_wallet("사람참가자", self.DEVICE_KEY_A, self.SECRET_GEMINI)
         spec_user = self.lobby.hello("관전자")[0]
 
-        out = self.handle(
-            host,
-            {"type": "create_room", "reveal_to_spectators": True},
-        )
+        out = self.handle(host, {"type": "create_room"})
         code = last(out, host, "room")["code"]
         self.handle(spec_user, {"type": "join_room", "code": code, "role": "spectator"})
 
@@ -611,11 +608,12 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         start_out = self.handle(host, {"type": "start_game"})
         room = self.lobby.rooms[code]
         spec_state = last(start_out, spec_user, "spectator_state")
-        self.assertFalse(spec_state["reveal"])
+        self.assertTrue(spec_state["reveal"])
         self.assertNotIn("ai_reasons", spec_state)
         for p in spec_state["view"]["players"]:
-            self.assertNotIn("hand", p)
-            self.assertNotIn("exploit", p)
+            self.assertIn("hand", p)
+            self.assertEqual(len(p["hand"]), p["hand_count"])
+            self.assertIn("exploit", p)
 
         err_out = self.handle(spec_user, {"type": "peek"})
         self.assertIn("관전자는 행동할 수 없습니다", last(err_out, spec_user, "error")["message"])
@@ -632,12 +630,12 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
                 actor_sid,
                 room.action_seq,
                 play_msg,
-                AiActionNotice(ai_reason="비공개 속마음 노출 금지 테스트"),
+                AiActionNotice(ai_reason="결산용 근거는 관전 상태에 노출하지 않음"),
             )
 
         spec_after_play = last(play_out, spec_user, "spectator_state")
-        self.assertIsNone(spec_after_play["view"]["transfer"]["card"])
-        self.assertNotIn("verdict_badge", spec_after_play["view"]["transfer"])
+        self.assertEqual(spec_after_play["view"]["transfer"]["card"]["id"], card.id)
+        self.assertIn("verdict_badge", spec_after_play["view"]["transfer"])
         self.assertNotIn("ai_reasons", spec_after_play)
 
         recv_sid = room.seats[receiver]
@@ -646,20 +644,16 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         else:
             peek_out = self.lobby.submit_ai_action(recv_sid, room.action_seq, {"type": "peek"})
 
-        self.assertEqual(events(peek_out, spec_user, "CARD_PEEKED"), [])
         spec_after_peek = last(peek_out, spec_user, "spectator_state")
-        self.assertIsNone(spec_after_peek["view"]["transfer"]["card"])
+        self.assertEqual(spec_after_peek["view"]["transfer"]["card"]["id"], card.id)
 
         leave_out = self.handle(spec_user, {"type": "leave_room"})
         self.assertTrue(msgs(leave_out, spec_user, "left_room"))
         self.assertEqual(room.bots, set())
 
-    def test_ai_only_game_with_reveal_shows_hands_verdict_badge_and_ai_reasons(self) -> None:
+    def test_ai_only_game_shows_hands_verdict_badge_without_ai_reasons(self) -> None:
         host, _, host_cred = self.connect_with_wallet("관전방장", self.DEVICE_KEY_A, self.SECRET_GEMINI)
-        out = self.handle(
-            host,
-            {"type": "create_room", "reveal_to_spectators": True},
-        )
+        out = self.handle(host, {"type": "create_room"})
         code = last(out, host, "room")["code"]
         self.handle(host, {"type": "set_role", "role": "spectator"})
         for _ in range(2):
@@ -677,6 +671,7 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         room = self.lobby.rooms[code]
         spec_state = last(start_out, host, "spectator_state")
         self.assertTrue(spec_state["reveal"])
+        self.assertNotIn("ai_reasons", spec_state)
         for p in spec_state["view"]["players"]:
             self.assertIn("hand", p)
             self.assertEqual(len(p["hand"]), p["hand_count"])
@@ -696,7 +691,7 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         self.assertEqual(transfer_view["card"]["id"], card.id)
         self.assertTrue(transfer_view["is_bluff"])
         self.assertEqual(transfer_view["verdict_badge"], "BLUFF")
-        self.assertEqual(spec_after["ai_reasons"][actor], "과감한 블러핑 시도!")
+        self.assertNotIn("ai_reasons", spec_after)
 
 
 class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
