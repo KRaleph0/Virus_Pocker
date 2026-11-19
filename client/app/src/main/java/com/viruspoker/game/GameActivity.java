@@ -127,7 +127,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private TextView statusText;
     /** 익스플로잇 칸 위 내 차례 시계 (마작식 "기본 + 예비"). */
     private TextView turnClock;
-    private final GradientDrawable turnClockBg = new GradientDrawable();
     private int turnClockLastSec = -1;
     private GradientDrawable statusPillBg;
     private View centerPanel;
@@ -260,9 +259,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         myTurnBadge.setOnTouchListener(this::onTurnBadgeTouch);
         statusText = findViewById(R.id.statusText);
         turnClock = findViewById(R.id.turnClock);
-        turnClockBg.setColor(0xCC0B1014);
-        turnClockBg.setCornerRadius(dp(4));
-        turnClock.setBackground(turnClockBg);
+        // 박스 없이 글자만: 테이블 위에서도 읽히게 진한 그림자를 깐다
+        turnClock.setShadowLayer(dp(3), 0f, dp(1), 0xE6000000);
         PixelUi.boldText(turnClock);
         if (statusText.getBackground() != null) {
             statusPillBg = (GradientDrawable) statusText.getBackground().mutate();
@@ -1989,7 +1987,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     }
 
     /**
-     * 마작식 시계: 기본 시간은 크게 흰색, 예비 시간은 "+ N"으로 작게 금색. 아래 줄에 자동 스킵까지 남은 총 시간.
+     * 마작식 시계: 기본 시간은 크게 흰색, 예비 시간은 "+ N"으로 작게 금색.
      * 기본이 다 떨어지면 예비만 금색으로 세고, 마지막 5초는 빨갛게 매초 튄다.
      */
     private void renderTurnClock(boolean show) {
@@ -2018,12 +2016,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             appendSpan(sb, " + ", new ForegroundColorSpan(0x66FFFFFF), new RelativeSizeSpan(0.6f));
             appendSpan(sb, String.valueOf(reserve), new ForegroundColorSpan(mainColor));
         }
-        // 아래 줄: 이 시간이 다 지나면 턴이 자동으로 넘어간다
-        int total = Math.max(0, base) + reserve;
-        appendSpan(sb, "\n자동 스킵까지 " + (total / 60) + ":" + (total % 60 < 10 ? "0" : "") + (total % 60),
-                new ForegroundColorSpan(urgent ? 0xFFFF8A80 : 0xAAFFFFFF), new RelativeSizeSpan(0.42f));
         turnClock.setText(sb);
-        turnClockBg.setStroke((int) Math.max(1f, dp(1.5f)), urgent ? 0xFFFF5252 : onReserve ? GameColors.TURN : 0x8826C6DA);
         if (turnClock.getVisibility() != View.VISIBLE) {
             turnClock.setVisibility(View.VISIBLE);
             turnClock.setAlpha(0f);
