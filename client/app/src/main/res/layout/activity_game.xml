@@ -207,6 +207,27 @@
                 android:layout_marginTop="2dp" />
         </LinearLayout>
 
+        <!-- 익스플로잇 칸 위(조금 띄워서): 내 턴 남은 시간 (마작식 "기본 + 예비") + 자동 스킵까지. 온라인 내 턴에만 보인다 -->
+        <TextView
+            android:id="@+id/turnClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="22dp"
+            android:paddingStart="10dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="3dp"
+            android:gravity="center"
+            android:lineSpacingMultiplier="1.05"
+            android:maxLines="2"
+            android:textColor="#FFFFFFFF"
+            android:textSize="22sp"
+            android:visibility="gone"
+            app:layout_goneMarginBottom="112dp"
+            app:layout_constraintBottom_toTopOf="@id/exploitSlot"
+            app:layout_constraintEnd_toEndOf="@id/exploitSlot"
+            app:layout_constraintStart_toStartOf="@id/exploitSlot" />
+
         <!-- 아래: 내 정보 + 격리소 + 손패 -->
         <com.viruspoker.ai.game.SeatProfileView
             android:id="@+id/myProfile"

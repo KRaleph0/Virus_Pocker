@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
@@ -124,6 +125,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /** 내 명패 차례 테두리 — 상대 명패와 같은 방식으로 내 차례·응답할 차례를 표시한다. */
     private Glow myGlow;
     private TextView statusText;
+    /** 익스플로잇 칸 위 내 차례 시계 (마작식 "기본 + 예비"). */
+    private TextView turnClock;
+    private final GradientDrawable turnClockBg = new GradientDrawable();
+    private int turnClockLastSec = -1;
     private GradientDrawable statusPillBg;
     private View centerPanel;
     private View centerInfoCol;
@@ -254,6 +259,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         PixelUi.boldText(myTurnBadge);
         myTurnBadge.setOnTouchListener(this::onTurnBadgeTouch);
         statusText = findViewById(R.id.statusText);
+        turnClock = findViewById(R.id.turnClock);
+        turnClockBg.setColor(0xCC0B1014);
+        turnClockBg.setCornerRadius(dp(4));
+        turnClock.setBackground(turnClockBg);
+        PixelUi.boldText(turnClock);
         if (statusText.getBackground() != null) {
             statusPillBg = (GradientDrawable) statusText.getBackground().mutate();
             statusText.setBackground(statusPillBg);
@@ -1958,9 +1968,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
         if (isSpectator()) line = "관전 · " + line;
-        if (online && timer != null && timer.seat == view.actor() && view.phase != Phase.GAME_OVER && !busy()) {
+        boolean timerLive = online && timer != null && timer.seat == view.actor() && view.phase != Phase.GAME_OVER && !busy();
+        boolean myClock = timerLive && !isSpectator() && timer.seat == view.you && view.canPlay();  // 내 턴(낼 차례)에만
+        // 내 시간은 익스플로잇 칸 위 시계로 따로 보여 주고, 상태 줄에는 남의 시간만 붙인다
+        if (timerLive && !myClock) {
             line += " · " + nameOf(timer.seat) + " " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
         }
+        renderTurnClock(myClock);
         if (online && ServerConnection.get(this).state() != ServerConnection.State.CONNECTED) {
             line = "재연결 중… · " + line;  // 다시 붙으면 서버가 최신 상태를 보내 준다
         }
@@ -1972,6 +1986,63 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (statusPillBg != null) {
             statusPillBg.setStroke((int) Math.max(1f, dp(1)), mine ? GameColors.TURN : 0x4426C6DA);
         }
+    }
+
+    /**
+     * 마작식 시계: 기본 시간은 크게 흰색, 예비 시간은 "+ N"으로 작게 금색. 아래 줄에 자동 스킵까지 남은 총 시간.
+     * 기본이 다 떨어지면 예비만 금색으로 세고, 마지막 5초는 빨갛게 매초 튄다.
+     */
+    private void renderTurnClock(boolean show) {
+        if (!show) {
+            if (turnClock.getVisibility() != View.GONE) {
+                turnClock.animate().cancel();
+                turnClock.setVisibility(View.GONE);
+            }
+            turnClockLastSec = -1;
+            return;
+        }
+        int[] r = timer.remaining(SystemClock.elapsedRealtime() - timerReceivedAt);
+        int base = r[0], reserve = r[1];
+        boolean onReserve = base <= 0;
+        int left = onReserve ? reserve : base;
+        boolean urgent = left <= 5;
+        int mainColor = urgent ? 0xFFFF5252 : onReserve ? GameColors.TURN : 0xFFFFFFFF;
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        if (base < 0) {
+            appendSpan(sb, String.valueOf(reserve), new ForegroundColorSpan(mainColor));
+        } else if (!onReserve) {
+            appendSpan(sb, String.valueOf(base), new ForegroundColorSpan(mainColor));
+            appendSpan(sb, " + " + reserve, new ForegroundColorSpan(GameColors.TURN), new RelativeSizeSpan(0.6f));
+        } else {
+            appendSpan(sb, "0", new ForegroundColorSpan(0x66FFFFFF), new RelativeSizeSpan(0.6f));
+            appendSpan(sb, " + ", new ForegroundColorSpan(0x66FFFFFF), new RelativeSizeSpan(0.6f));
+            appendSpan(sb, String.valueOf(reserve), new ForegroundColorSpan(mainColor));
+        }
+        // 아래 줄: 이 시간이 다 지나면 턴이 자동으로 넘어간다
+        int total = Math.max(0, base) + reserve;
+        appendSpan(sb, "\n자동 스킵까지 " + (total / 60) + ":" + (total % 60 < 10 ? "0" : "") + (total % 60),
+                new ForegroundColorSpan(urgent ? 0xFFFF8A80 : 0xAAFFFFFF), new RelativeSizeSpan(0.42f));
+        turnClock.setText(sb);
+        turnClockBg.setStroke((int) Math.max(1f, dp(1.5f)), urgent ? 0xFFFF5252 : onReserve ? GameColors.TURN : 0x8826C6DA);
+        if (turnClock.getVisibility() != View.VISIBLE) {
+            turnClock.setVisibility(View.VISIBLE);
+            turnClock.setAlpha(0f);
+            turnClock.setTranslationY(dp(6));
+            turnClock.animate().alpha(1f).translationY(0f).setDuration(200).start();
+        }
+        if (urgent && left != turnClockLastSec && left > 0) {
+            turnClock.setScaleX(1.25f);
+            turnClock.setScaleY(1.25f);
+            turnClock.animate().scaleX(1f).scaleY(1f).setDuration(300)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+        }
+        turnClockLastSec = left;
+    }
+
+    private static void appendSpan(SpannableStringBuilder sb, String text, Object... spans) {
+        int start = sb.length();
+        sb.append(text);
+        for (Object sp : spans) sb.setSpan(sp, start, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     // ---- 유틸 ----

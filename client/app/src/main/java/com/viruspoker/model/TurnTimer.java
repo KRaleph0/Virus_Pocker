@@ -34,6 +34,19 @@ public final class TurnTimer {
         return clock(base) + " + " + reserve;
     }
 
+    /** 받은 뒤 elapsedMs가 지났을 때 {기본 남은 초, 예비 남은 초}. 기본/예비 구분이 없으면 {-1, 남은 초}. */
+    public int[] remaining(long elapsedMs) {
+        int elapsed = (int) (elapsedMs / 1000);
+        if (baseLeft < 0) return new int[]{-1, Math.max(0, secondsLeft - elapsed)};
+        int base = baseLeft - elapsed;
+        int reserve = reserveLeft;
+        if (base < 0) {
+            reserve = Math.max(0, reserve + base);
+            base = 0;
+        }
+        return new int[]{base, reserve};
+    }
+
     private static String clock(int s) {
         return (s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
     }
