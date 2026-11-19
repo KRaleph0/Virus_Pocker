@@ -44,6 +44,11 @@ public class OpponentView extends LinearLayout {
     private final Glow glow;
     private SeatLayout.SeatSpec spec = SeatLayout.specFor(4);
     private int seatAngle = -1;
+    private GameView.PlayerView lastPlayer;
+    private boolean lastActive;
+    private boolean lastHolding;
+    private boolean lastThinking;
+    private int lastDotStep = 2;
 
     public OpponentView(Context context) {
         super(context);
@@ -198,19 +203,11 @@ public class OpponentView extends LinearLayout {
      * @param selectable 내가 카드를 줄/넘길 대상으로 고를 수 있음
      */
     public void bind(String displayName, GameView.PlayerView p, boolean active, boolean holding, boolean selectable) {
+        this.lastPlayer = p;
+        this.lastActive = active;
+        this.lastHolding = holding;
         handFan.bind(p.handCount, active, holding);
-
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        if (holding) {
-            tag(sb, "고민 중", 0xFFFFD54F);
-        } else if (active) {
-            tag(sb, "차례", 0xFF40E0FF);
-        }
-        if (p.hasExploit) {
-            tag(sb, "EX", 0xFFB388FF);
-        }
-        FirewallBadge.append(getContext(), sb, p, info.getTextSize());
-        info.setText(sb);
+        renderFooterInfo();
 
         danger.setLevel(DangerMeter.levelOf(p));
         tray.bind(p);
@@ -221,9 +218,36 @@ public class OpponentView extends LinearLayout {
         else glow.hide();
     }
 
+    /** AI가 응답/행동을 고민하는 동안 하단 상태 표시("고민 중..." / "차례...")의 점 애니메이션을 갱신한다. */
+    public void setThinkingState(boolean thinking, int dotStep) {
+        int clamped = Math.max(0, Math.min(2, dotStep));
+        if (this.lastThinking == thinking && this.lastDotStep == clamped) return;
+        this.lastThinking = thinking;
+        this.lastDotStep = clamped;
+        renderFooterInfo();
+    }
+
+    private void renderFooterInfo() {
+        if (lastPlayer == null) return;
+        String dots = lastDotStep == 0 ? "." : (lastDotStep == 1 ? ".." : "...");
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        if (lastHolding) {
+            tag(sb, lastThinking ? "고민 중" + dots : "고민 중", 0xFFFFD54F);
+        } else if (lastActive) {
+            tag(sb, lastThinking ? "차례" + dots : "차례", 0xFF40E0FF);
+        } else if (lastThinking) {
+            tag(sb, "고민 중" + dots, 0xFFFFD54F);
+        }
+        if (lastPlayer.hasExploit) {
+            tag(sb, "EX", 0xFFB388FF);
+        }
+        FirewallBadge.append(getContext(), sb, lastPlayer, info.getTextSize());
+        info.setText(sb);
+    }
+
     public void bindProfile(String displayName, SeatInfo seat, String speech, String hint, boolean thinking) {
-        boolean hasBubble = (speech != null && !speech.isEmpty()) || (hint != null && !hint.isEmpty());
-        float activeZ = (seatAngle == 90 || seatAngle == 270) ? dpF(10f) : dpF(8f);
+        boolean hasBubble = speech != null && !speech.trim().isEmpty();
+        float activeZ = (seatAngle == 90 || seatAngle == 270) ? dpF(12f) : dpF(10f);
         setTranslationZ(hasBubble ? activeZ : 0f);
         profile.bind(displayName, seat, speech, hint, thinking);
     }

@@ -12,19 +12,25 @@ import java.util.Map;
 
 /** 공개 좌석 프로필과 일시적 대사만 관리한다. 손패·관전자 속마음은 저장하지 않는다. */
 public final class InGamePresentation {
-    public static final long TALK_DURATION_MS = 8000;
+    public static final long TALK_DURATION_MS = 3500;
+    public static final long TALK_MAX_DURATION_MS = 5200;
+    public static final long HUMAN_TALK_PROTECT_MS = 2500;
     private List<SeatInfo> seats = Collections.emptyList();
     private final Map<Integer, AiSeatInfo.ThinkingHint> hints = new HashMap<>();
     private final Map<Integer, Speech> speeches = new HashMap<>();
 
     private static final class Speech {
         final String text;
+        final long shownAt;
         final long expiresAt;
-        Speech(String text, long now) {
+        final boolean human;
+        Speech(String text, long now, boolean human) {
             this.text = text;
-            // 긴 대사에는 읽기 시간을 더 주되, 이전 턴 대사가 오래 남지는 않게 한다.
-            expiresAt = now + Math.min(12000, Math.max(TALK_DURATION_MS,
-                    3000L + text.codePointCount(0, text.length()) * 120L));
+            this.shownAt = now;
+            this.human = human;
+            // 글자 수에 맞춰 읽기 시간을 주되, 3.5~5.2초 내로 정리해 이전 턴 대사가 쌓이지 않게 한다.
+            expiresAt = now + Math.min(TALK_MAX_DURATION_MS, Math.max(TALK_DURATION_MS,
+                    2000L + text.codePointCount(0, text.length()) * 95L));
         }
     }
 
@@ -50,7 +56,22 @@ public final class InGamePresentation {
         if (player < 0 || player >= 6 || (!seats.isEmpty() && player >= seats.size())) return true;
         if ("TALK".equals(event.kind)) {
             String text = AiJson.str(event.data, "text", "").trim();
-            if (!text.isEmpty()) speeches.put(player, new Speech(text, now));
+            if (!text.isEmpty()) {
+                boolean isHuman = player < seats.size() && seats.get(player).ai == null;
+                // 단일 포커스: 새 화자가 말하면 다른 좌석의 이전 대사는 정리한다.
+                // 단, 사람 플레이어가 방금 보낸 대사는 최소 보호 시간(2.5초) 동안 유지한다.
+                java.util.Iterator<Map.Entry<Integer, Speech>> it = speeches.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<Integer, Speech> entry = it.next();
+                    if (entry.getKey() == player) continue;
+                    Speech existing = entry.getValue();
+                    boolean keepHuman = existing.human
+                            && now < existing.expiresAt
+                            && (now - existing.shownAt) < HUMAN_TALK_PROTECT_MS;
+                    if (!keepHuman) it.remove();
+                }
+                speeches.put(player, new Speech(text, now, isHuman));
+            }
         } else if ("AI_STATUS".equals(event.kind)) {
             AiSeatInfo ai = ai(player);
             if (ai != null && ai.aiId.equals(AiJson.str(event.data, "ai_id", ""))) {

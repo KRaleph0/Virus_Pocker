@@ -24,3 +24,4 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 014 | 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 (블록 10) | semplicevita | semplicevita, KRaleph0 | 요청 |
 | 015 | 인게임 크게 배율 레이아웃·말풍선 개선, 인게임 화면 크기 설정 및 즉시 항복 기능 | semplicevita | semplicevita, KRaleph0 | 완료 |
 | 016 | 블록 11 UI 폴리싱 · 구 기능 잔재 제거 · 상시 공개 관전 단순화 | semplicevita | semplicevita, KRaleph0 | 완료 |
+| 017 | 블록 12 인게임 대사·턴 상태 UI 전면 개편 | semplicevita | semplicevita, KRaleph0 | 완료 |

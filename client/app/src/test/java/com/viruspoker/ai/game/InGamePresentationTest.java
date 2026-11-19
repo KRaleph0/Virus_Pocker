@@ -65,17 +65,41 @@ public class InGamePresentationTest {
         assertEquals("첫 대사", p.speech(1, 101));
         p.onEvent(event("TALK", "{\"player\":1,\"text\":\"새 대사\"}"), 200);
         p.setSeats(seats("READY"));
-        assertEquals("새 대사", p.speech(1, 4600));
-        assertEquals("새 대사", p.speech(1, 8199));
-        assertEquals("", p.speech(1, 8200));
+        assertEquals("새 대사", p.speech(1, 2000));
+        assertEquals("새 대사", p.speech(1, 3699));
+        assertEquals("", p.speech(1, 3700));
     }
 
-    @Test public void longSpeechGetsReadingTimeButExpiresWithinTwelveSeconds() throws Exception {
+    @Test public void longSpeechGetsReadingTimeWithinSingleFocusBudget() throws Exception {
         InGamePresentation p = presentation();
         String text = String.join("", Collections.nCopies(80, "가"));
         p.onEvent(event("TALK", "{\"player\":1,\"text\":\"" + text + "\"}"), 0);
-        assertEquals(text, p.speech(1, 11999));
-        assertEquals("", p.speech(1, 12000));
+        assertEquals(text, p.speech(1, InGamePresentation.TALK_MAX_DURATION_MS - 1));
+        assertEquals("", p.speech(1, InGamePresentation.TALK_MAX_DURATION_MS));
+    }
+
+    @Test public void singleFocusClearsPreviousNpcSpeechWhileProtectingRecentHumanSpeech() throws Exception {
+        InGamePresentation p = new InGamePresentation();
+        p.setSeats(Protocol.seats(new JSONArray("[{\"id\":\"human\",\"nickname\":\"나\",\"connected\":true},"
+                + "{\"id\":\"ai:one\",\"nickname\":\"사이퍼\",\"ai\":{\"ai_id\":\"one\",\"npc_id\":\"cipher\",\"status\":\"READY\"}},"
+                + "{\"id\":\"ai:two\",\"nickname\":\"레이븐\",\"ai\":{\"ai_id\":\"two\",\"npc_id\":\"raven\",\"status\":\"READY\"}}]")));
+        // NPC1 대사 후 NPC2가 말하면 NPC1 대사는 즉시 정리된다 (단일 포커스)
+        p.onEvent(event("TALK", "{\"player\":1,\"text\":\"표적 고정.\"}"), 1000);
+        assertEquals("표적 고정.", p.speech(1, 1500));
+        p.onEvent(event("TALK", "{\"player\":2,\"text\":\"두고 보자.\"}"), 1600);
+        assertEquals("", p.speech(1, 1601));
+        assertEquals("두고 보자.", p.speech(2, 1601));
+
+        // 사람 대사는 2.5초 보호 시간 이내에 AI가 말해도 유지되고, 2.5초 후에는 정리된다
+        p.onEvent(event("TALK", "{\"player\":0,\"text\":\"진짜예요\"}"), 2000);
+        assertEquals("", p.speech(2, 2001));
+        p.onEvent(event("TALK", "{\"player\":1,\"text\":\"글쎄?\"}"), 3000);
+        assertEquals("진짜예요", p.speech(0, 3001));
+        assertEquals("글쎄?", p.speech(1, 3001));
+        p.onEvent(event("TALK", "{\"player\":2,\"text\":\"확인해 보지.\"}"), 4600);
+        assertEquals("", p.speech(0, 4601));
+        assertEquals("", p.speech(1, 4601));
+        assertEquals("확인해 보지.", p.speech(2, 4601));
     }
 
     @Test public void disconnectAndNewSeatIdentityDoNotReplayOldSpeech() throws Exception {
