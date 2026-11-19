@@ -20,7 +20,6 @@
                 <Button android:id="@+id/roomCode" style="@style/MenuButton" android:textColor="@color/hint" />
                 <Button android:id="@+id/btnPublic" style="@style/MenuButton" />
                 <Button android:id="@+id/btnExploits" style="@style/MenuButton" />
-                <Button android:id="@+id/btnReveal" style="@style/MenuButton" />
             </LinearLayout>
         </HorizontalScrollView>
         <HorizontalScrollView android:id="@+id/seatScroll" android:layout_width="match_parent" android:layout_height="0dp"

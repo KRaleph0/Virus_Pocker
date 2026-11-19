@@ -69,7 +69,6 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private Button btnExploits;
     private Button btnStart;
     private Button btnRole;
-    private Button btnReveal;
     private View spectatorButton;
     private TextView spectators;
     private AiRoomState aiRoom;
@@ -139,7 +138,6 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         btnExploits = findViewById(R.id.btnExploits);
         btnStart = findViewById(R.id.btnStart);
         btnRole = findViewById(R.id.btnRole);
-        btnReveal = findViewById(R.id.btnReveal);
         spectatorButton = findViewById(R.id.spectatorButton);
         spectators = findViewById(R.id.spectators);
         seatGrid = findViewById(R.id.seatGrid);
@@ -155,7 +153,6 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         MenuUi.button(btnExploits, PixelUi.Tone.PURPLE);
         MenuUi.button(btnStart, PixelUi.Tone.BLUE);
         MenuUi.button(btnRole, PixelUi.Tone.WHITE);
-        MenuUi.button(btnReveal, PixelUi.Tone.PURPLE);
         MenuUi.button(findViewById(R.id.btnNpcSettings), PixelUi.Tone.WHITE);
         MenuUi.button(findViewById(R.id.btnLeave), PixelUi.Tone.RED);
 
@@ -175,7 +172,6 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         if (solo) {
             roomCode.setVisibility(android.view.View.GONE);
             btnPublic.setVisibility(android.view.View.GONE);
-            btnReveal.setVisibility(android.view.View.GONE);
         }
         roomCode.setOnClickListener(v -> copyCode());
         btnPublic.setOnClickListener(v -> togglePublic());
@@ -185,10 +181,6 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         findViewById(R.id.btnNpcSettings).setOnClickListener(v -> openNpcSettings());
         btnRole.setOnClickListener(v -> {
             if (aiRoom != null && !conn.sendJson(AiProtocolMessages.setRole(!aiRoom.isSpectator(conn.myId())))) say("서버에 연결되어 있지 않습니다");
-        });
-        btnReveal.setOnClickListener(v -> {
-            try { send(simple("update_room").put("reveal_to_spectators", !aiRoom.reveal)); }
-            catch (JSONException ignored) { }
         });
     }
 
@@ -341,8 +333,6 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         btnPublic.setEnabled(host && waiting);
         btnExploits.setText(room.exploits ? "익스플로잇 켬" : "익스플로잇 끔");
         btnExploits.setEnabled(host && waiting);
-        btnReveal.setText(aiRoom.reveal ? "NPC전 전체 공개 켬" : "NPC전 전체 공개 끔");
-        btnReveal.setEnabled(host && waiting);
         btnRole.setText(aiRoom.isSpectator(conn.myId()) ? "플레이어로 전환" : "관전자로 전환");
         btnRole.setEnabled(waiting && (!aiRoom.isSpectator(conn.myId()) || aiRoom.canAdd()));
         publicNote.setText(getString(R.string.room_seats, aiRoom.playerCount(), room.maxPlayers));
@@ -402,11 +392,16 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     }
 
     private void openNpcSettings() {
+        openNpcSettings(R.string.room_npc_settings);
+    }
+
+    private void openNpcSettings(int titleRes) {
         if (room == null || room.playing || (npcDialog != null && npcDialog.isShowing())) return;
         npcDialog = new RoomNpcDialog(this, roomConnection, this::applyRoomConnection, () -> {
             reopenNpcAfterWallet = true;
             startActivity(new Intent(this, AiSettingsActivity.class));
         });
+        npcDialog.setTitleRes(titleRes);
         npcDialog.setOnDismissListener(d -> npcDialog = null);
         npcDialog.show();
         renderNpcDialog();
@@ -526,7 +521,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private void openAiSheet(AiSeatInfo seat) {
         CredentialSummary.ConnectionOption confirmed = confirmedOption(availableConnections());
         if (seat == null && (roomConnection.isPending() || confirmed == null)) {
-            openNpcSettings();
+            openNpcSettings(R.string.room_npc_add_title);
             return;
         }
         if (aiSheet != null && aiSheet.isShowing()) return;

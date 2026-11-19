@@ -72,7 +72,6 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         PixelUi.boldText(roomName);
         findViewById(R.id.roomCode).setVisibility(View.GONE);
         findViewById(R.id.btnPublic).setVisibility(View.GONE);
-        findViewById(R.id.btnReveal).setVisibility(View.GONE);
         off(R.id.btnRole, "관전자로 전환", PixelUi.Tone.WHITE);
         findViewById(R.id.spectatorButton).setVisibility(View.GONE);
         ((Button) findViewById(R.id.btnNpcSettings)).setText("NPC와 대전");

@@ -74,6 +74,8 @@ public final class Protocol {
             }
             case CHOOSE_EXPLOIT:
                 return simple("choose_exploit").put("keep_id", a.cardId);
+            case SURRENDER:
+                return simple("surrender");
             default:
                 throw new IllegalArgumentException("알 수 없는 행동: " + a.type);
         }

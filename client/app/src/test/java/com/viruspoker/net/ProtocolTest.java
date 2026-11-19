@@ -106,6 +106,7 @@ public class ProtocolTest {
         assertTrue(Protocol.action(Action.declare(true)).getBoolean("says_true"));
         assertEquals("peek", Protocol.action(Action.peek()).getString("type"));
         assertEquals("pass", Protocol.action(Action.pass(1, Virus.CIH)).getString("type"));
+        assertEquals("surrender", Protocol.action(Action.surrender()).getString("type"));
     }
 
     @Test

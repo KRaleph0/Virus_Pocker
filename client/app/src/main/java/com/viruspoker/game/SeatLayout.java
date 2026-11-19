@@ -103,6 +103,17 @@ public final class SeatLayout {
     }
 
     /**
+     * 상단 좌석이 말풍선 공간(preferredSeatTopPx)을 잃지 않도록, 하단 여유가 있을 때만
+     * 중앙 패널의 최소 윗선을 높여 상단 좌석과 중앙 패널 사이 간격을 확보한다.
+     */
+    public static float balancedCenterPanelMinTopPx(float fallbackMinTopPx, float preferredSeatTopPx,
+            float seatHeightPx, float gapPx, float panelHeightPx, float maxBottomPx) {
+        float desiredMinTop = preferredSeatTopPx + seatHeightPx + gapPx;
+        float upperTop = maxBottomPx - panelHeightPx;
+        return Math.max(fallbackMinTopPx, Math.min(desiredMinTop, upperTop));
+    }
+
+    /**
      * 중앙 대결 패널(centerPanel)의 목표 윗선 y(px)를 계산한다.
      * 화면 비율(0.44h) 중심에 맞추되, 상단 좌석 하한(minTopPx)과 하단 내 영역 상한(maxBottomPx)을 넘지 않게 보정한다.
      */
@@ -162,6 +173,43 @@ public final class SeatLayout {
         int minPx = Math.round(112f * density);
         int maxPx = Math.round(spec.bubbleMaxWidthDp * density);
         return Math.max(minPx, Math.min(maxPx, (int) (tableWidthPx / spec.bubbleWidthDivisor)));
+    }
+
+    /**
+     * 좌석 각도와 가용 안전영역 폭(safeWidthPx)·중앙 패널 폭에 맞춰
+     * 인접 좌석, 중앙 패널, 화면 좌우 경계와 겹치지 않는 말풍선 최대 폭(px)을 계산한다.
+     *
+     * @param seatAngle          나침반 각도(0/45/90/270/315), 음수면 내 프로필(#myProfile)
+     * @param centerPanelWidthPx 현재 측정된 중앙 대결 패널 폭(미측정 시 0)
+     * @param seatOuterWidthPx   현재 좌석 외곽 폭(미측정 시 0)
+     */
+    public static int bubbleMaxWidthPx(float safeWidthPx, int numPlayers, int seatAngle,
+            float centerPanelWidthPx, float seatOuterWidthPx, float density) {
+        int maxW = bubbleWidthPx(safeWidthPx, numPlayers, density);
+        int minBudgetPx = Math.round(80f * density);
+        int minBubblePx = Math.round(112f * density);
+        int screenBudget = Math.max(minBudgetPx, Math.round(safeWidthPx - 12f * density));
+        SeatSpec spec = specFor(numPlayers);
+        float seatW = seatOuterWidthPx > 0 ? seatOuterWidthPx : spec.outerWidthDp * density;
+
+        if (seatAngle < 0) {
+            maxW = Math.min(maxW, Math.round(188f * density));
+        } else if (numPlayers == 6 && (seatAngle == 0 || seatAngle == 315 || seatAngle == 45)) {
+            float a = Math.max(0f, safeWidthPx * 0.5f - Math.max(74f * density, seatW * 0.5f) - 12f * density);
+            float dx = a * spec.diagXScale * (float) Math.sqrt(0.5);
+            int topRowBudget = Math.round(dx - 6f * density);
+            maxW = Math.min(maxW, Math.max(minBubblePx, topRowBudget));
+        } else if (seatAngle == 90 || seatAngle == 270) {
+            if (numPlayers >= 5) {
+                float panelW = Math.max(centerPanelWidthPx, 304f * density);
+                int wingBudget = Math.round((safeWidthPx - panelW) * 0.5f - 12f * density);
+                maxW = Math.min(maxW, Math.max(minBubblePx, wingBudget));
+            } else {
+                int wingBudget4 = Math.round(safeWidthPx * 0.5f - seatW * 0.5f - 16f * density);
+                maxW = Math.min(maxW, Math.max(minBubblePx, wingBudget4));
+            }
+        }
+        return Math.min(maxW, screenBudget);
     }
 
     /** 손패 수에 맞춰 미니 팬에 그릴 실제 카드 장수를 제한한다. */

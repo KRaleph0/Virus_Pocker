@@ -103,8 +103,8 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
     private static final String[][] PROVIDER_OPTIONS = {
             {"auto", "자동 감지"},
-            {"gemini", "Gemini (AI Studio)"},
-            {"vertex", "Vertex AI (GCP)"},
+            {"gemini", "AI Studio"},
+            {"vertex", "Vertex AI"},
             {"openai", "OpenAI"},
             {"anthropic", "Anthropic"}
     };
@@ -196,7 +196,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(COLOR_BG_OUTER);
-        int pad = dp(12);
+        int pad = dp(8);
         root.setPadding(pad, pad, pad, pad);
 
         // 1. 상단 헤더 바
@@ -205,32 +205,80 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         // 2. 상태/오류 배너 및 키 유실 복구 배너
         statusBannerView = makeText("", 12, COLOR_HINT, false);
         statusBannerView.setVisibility(View.GONE);
-        statusBannerView.setPadding(dp(10), dp(6), dp(10), dp(6));
+        statusBannerView.setPadding(dp(10), dp(5), dp(10), dp(5));
         statusBannerView.setBackground(roundedBox(0xFF1E2D38, COLOR_HINT, dp(6)));
         LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        bannerLp.bottomMargin = dp(8);
+        bannerLp.bottomMargin = dp(6);
         root.addView(statusBannerView, bannerLp);
 
         keyLossNoticeView = makeText(
-                "기기 보안 키가 유실되어 이 기기의 이전 키를 복원할 수 없습니다. 계정에 이미 저장한 AI 키는 로그인 후 그대로 사용할 수 있습니다.",
+                "기기 보안 키가 변경되어 이 기기에만 저장된 이전 키는 복원할 수 없습니다. 계정에 저장된 키는 로그인 후 그대로 사용할 수 있습니다.",
                 12, COLOR_DANGER, false
         );
         keyLossNoticeView.setVisibility(View.GONE);
-        keyLossNoticeView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        keyLossNoticeView.setPadding(dp(10), dp(6), dp(10), dp(6));
         keyLossNoticeView.setBackground(roundedBox(0xFF2C1518, COLOR_DANGER, dp(6)));
         root.addView(keyLossNoticeView, bannerLp);
 
-        // 3. 스크롤 영역 (원탭 빠른 연결 패널 + 등록된 인증 정보 목록)
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
+        // 3. 가로 넓이 >= 600dp 일 때 2열 분할 (왼쪽: 빠른 등록, 오른쪽: 등록된 키·기본 모델)
+        boolean twoColumns = getResources().getConfiguration().screenWidthDp >= 600;
+        LinearLayout leftPane = buildRegistrationPane();
+        LinearLayout rightPane = buildCredentialsPane();
+        renderEmptyCredentialsPlaceholder();
 
-        accountNoticeView = makeText("Google 계정에 저장됩니다. 같은 서버에서 로그인하면 다른 기기에서도 사용할 수 있습니다.", 12, COLOR_TEXT_DIM, false);
-        accountNoticeView.setPadding(dp(4), dp(8), dp(4), dp(8));
+        if (twoColumns) {
+            LinearLayout split = new LinearLayout(this);
+            split.setOrientation(LinearLayout.HORIZONTAL);
+
+            ScrollView leftScroll = new ScrollView(this);
+            leftScroll.setFillViewport(true);
+            leftScroll.addView(leftPane);
+            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.47f
+            );
+            leftLp.rightMargin = dp(10);
+            split.addView(leftScroll, leftLp);
+
+            ScrollView rightScroll = new ScrollView(this);
+            rightScroll.setFillViewport(true);
+            rightScroll.addView(rightPane);
+            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.53f
+            );
+            split.addView(rightScroll, rightLp);
+
+            root.addView(split, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ));
+        } else {
+            ScrollView scroll = new ScrollView(this);
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.addView(leftPane);
+            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            rightLp.topMargin = dp(12);
+            content.addView(rightPane, rightLp);
+            scroll.addView(content);
+            root.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ));
+        }
+        return root;
+    }
+
+    private LinearLayout buildRegistrationPane() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(LinearLayout.VERTICAL);
+
+        accountNoticeView = makeText("Google 계정에 안전하게 저장되어 같은 서버의 다른 기기에서도 사용할 수 있습니다.", 11, COLOR_TEXT_DIM, false);
+        accountNoticeView.setPadding(dp(2), 0, dp(2), dp(6));
         accountNoticeView.setVisibility(View.GONE);
-        content.addView(accountNoticeView);
+        pane.addView(accountNoticeView);
+
         migrationButton = new Button(this);
         migrationButton.setText(com.viruspoker.R.string.ai_import_legacy_credentials);
         migrationButton.setVisibility(View.GONE);
@@ -243,44 +291,42 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
                         aiConnection.session.sendJson(walletManager.buildLegacyMigrationMessage());
                         showStatusMessage("기존 AI 키를 가져오는 중…");
                     } catch (RuntimeException ignored) {
-                        showError("기존 AI 키를 가져오지 못했습니다. 연결 상태와 기기 보안 키를 확인하세요.");
+                        showError("기존 AI 키를 가져오지 못했습니다. 연결 상태를 확인하세요.");
                     }
                 }).show());
-        content.addView(migrationButton);
+        pane.addView(migrationButton);
 
-        content.addView(buildQuickSetupCard());
+        pane.addView(buildQuickSetupCard());
+        return pane;
+    }
 
-        TextView listHeader = makeText("등록된 키 · 기본 AI 모델 설정", 15, COLOR_TEXT, true);
+    private LinearLayout buildCredentialsPane() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(LinearLayout.VERTICAL);
+
+        TextView listHeader = makeText("등록된 키 · 기본 AI 모델", 14, COLOR_TEXT, true);
         LinearLayout.LayoutParams lhLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        lhLp.topMargin = dp(14);
-        lhLp.bottomMargin = dp(6);
-        content.addView(listHeader, lhLp);
+        lhLp.bottomMargin = dp(5);
+        pane.addView(listHeader, lhLp);
 
         defaultConnBannerView = makeText(
-                "★ 기본 AI 모델: 없음 (아래 카드에서 사용할 모델 칩을 눌러 지정하세요)",
+                "★ 기본 AI 모델: 없음 (아래 카드에서 모델 칩을 눌러 지정하세요)",
                 12, COLOR_HINT, true
         );
-        defaultConnBannerView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        defaultConnBannerView.setPadding(dp(10), dp(7), dp(10), dp(7));
         defaultConnBannerView.setBackground(roundedBox(0xFF1A2836, COLOR_HINT, dp(6)));
         LinearLayout.LayoutParams defBannerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        defBannerLp.bottomMargin = dp(8);
-        content.addView(defaultConnBannerView, defBannerLp);
+        defBannerLp.bottomMargin = dp(6);
+        pane.addView(defaultConnBannerView, defBannerLp);
 
         credentialsContainer = new LinearLayout(this);
         credentialsContainer.setOrientation(LinearLayout.VERTICAL);
-        content.addView(credentialsContainer);
-
-        renderEmptyCredentialsPlaceholder();
-
-        scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ));
-        return root;
+        pane.addView(credentialsContainer);
+        return pane;
     }
 
     private View buildHeaderBar() {
@@ -290,29 +336,29 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        lp.bottomMargin = dp(10);
+        lp.bottomMargin = dp(6);
         bar.setLayoutParams(lp);
 
-        Button backBtn = makePixelButton("← 닫기", PixelUi.Tone.WHITE);
+        Button backBtn = makePixelButton("◀ 뒤로", PixelUi.Tone.WHITE);
         backBtn.setOnClickListener(v -> finish());
         bar.addView(backBtn);
-        Button retry = makePixelButton("지갑 다시 연결", PixelUi.Tone.WHITE);
+        Button retry = makePixelButton("새로고침", PixelUi.Tone.WHITE);
         retry.setOnClickListener(v -> {
             aiConnection.session.synchronize();
             showStatusMessage(aiConnection.session.statusText());
         });
         bar.addView(retry);
 
-        TextView title = makeText("내 AI 지갑", 18, COLOR_TEXT, true);
+        TextView title = makeText("내 AI 지갑", 17, COLOR_TEXT, true);
         title.setMaxLines(1);
         title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         );
-        titleLp.leftMargin = dp(12);
+        titleLp.leftMargin = dp(10);
         bar.addView(title, titleLp);
 
-        TextView secBadge = makeText("🔒 암호화 저장", 11, COLOR_GOOD, false);
+        TextView secBadge = makeText("◆ 암호화 보호", 11, COLOR_GOOD, false);
         bar.addView(secBadge);
         return bar;
     }
@@ -320,25 +366,24 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     private View buildQuickSetupCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(12);
-        card.setPadding(pad, pad, pad, pad);
+        int pad = dp(9);
+        card.setPadding(pad, dp(8), pad, dp(8));
         if (!PixelUi.apply(card, PixelUi.panel(getResources(), PixelUi.PanelTone.BLUE))) {
             card.setBackground(roundedBox(COLOR_BG_PANEL, COLOR_ACCENT_BLUE, dp(8)));
         }
 
-        TextView title = makeText("⚡ 빠른 AI 키 등록", 15, COLOR_HINT, true);
+        TextView title = makeText("◆ 빠른 AI 키 등록", 14, COLOR_HINT, true);
         card.addView(title);
 
         TextView desc = makeText(
-                "API 키를 붙여넣거나 Vertex AI 서비스 계정 JSON 파일을 불러오면 공급자와 추천 모델을 자동으로 감지합니다. "
-                        + "전송 즉시 입력 칸은 비워지며 서버에는 암호화된 키만 저장됩니다.",
-                11, COLOR_TEXT_DIM, false
+                "API 키 · 서비스 계정 JSON 입력 시 공급자와 추천 모델을 자동 감지합니다.",
+                10.5f, COLOR_TEXT_DIM, false
         );
         LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        descLp.topMargin = dp(4);
-        descLp.bottomMargin = dp(8);
+        descLp.topMargin = dp(2);
+        descLp.bottomMargin = dp(4);
         card.addView(desc, descLp);
 
         // 비밀번호 형식 입력란 + JSON 파일 선택기 버튼
@@ -347,14 +392,14 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         secretRow.setGravity(Gravity.CENTER_VERTICAL);
 
         secretInput = new EditText(this);
-        secretInput.setHint("API 키 붙여넣기 (AQ.…, AIza…, sk-…) 또는 JSON 파일 선택");
+        secretInput.setHint("API 키 입력 (AQ.…, AIza…, sk-…) 또는 JSON 선택");
         secretInput.setHintTextColor(COLOR_TEXT_DIM);
         secretInput.setTextColor(COLOR_TEXT);
-        secretInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        secretInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         secretInput.setTypeface(PixelUi.regular(this));
         secretInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         secretInput.setBackground(roundedBox(0xFF0B1014, 0xFF37474F, dp(6)));
-        secretInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        secretInput.setPadding(dp(8), dp(5), dp(8), dp(5));
         secretInput.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -373,21 +418,23 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         );
-        inputLp.rightMargin = dp(8);
+        inputLp.rightMargin = dp(6);
         secretRow.addView(secretInput, inputLp);
 
-        Button fileBtn = makePixelButton("📂 JSON 파일", PixelUi.Tone.PURPLE);
+        Button fileBtn = makePixelButton("JSON 파일", PixelUi.Tone.PURPLE);
         fileBtn.setOnClickListener(v -> openVertexJsonFilePicker());
         secretRow.addView(fileBtn);
         card.addView(secretRow);
 
-        // 실시간 자동 감지 배지
-        detectionBadgeView = makeText("", 12, COLOR_GOOD, true);
-        detectionBadgeView.setVisibility(View.GONE);
+        // 실시간 자동 감지 배지 (버튼 밀림 방지를 위해 한 줄 고정 영역 사용)
+        detectionBadgeView = makeText("", 11, COLOR_GOOD, true);
+        detectionBadgeView.setSingleLine(true);
+        detectionBadgeView.setEllipsize(TextUtils.TruncateAt.END);
+        detectionBadgeView.setVisibility(View.INVISIBLE);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        badgeLp.topMargin = dp(6);
+        badgeLp.topMargin = dp(4);
         card.addView(detectionBadgeView, badgeLp);
 
         // 별칭 및 Vertex 리전 입력 행
@@ -396,11 +443,11 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        metaLp.topMargin = dp(8);
+        metaLp.topMargin = dp(4);
         metaRow.setLayoutParams(metaLp);
 
         aliasInput = new EditText(this);
-        aliasInput.setHint("별칭 (선택, 최대 20자 — 예: 내 무료 키, GCP 크레딧)");
+        aliasInput.setHint("별칭 (선택, 예: 내 AI 키)");
         aliasInput.setHintTextColor(COLOR_TEXT_DIM);
         aliasInput.setTextColor(COLOR_TEXT);
         aliasInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -408,23 +455,23 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         aliasInput.setSingleLine(true);
         aliasInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(SecretPatternDetector.MAX_ALIAS_LENGTH)});
         aliasInput.setBackground(roundedBox(0xFF0B1014, 0xFF37474F, dp(6)));
-        aliasInput.setPadding(dp(10), dp(6), dp(10), dp(6));
+        aliasInput.setPadding(dp(8), dp(5), dp(8), dp(5));
 
         LinearLayout.LayoutParams aliasLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f
         );
-        aliasLp.rightMargin = dp(8);
+        aliasLp.rightMargin = dp(6);
         metaRow.addView(aliasInput, aliasLp);
 
         locationInput = new EditText(this);
-        locationInput.setHint("Vertex 리전 (기본 global)");
+        locationInput.setHint("리전 (기본 global)");
         locationInput.setHintTextColor(COLOR_TEXT_DIM);
         locationInput.setTextColor(COLOR_TEXT);
         locationInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         locationInput.setTypeface(PixelUi.regular(this));
         locationInput.setSingleLine(true);
         locationInput.setBackground(roundedBox(0xFF0B1014, 0xFF37474F, dp(6)));
-        locationInput.setPadding(dp(10), dp(6), dp(10), dp(6));
+        locationInput.setPadding(dp(8), dp(5), dp(8), dp(5));
 
         LinearLayout.LayoutParams locLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
@@ -442,24 +489,20 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         LinearLayout.LayoutParams chipRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        chipRowLp.topMargin = dp(8);
+        chipRowLp.topMargin = dp(6);
         card.addView(provScroll, chipRowLp);
 
-        TextView presetNotice = makeText(getString(R.string.ai_settings_preset_notice), 11, COLOR_TEXT_DIM, false);
-        presetNotice.setPadding(0, dp(8), 0, 0);
-        card.addView(presetNotice);
-
-        // 원탭 등록 버튼 행
+        // 원탭 등록 버튼 행 (안내문 위에 배치하여 키 붙여넣기 시에도 항상 보이게 유지)
         LinearLayout submitRow = new LinearLayout(this);
         submitRow.setOrientation(LinearLayout.HORIZONTAL);
         submitRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        subLp.topMargin = dp(10);
+        subLp.topMargin = dp(4);
         submitRow.setLayoutParams(subLp);
 
-        Button registerBtn = makePixelButton("🚀 키 등록 및 모델 불러오기", PixelUi.Tone.BLUE);
+        Button registerBtn = makePixelButton("키 등록 · 모델 연결", PixelUi.Tone.BLUE);
         registerBtn.setOnClickListener(v -> {
             String rawSecret = secretInput.getText() != null ? secretInput.getText().toString() : "";
             String alias = aliasInput.getText() != null ? aliasInput.getText().toString() : "";
@@ -473,6 +516,10 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         });
         submitRow.addView(registerBtn);
         card.addView(submitRow);
+
+        TextView presetNotice = makeText(getString(R.string.ai_settings_preset_notice), 9.5f, COLOR_TEXT_DIM, false);
+        presetNotice.setPadding(0, dp(3), 0, 0);
+        card.addView(presetNotice);
 
         return card;
     }
@@ -540,7 +587,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             secretInput.setText(jsonContent);
             selectedProvider = "vertex";
             rebuildProviderChips();
-            showStatusMessage("서비스 계정 JSON을 불러왔습니다. [키 등록 및 모델 불러오기]를 눌러 등록하세요.");
+            showStatusMessage("서비스 계정 JSON을 불러왔습니다. [키 등록 · 모델 연결]을 눌러 등록하세요.");
         } catch (IOException e) {
             showError("파일을 읽는 중 오류가 발생했습니다.");
         }
@@ -601,7 +648,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         List<ModelInfo> models = cred.resolveExposedModels(currentCatalog);
         TextView modelGuideTv = makeText(
                 models.isEmpty()
-                        ? "연결된 지원 모델: 없음 ([모델 직접 검증] 또는 [연결 확인]을 실행하세요)"
+                        ? "연결된 지원 모델: 없음 ([모델 확인] 또는 [연결 확인]을 실행하세요)"
                         : "지원 모델 (" + models.size() + "개) — 눌러서 기본 AI 모델로 지정:",
                 12, COLOR_TEXT_DIM, false
         );
@@ -638,7 +685,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
         if ("vertex".equals(cred.provider)) {
             TextView vertexNote = makeText(
-                    "서비스 계정 1개로 Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout를 전환해 사용할 수 있습니다.",
+                    getString(R.string.ai_settings_vertex_supported_note),
                     11, COLOR_HINT, false
             );
             LinearLayout.LayoutParams vnLp = new LinearLayout.LayoutParams(
@@ -656,19 +703,19 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 
-        Button probeBtn = makePixelButton("🔍 모델 직접 검증", PixelUi.Tone.PURPLE);
+        Button probeBtn = makePixelButton("모델 확인", PixelUi.Tone.PURPLE);
         probeBtn.setOnClickListener(v -> showProbeModelDialog(cred));
         actions.addView(probeBtn);
 
-        Button checkBtn = makePixelButton("🔄 연결 확인", PixelUi.Tone.BLUE);
+        Button checkBtn = makePixelButton("연결 확인", PixelUi.Tone.BLUE);
         checkBtn.setOnClickListener(v -> controller.checkCredential(cred.id));
         actions.addView(checkBtn);
 
-        Button editBtn = makePixelButton("✏ 별칭 수정", PixelUi.Tone.WHITE);
+        Button editBtn = makePixelButton("별칭 수정", PixelUi.Tone.WHITE);
         editBtn.setOnClickListener(v -> showEditCredentialDialog(cred));
         actions.addView(editBtn);
 
-        Button delBtn = makePixelButton("🗑 삭제", PixelUi.Tone.RED);
+        Button delBtn = makePixelButton("삭제", PixelUi.Tone.RED);
         delBtn.setOnClickListener(v -> showDeleteConfirmDialog(cred));
         actions.addView(delBtn);
 
@@ -686,14 +733,14 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         box.setPadding(pad, pad, pad, pad);
 
         TextView guide = makeText(
-                "모델을 선택하거나 ID를 입력해 실제 응답을 확인합니다. 호출 요금이 발생할 수 있으며, 추론 옵션이 호환되지 않으면 한 번 더 호출할 수 있습니다.\n"
-                        + "Vertex 지원 모델은 모델에 맞는 리전이 자동 적용됩니다.",
+                "모델을 선택하거나 ID를 입력해 정상 응답을 확인합니다.\n"
+                        + "Vertex AI 지원 모델은 모델에 맞는 리전이 자동으로 적용됩니다.",
                 12, COLOR_TEXT_DIM, false
         );
         box.addView(guide);
 
         final EditText modelIdInput = new EditText(this);
-        modelIdInput.setHint("모델 ID 입력 (예: openai/gpt-oss-120b-maas)");
+        modelIdInput.setHint("모델 ID 입력 (예: gemini-3.8-flash)");
         modelIdInput.setSingleLine(true);
         box.addView(modelIdInput);
 
@@ -727,7 +774,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         }
 
         final EditText locInput = new EditText(this);
-        locInput.setHint("지원 목록 외 모델의 리전 (기본 global)");
+        locInput.setHint("Vertex AI 리전 (기본 global, 선택)");
         locInput.setSingleLine(true);
         String currentLoc = cred.publicMeta.get("location");
         if (currentLoc != null) {
@@ -740,7 +787,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         ScrollView probeScroll = new ScrollView(this);
         probeScroll.addView(box);
         new AlertDialog.Builder(this)
-                .setTitle("단건 모델 직접 검증 (" + cred.alias + ")")
+                .setTitle("모델 연결 확인 (" + cred.alias + ")")
                 .setView(probeScroll)
                 .setPositiveButton("검증 및 추가", (d, w) -> {
                     String mid = modelIdInput.getText() != null ? modelIdInput.getText().toString() : "";
@@ -790,11 +837,11 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     @Override
     public void onSecretPatternDetected(SecretPatternDetector.DetectionResult detection) {
         if (detection == null) {
-            detectionBadgeView.setVisibility(View.GONE);
+            detectionBadgeView.setVisibility(View.INVISIBLE);
             detectionBadgeView.setText("");
             return;
         }
-        detectionBadgeView.setText("✨ " + detection.summaryBadgeText());
+        detectionBadgeView.setText("◆ " + detection.summaryBadgeText());
         detectionBadgeView.setVisibility(View.VISIBLE);
     }
 
@@ -822,7 +869,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             CredentialSummary.DefaultConnection defConn = wallet.defaultConnection;
             CredentialSummary.ConnectionOption activeDefault = wallet.resolveDefaultConnection(currentCatalog);
             if (activeDefault != null) {
-                defaultConnBannerView.setText("★ 현재 기본 AI 모델: " + activeDefault.chipLabel() + "  (모델 칩을 눌러 변경)");
+                defaultConnBannerView.setText("★ 기본 AI 모델: " + activeDefault.chipLabel());
             } else if (defConn != null) {
                 defaultConnBannerView.setText("★ 기본 AI 모델: 다시 선택 필요 (사용 가능한 모델 칩을 눌러 지정하세요)");
             } else {
@@ -902,17 +949,17 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     }
 
     private TextView makeChip(String text, boolean active) {
-        TextView chip = makeText(text, 11, active ? Color.BLACK : COLOR_TEXT, active);
-        chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+        TextView chip = makeText(text, 10.5f, active ? Color.BLACK : COLOR_TEXT, active);
+        chip.setPadding(dp(8), dp(4), dp(8), dp(4));
         chip.setBackground(roundedBox(
                 active ? COLOR_HINT : 0xFF0B1014,
                 active ? COLOR_HINT : 0xFF37474F,
-                dp(14)
+                dp(12)
         ));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        lp.rightMargin = dp(6);
+        lp.rightMargin = dp(4);
         chip.setLayoutParams(lp);
         return chip;
     }

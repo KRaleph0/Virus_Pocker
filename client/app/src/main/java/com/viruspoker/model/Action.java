@@ -8,7 +8,8 @@ public final class Action {
         PEEK,     // 넘기기 1단계: 받은 카드를 몰래 확인 (이후 진짜/가짜 선언 불가, 반드시 넘겨야 함)
         PASS,     // 넘기기 2단계: 새 주장을 붙여 다른 사람에게 넘김
         USE_EXPLOIT,     // 내 익스플로잇 사용 (종류에 따라 target / cardId(내 격리소 카드))
-        CHOOSE_EXPLOIT   // 보유 한도 초과 시 남길 익스플로잇 (cardId = 익스플로잇 id)
+        CHOOSE_EXPLOIT,  // 보유 한도 초과 시 남길 익스플로잇 (cardId = 익스플로잇 id)
+        SURRENDER        // 항복 — 차례와 무관하게 즉시 패배로 게임 종료
     }
 
     public final Type type;
@@ -48,6 +49,10 @@ public final class Action {
 
     public static Action chooseExploit(int keepId) {
         return new Action(Type.CHOOSE_EXPLOIT, keepId, -1, null, false);
+    }
+
+    public static Action surrender() {
+        return new Action(Type.SURRENDER, -1, -1, null, false);
     }
 
     @Override

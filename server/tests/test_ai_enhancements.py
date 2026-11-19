@@ -240,23 +240,18 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertIn("바이트", provider.complete_calls[0][0].system)
         self.assertIn("허풍쟁이", provider.complete_calls[0][0].system)
 
-    def test_spectator_verdict_badge_only_in_full_reveal(self) -> None:
-        """전체 공개 관전(reveal=True)에서만 진실/블러핑 판정 배지가 붙고 일반 관전에서는 숨겨지는지 검증."""
+    def test_spectator_verdict_badge_always_included(self) -> None:
+        """블록 11: 관전 뷰는 비공개 옵션 없이 항상 진실/블러핑 판정 배지를 포함한다."""
         active = self.game.active
         receiver = (active + 1) % 3
         card = self.game.players[active].hand[0]
 
         self.game.play(active, card.id, receiver, card.virus)
-        reveal_truth = spectator_view(self.game, reveal=True)
-        self.assertFalse(reveal_truth["transfer"]["is_bluff"])
-        self.assertEqual(reveal_truth["transfer"]["verdict_badge"], "TRUTH")
-        self.assertEqual(reveal_truth["transfer"]["verdict_label"], "진실")
-
-        normal_truth = spectator_view(self.game, reveal=False)
-        self.assertNotIn("is_bluff", normal_truth["transfer"])
-        self.assertNotIn("verdict_badge", normal_truth["transfer"])
-        self.assertNotIn("verdict_label", normal_truth["transfer"])
-        self.assertNotIn("TRUTH", json.dumps(normal_truth))
+        truth_view = spectator_view(self.game)
+        self.assertFalse(truth_view["transfer"]["is_bluff"])
+        self.assertEqual(truth_view["transfer"]["verdict_badge"], "TRUTH")
+        self.assertEqual(truth_view["transfer"]["verdict_label"], "진실")
+        self.assertNotIn("ai_reasons", truth_view)
 
         game2 = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(11))
         a2 = game2.active
@@ -265,15 +260,10 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         fake_claim = next(v for v in Virus if v != c2.virus)
         game2.play(a2, c2.id, r2, fake_claim)
 
-        reveal_bluff = spectator_view(game2, reveal=True)
-        self.assertTrue(reveal_bluff["transfer"]["is_bluff"])
-        self.assertEqual(reveal_bluff["transfer"]["verdict_badge"], "BLUFF")
-        self.assertEqual(reveal_bluff["transfer"]["verdict_label"], "블러핑!")
-
-        normal_bluff = spectator_view(game2, reveal=False)
-        self.assertNotIn("is_bluff", normal_bluff["transfer"])
-        self.assertNotIn("verdict_badge", normal_bluff["transfer"])
-        self.assertNotIn("BLUFF", json.dumps(normal_bluff))
+        bluff_view = spectator_view(game2, reveal=False)
+        self.assertTrue(bluff_view["transfer"]["is_bluff"])
+        self.assertEqual(bluff_view["transfer"]["verdict_badge"], "BLUFF")
+        self.assertEqual(bluff_view["transfer"]["verdict_label"], "블러핑!")
 
     def test_compute_post_game_awards(self) -> None:
         """판 종료 통계 기반 NPC 하이라이트 칭호 배지(사기꾼, 거짓말 탐지기, 포커페이스) 산출 및 SPEED_DEMON 제외 검증."""

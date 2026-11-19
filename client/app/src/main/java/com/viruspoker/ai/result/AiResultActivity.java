@@ -26,6 +26,7 @@ import com.viruspoker.game.EventText;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.menu.RoomActivity;
 import com.viruspoker.net.ServerConnection;
+import java.util.List;
 import org.json.JSONObject;
 
 /** 판 종료 NPC 대국 결산. 공개 NPC 기록과 소유자 전용 AI 사용량을 구분해 표시한다. */
@@ -168,13 +169,45 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         }
         TextView recordsHeader = text(getString(R.string.ai_result_records), 16, 0xFFFFFFFF);
         recordsHeader.setTypeface(PixelUi.bold(this));
-        recordsHeader.setPadding(0, dp(10), 0, dp(4));
+        recordsHeader.setPadding(0, dp(8), 0, dp(4));
         content.addView(recordsHeader);
-        for (UsageSummary.SeatUsage seat : result.summary.items) addSeat(result, seat);
+        renderSeatCards(result);
         renderOwnerUsageSection(store.usage());
     }
 
-    private void addSeat(AiMatchResult result, UsageSummary.SeatUsage seat) {
+    private void renderSeatCards(AiMatchResult result) {
+        List<UsageSummary.SeatUsage> items = result.summary.items;
+        boolean twoColumns = getResources().getConfiguration().screenWidthDp >= 560 && items.size() >= 2;
+        if (!twoColumns) {
+            for (UsageSummary.SeatUsage seat : items) {
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+                size.bottomMargin = dp(8);
+                content.addView(createSeatCard(result, seat), size);
+            }
+            return;
+        }
+        for (int i = 0; i < items.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            rowLp.bottomMargin = dp(8);
+
+            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
+            leftLp.rightMargin = dp(8);
+            row.addView(createSeatCard(result, items.get(i)), leftLp);
+
+            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i + 1 < items.size()) {
+                row.addView(createSeatCard(result, items.get(i + 1)), rightLp);
+            } else {
+                View spacer = new View(this);
+                row.addView(spacer, rightLp);
+            }
+            content.addView(row, rowLp);
+        }
+    }
+
+    private LinearLayout createSeatCard(AiMatchResult result, UsageSummary.SeatUsage seat) {
         AiMatchResult.Detail detail = result.detail(seat.aiId);
         NpcProfile profile = seat.npcProfile();
         String trait = seat.npcTrait == null || seat.npcTrait.trim().isEmpty() ? profile.trait : seat.npcTrait;
@@ -204,13 +237,11 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         String challenge = rate(seat.challengeHits, seat.challengeAttempts, seat.challengeHitRatePercent());
         panel.addView(text(getString(R.string.ai_result_performance, bluff, challenge), 13, 0xFF69F0AE));
         if (!detail.reason.isEmpty()) {
-            panel.addView(text(getString(R.string.ai_result_thought, detail.label, detail.reason), 14, 0xFFFFD54F));
+            panel.addView(text(getString(R.string.ai_result_thought, detail.label, detail.reason), 13, 0xFFFFD54F));
         } else {
             panel.addView(text(getString(R.string.ai_result_no_thought), 12, 0xFFB0BEC5));
         }
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
-        size.bottomMargin = dp(8);
-        content.addView(panel, size);
+        return panel;
     }
 
     private void renderOwnerUsageSection(UsageSummary usage) {

@@ -35,6 +35,19 @@
         <item name="android:stateListAnimator">@null</item>
     </style>
 
+    <!-- 중앙 판정 버튼(진짜/가짜/넘기기): 전달 카드 슬롯(78dp) 높이 안에 들어가 판정 UI가 떠도 레이아웃이 흔들리지 않게 한다 -->
+    <style name="ActionButton.Center">
+        <item name="android:layout_height">34dp</item>
+        <item name="android:minWidth">66dp</item>
+        <item name="android:minHeight">34dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
     <!-- 메뉴·대기실 화면 (픽셀 배경은 코드에서 PixelUi로 씌운다 — 팩이 없으면 아래 단색 그대로) -->
     <style name="MenuPanel">
         <item name="android:orientation">vertical</item>

@@ -87,7 +87,7 @@ class Room:
     last_result: dict | None = None
 
 
-GAME_ACTIONS = {"play", "declare", "peek", "pass", "use_exploit", "choose_exploit"}
+GAME_ACTIONS = {"play", "declare", "peek", "pass", "use_exploit", "choose_exploit", "surrender"}
 
 
 class Lobby:
@@ -406,6 +406,8 @@ class Lobby:
             return game.use_exploit(seat, _int(msg, "target", optional=True), _int(msg, "card_id", optional=True))
         if kind == "choose_exploit":
             return game.choose_exploit(seat, _int(msg, "keep_id"))
+        if kind == "surrender":
+            return game.surrender(seat)
         raise ProtocolError(f"알 수 없는 행동: {kind}")
 
     def _ai_due(self, room: Room, seat: int) -> tuple[str, float]:

@@ -31,7 +31,7 @@ public class SeatPlateDrawable extends Drawable {
 
     /** 그림자가 들어갈 아래쪽 여백 (px). 뷰 아래 패딩에 더해 준다. */
     public int shadowPx() {
-        return Math.round(4f * density);
+        return Math.round(3f * density);
     }
 
     @Override

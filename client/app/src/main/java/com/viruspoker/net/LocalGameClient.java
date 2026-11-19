@@ -26,8 +26,8 @@ public final class LocalGameClient implements GameClient {
     }
 
     private final LocalGame game;
-    private final BotPolicy policy;
-    private final Scheduler scheduler;
+    private BotPolicy policy;
+    private Scheduler scheduler;
     private GameListener listener;
     private boolean closed;
     private boolean botScheduled;  // 봇 한 수가 이미 예약됨 — 같은 차례에 두 번 두지 않게
@@ -57,6 +57,20 @@ public final class LocalGameClient implements GameClient {
     /** 봇이 기다리던 중이면 다시 두게 한다. */
     public void resumeBots() {
         if (!closed) scheduleBot();
+    }
+
+    /** 화면 재생성 시 새 화면의 리스너·스케줄러·봇 정책으로 다시 연결한다. */
+    public void rebind(GameListener listener, Scheduler scheduler, BotPolicy policy) {
+        if (this.scheduler != null) this.scheduler.cancelAll();
+        this.listener = listener;
+        this.scheduler = scheduler;
+        this.policy = policy;
+        this.botScheduled = false;
+    }
+
+    /** 현재 진행 중인 판의 최신 플레이어 시점 상태를 돌려준다. */
+    public GameView currentView() {
+        return game.view(ME);
     }
 
     @Override
@@ -102,6 +116,8 @@ public final class LocalGameClient implements GameClient {
                 return game.useExploit(pid, a.target, a.cardId);
             case CHOOSE_EXPLOIT:
                 return game.chooseExploit(pid, a.cardId);
+            case SURRENDER:
+                return game.surrender(pid);
             default:
                 throw new IllegalActionException("알 수 없는 행동: " + a.type);
         }

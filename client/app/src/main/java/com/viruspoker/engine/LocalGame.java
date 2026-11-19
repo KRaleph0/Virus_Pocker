@@ -310,6 +310,16 @@ public final class LocalGame {
         return events;
     }
 
+    /** 참가자가 항복한다. 차례와 무관하게 즉시 해당 좌석 패배로 게임을 종료한다. */
+    public List<GameEvent> surrender(int pid) {
+        begin();
+        if (pid < 0 || pid >= players.size()) {
+            throw new IllegalActionException("잘못된 좌석입니다");
+        }
+        lose(pid, "SURRENDER");
+        return events;
+    }
+
     // ---- 조회 ----
 
     public List<Integer> passTargets() {
@@ -481,6 +491,9 @@ public final class LocalGame {
     private void lose(int pid, String reason) {
         phase = Phase.GAME_OVER;
         transfer = null;
+        pendingPlayer = -1;
+        pendingExploit = null;
+        resume = null;
         loser = pid;
         lossReason = reason;
         emit("GAME_OVER", null, "loser", pid, "reason", reason);

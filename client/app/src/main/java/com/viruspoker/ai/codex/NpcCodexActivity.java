@@ -255,6 +255,9 @@ public final class NpcCodexActivity extends AppCompatActivity {
         introView.setMaxLines(3);
         introView.setEllipsize(TextUtils.TruncateAt.END);
         introView.setLineSpacing(dp(2), 1f);
+        introView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol) applyBalancedIntroText(introView, (String) introView.getTag());
+        });
         LinearLayout.LayoutParams introLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         introLp.topMargin = dp(6);
@@ -458,7 +461,8 @@ public final class NpcCodexActivity extends AppCompatActivity {
         traitBadgeView.setText(npc.trait);
         traitBadgeView.setTextColor(npc.accentColor);
 
-        introView.setText(npc.intro);
+        introView.setTag(npc.intro);
+        applyBalancedIntroText(introView, npc.intro);
 
         // 우측 키워드 칩
         keywordsRow.removeAllViews();
@@ -724,5 +728,76 @@ public final class NpcCodexActivity extends AppCompatActivity {
                 lineHeight = Math.max(lineHeight, ch);
             }
         }
+    }
+
+    /** 어절 단위로 균형 있게 줄을 나누어 한글 단어 중간 끊김을 방지한다. */
+    private static void applyBalancedIntroText(TextView tv, String raw) {
+        if (tv == null || raw == null) return;
+        int avail = tv.getWidth() - tv.getPaddingLeft() - tv.getPaddingRight();
+        if (avail <= 0) {
+            if (!raw.contentEquals(tv.getText())) tv.setText(raw);
+            return;
+        }
+        android.text.TextPaint paint = tv.getPaint();
+        if (paint.measureText(raw) <= avail) {
+            if (!raw.contentEquals(tv.getText())) tv.setText(raw);
+            return;
+        }
+        String[] words = raw.trim().split("\\s+");
+        if (words.length <= 1) {
+            if (!raw.contentEquals(tv.getText())) tv.setText(raw);
+            return;
+        }
+        int bestSplit = -1;
+        float bestMaxWidth = Float.MAX_VALUE;
+        for (int i = 1; i < words.length; i++) {
+            String line1 = joinWords(words, 0, i);
+            String line2 = joinWords(words, i, words.length);
+            float w1 = paint.measureText(line1);
+            float w2 = paint.measureText(line2);
+            if (w1 <= avail && w2 <= avail) {
+                float widest = Math.max(w1, w2);
+                if (widest < bestMaxWidth) {
+                    bestMaxWidth = widest;
+                    bestSplit = i;
+                }
+            }
+        }
+        String wrapped;
+        if (bestSplit != -1) {
+            wrapped = joinWords(words, 0, bestSplit) + "\n" + joinWords(words, bestSplit, words.length);
+        } else {
+            StringBuilder out = new StringBuilder();
+            StringBuilder cur = new StringBuilder();
+            for (String w : words) {
+                String cand = cur.length() == 0 ? w : cur + " " + w;
+                if (cur.length() > 0 && paint.measureText(cand) > avail) {
+                    if (out.length() > 0) out.append('\n');
+                    out.append(cur);
+                    cur.setLength(0);
+                    cur.append(w);
+                } else {
+                    if (cur.length() > 0) cur.append(' ');
+                    cur.append(w);
+                }
+            }
+            if (cur.length() > 0) {
+                if (out.length() > 0) out.append('\n');
+                out.append(cur);
+            }
+            wrapped = out.toString();
+        }
+        if (!wrapped.contentEquals(tv.getText())) {
+            tv.setText(wrapped);
+        }
+    }
+
+    private static String joinWords(String[] words, int from, int to) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < to; i++) {
+            if (i > from) sb.append(' ');
+            sb.append(words[i]);
+        }
+        return sb.toString();
     }
 }

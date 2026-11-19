@@ -64,7 +64,7 @@ public final class SpectatorPlayback {
         if (latest != null && state.seq < latest.state.seq) return;
         Frame next = new Frame(state, pendingEvents);
         pendingEvents.clear();
-        if (current == null || (latest != null && latest.state.reveal != state.reveal)) {
+        if (current == null) {
             queue.clear(); latest = next; show(next, now); return;
         }
         if (state.seq == latest.state.seq) {

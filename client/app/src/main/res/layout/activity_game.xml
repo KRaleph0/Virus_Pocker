@@ -40,7 +40,10 @@
             android:layout_marginBottom="8dp"
             android:background="@drawable/bg_hud_pill"
             android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:includeFontPadding="false"
             android:maxWidth="460dp"
+            android:minHeight="22dp"
             android:paddingStart="8dp"
             android:paddingTop="2dp"
             android:paddingEnd="8dp"
@@ -63,6 +66,10 @@
             android:layout_marginTop="140dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="2dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
@@ -95,6 +102,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:maxWidth="220dp"
                     android:textColor="@color/text"
@@ -107,6 +115,7 @@
                     android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:maxWidth="216dp"
                     android:paddingStart="6dp"
@@ -114,7 +123,7 @@
                     android:paddingEnd="6dp"
                     android:paddingBottom="1dp"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="11.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
@@ -123,6 +132,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:includeFontPadding="false"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -135,19 +145,19 @@
 
                     <Button
                         android:id="@+id/btnTrust"
-                        style="@style/ActionButton"
+                        style="@style/ActionButton.Center"
                         android:backgroundTint="@color/trust"
                         android:text="@string/trust" />
 
                     <Button
                         android:id="@+id/btnDoubt"
-                        style="@style/ActionButton"
+                        style="@style/ActionButton.Center"
                         android:backgroundTint="@color/doubt"
                         android:text="@string/doubt" />
 
                     <Button
                         android:id="@+id/btnPass"
-                        style="@style/ActionButton"
+                        style="@style/ActionButton.Center"
                         android:backgroundTint="@color/pass"
                         android:text="@string/pass" />
                 </LinearLayout>
@@ -256,7 +266,7 @@
             android:orientation="vertical"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
-            android:paddingBottom="4dp"
+            android:paddingBottom="2dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/exploitSlot"
             app:layout_constraintStart_toEndOf="@id/myProfile">
@@ -305,7 +315,7 @@
                 <LinearLayout
                     android:id="@+id/myQuarantine"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="29dp"
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:gravity="center_vertical"
@@ -332,12 +342,12 @@
             <TextView
                 android:id="@+id/myWarning"
                 android:layout_width="match_parent"
-                android:layout_height="15dp"
+                android:layout_height="13dp"
                 android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textColor="@color/danger"
-                android:textSize="11.5sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <!-- 부채꼴 손패. 고른 카드는 위 힌트 줄까지 떠오른다 -->

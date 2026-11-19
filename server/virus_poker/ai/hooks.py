@@ -150,9 +150,9 @@ class NullHooks:
 
 @dataclass
 class _RoomGameTracker:
-    """판 진행 중 AI 통계(블러핑/의심), NPC 대국 상태, 공개 여부, 최근 판단 근거를 추적한다."""
+    """판 진행 중 AI 통계(블러핑/의심), NPC 대국 상태, 최근 판단 근거를 추적한다."""
     game_id: str
-    reveal: bool = False
+    reveal: bool = True
     ai_reasons: dict[int, str] = field(default_factory=dict)
     highlights: dict[int, dict[str, str]] = field(default_factory=dict)
     action_reason_seat: int | None = None
@@ -1397,16 +1397,10 @@ class AiLobbyHooks(NullHooks):
         from .npc_bot import init_npc_game_state
         from .runner import AiSeatStats
         from .seat import AiSeatStatus
-        from .spectate import can_reveal_to_spectators
 
-        human_players = [
-            m for m in room.members if self.get_role(room.code, m) == "player"
-        ]
-        reveal_req = self._room_reveal.get(room.code, False)
-        reveal = can_reveal_to_spectators(len(human_players), reveal_req)
         game_id = f"{room.code}:{room.action_seq}"
 
-        tracker = _RoomGameTracker(game_id=game_id, reveal=reveal)
+        tracker = _RoomGameTracker(game_id=game_id, reveal=True)
         ai_seats = self._room_ai_seats.get(room.code, [])
         by_sid = {st.session_id: st for st in ai_seats}
         num_players = len(room.seats)
@@ -1493,34 +1487,15 @@ class AiLobbyHooks(NullHooks):
     def _spectator_state_msg(self, room: Room) -> dict[str, Any]:
         from .spectate import spectator_view
 
-        tracker = self._room_trackers.get(room.code)
-        reveal = tracker.reveal if tracker is not None else False
-        ai_reasons: dict[int, str] = {}
-        if reveal and tracker is not None:
-            ai_reasons.update(tracker.ai_reasons)
-            if self.runner is not None:
-                for idx, sid in enumerate(room.seats):
-                    if self.is_ai_seat(sid):
-                        r = self.runner.get_last_reason(sid)
-                        if r:
-                            ai_reasons[idx] = r
-
-        view = spectator_view(
-            room.game,
-            reveal=reveal,
-            ai_reasons=ai_reasons if reveal else None,
-        )
-        msg: dict[str, Any] = {
+        view = spectator_view(room.game)
+        return {
             "type": "spectator_state",
             "seq": room.action_seq,
             "seats": [self.lobby._seat(room, i) for i in range(len(room.seats))],
             "view": view,
             "timer": self.lobby._timer(room),
-            "reveal": reveal,
+            "reveal": True,
         }
-        if reveal:
-            msg["ai_reasons"] = dict(ai_reasons)
-        return msg
 
     def spectator_states(self, room: Room) -> Outbox:
         if room.game is None:
@@ -1539,14 +1514,12 @@ class AiLobbyHooks(NullHooks):
         spectators = self._connected_spectators(room)
         if not spectators:
             return []
-        tracker = self._room_trackers.get(room.code)
-        reveal = tracker.reveal if tracker is not None else False
         st_msg = self._spectator_state_msg(room)
 
         out: Outbox = []
         for sid in spectators:
             for e in events:
-                if event_visible_to_spectator(e, reveal):
+                if event_visible_to_spectator(e, True):
                     out.append((sid, {"type": "game_event", "kind": e.kind, "data": e.data}))
             out.append((sid, st_msg))
         return out
@@ -1591,7 +1564,7 @@ class AiLobbyHooks(NullHooks):
                 st.owner_nickname = self.lobby.sessions[st.owner_sid].nickname
 
         msg["ai_seats"] = [st.to_room_dict() for st in ai_seats]
-        msg["reveal_to_spectators"] = self._room_reveal.get(room.code, False)
+        msg["reveal_to_spectators"] = True
 
     def on_member_leave(
         self,

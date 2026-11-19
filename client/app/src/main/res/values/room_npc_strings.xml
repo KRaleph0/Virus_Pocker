@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="room_npc_settings">NPC 설정</string>
+    <string name="room_npc_add_title">NPC 추가</string>
     <string name="room_npc_scope">내가 추가한 모든 NPC가 공통으로 사용할 AI 모델을 선택하세요.</string>
     <string name="room_npc_wallet">내 AI 지갑 관리</string>
     <string name="room_npc_register">AI 지갑에 키 등록</string>
