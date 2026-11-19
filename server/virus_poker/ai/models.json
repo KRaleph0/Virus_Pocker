@@ -1,43 +1,10 @@
 [
   {
-    "key": "gemini/gemini-4-argon",
+    "key": "gemini/gemini-4-hydrogen",
     "provider": "gemini",
     "endpoint": "gemini",
-    "model_id": "gemini-4-argon",
-    "label": "Gemini 4 Argon",
-    "icon_key": "gemini",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking_config": {
-          "thinking_level": "low"
-        }
-      },
-      "medium": {
-        "thinking_config": {
-          "thinking_level": "medium"
-        }
-      },
-      "high": {
-        "thinking_config": {
-          "thinking_level": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://ai.google.dev/gemini-api/docs"
-  },
-  {
-    "key": "gemini/gemini-3.8-flash",
-    "provider": "gemini",
-    "endpoint": "gemini",
-    "model_id": "gemini-3.8-flash",
-    "label": "Gemini 3.8 Flash",
+    "model_id": "gemini-4-hydrogen",
+    "label": "Gemini 4 Hydrogen",
     "icon_key": "gemini",
     "tier": "standard",
     "reasoning": {
@@ -57,548 +24,50 @@
         }
       }
     },
+    "supports_reasoning": true,
+    "reasoning_note": "낮음(low) 추론을 사용합니다.",
     "timeout_s": {
       "low": 25,
       "medium": 35,
       "high": 40
     },
-    "verified_at": "2026-10-18",
+    "verified_at": "2026-11-19",
     "doc_url": "https://ai.google.dev/gemini-api/docs"
   },
   {
-    "key": "vertex/gemini-4-argon",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "gemini-4-argon",
-    "label": "Gemini 4 Argon",
-    "icon_key": "gemini",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking_config": {
-          "thinking_level": "low"
-        }
-      },
-      "medium": {
-        "thinking_config": {
-          "thinking_level": "medium"
-        }
-      },
-      "high": {
-        "thinking_config": {
-          "thinking_level": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/models"
-  },
-  {
-    "key": "vertex/gemini-3.8-flash",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "gemini-3.8-flash",
-    "label": "Gemini 3.8 Flash",
-    "icon_key": "gemini",
-    "tier": "standard",
-    "reasoning": {
-      "low": {
-        "thinking_config": {
-          "thinking_level": "low"
-        }
-      },
-      "medium": {
-        "thinking_config": {
-          "thinking_level": "medium"
-        }
-      },
-      "high": {
-        "thinking_config": {
-          "thinking_level": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/models"
-  },
-  {
-    "key": "vertex/grok-4.7",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "xai/grok-4.7",
-    "label": "Grok 4.7",
-    "icon_key": "grok",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "reasoning_effort": "low"
-      },
-      "medium": {
-        "reasoning_effort": "medium"
-      },
-      "high": {
-        "reasoning_effort": "high"
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models"
-  },
-  {
-    "key": "vertex/openai/gpt-oss-120b-maas",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "openai/gpt-oss-120b-maas",
-    "label": "GPT OSS 120B",
+    "key": "openai/gpt-6-luna",
+    "provider": "openai",
+    "endpoint": "openai",
+    "model_id": "gpt-6-luna",
+    "label": "GPT-6 Luna",
     "icon_key": "gpt",
     "tier": "standard",
-    "api_style": "openai_chat_completions",
-    "default_location": "global",
     "reasoning": {
       "low": {
-        "reasoning_effort": "low"
-      },
-      "medium": {
-        "reasoning_effort": "medium"
-      },
-      "high": {
-        "reasoning_effort": "high"
-      }
-    },
-    "supports_reasoning": true,
-    "reasoning_note": "중간(medium) 추론을 사용합니다.",
-    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
-    "timeout_s": {
-      "low": 25,
-      "medium": 75,
-      "high": 40
-    },
-    "verified_at": null,
-    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/openai/gpt-oss-120b"
-  },
-  {
-    "key": "vertex/deepseek-v4.1-flash-1017",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "deepseek-ai/deepseek-v4.1-flash-maas",
-    "label": "DeepSeek V4.1 Flash",
-    "icon_key": "deepseek",
-    "tier": "standard",
-    "api_style": "openai_chat_completions",
-    "default_location": "global",
-    "reasoning": {
-      "low": {},
-      "medium": {},
-      "high": {}
-    },
-    "supports_reasoning": true,
-    "reasoning_note": "공급자 기본 추론을 사용합니다. 이 버전의 추론 조절 옵션은 확인 중입니다.",
-    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": null,
-    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/deepseek/deepseek-v41-flash"
-  },
-  {
-    "key": "vertex/zai-org/glm-5.2-maas",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "zai-org/glm-5.2-maas",
-    "label": "GLM 5.2",
-    "icon_key": "glm",
-    "tier": "standard",
-    "api_style": "openai_chat_completions",
-    "default_location": "global",
-    "reasoning": {
-      "low": {
-        "chat_template_kwargs": {
-          "enable_thinking": true
+        "reasoning": {
+          "effort": "low"
         }
       },
       "medium": {
-        "chat_template_kwargs": {
-          "enable_thinking": true
+        "reasoning": {
+          "effort": "medium"
         }
       },
       "high": {
-        "chat_template_kwargs": {
-          "enable_thinking": true
+        "reasoning": {
+          "effort": "high"
         }
       }
     },
     "supports_reasoning": true,
-    "reasoning_note": "사고 모드를 사용합니다. 중간(medium) 단계의 별도 조절은 지원하지 않습니다.",
-    "availability_note": "프리뷰 모델로 제공 여부가 바뀔 수 있습니다. 사용 전 모델 직접 검증을 진행해 주세요. 서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": null,
-    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/zaiorg/glm-52"
-  },
-  {
-    "key": "vertex/meta/llama-4-scout-17b-16e-instruct-maas",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "meta/llama-4-scout-17b-16e-instruct-maas",
-    "label": "Llama 4 Scout",
-    "icon_key": "llama",
-    "tier": "standard",
-    "api_style": "openai_chat_completions",
-    "default_location": "us-east5",
-    "reasoning": {
-      "low": {},
-      "medium": {},
-      "high": {}
-    },
-    "supports_reasoning": false,
-    "reasoning_note": "기본 응답 모드를 사용합니다. 추론 수준 조절 옵션은 전송하지 않습니다.",
-    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": null,
-    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/llama/llama4-scout"
-  },
-  {
-    "key": "vertex/meta/llama-4-maverick-17b-128e-instruct-maas",
-    "provider": "vertex",
-    "endpoint": "vertex",
-    "model_id": "meta/llama-4-maverick-17b-128e-instruct-maas",
-    "label": "Llama 4 Maverick",
-    "icon_key": "llama",
-    "tier": "standard",
-    "api_style": "openai_chat_completions",
-    "default_location": "us-east5",
-    "reasoning": {
-      "low": {},
-      "medium": {},
-      "high": {}
-    },
-    "supports_reasoning": false,
-    "reasoning_note": "기본 응답 모드를 사용합니다. 추론 수준 조절 옵션은 전송하지 않습니다.",
-    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": null,
-    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/llama/llama4-maverick"
-  },
-  {
-    "key": "vertex/claude-fable-5-1",
-    "provider": "anthropic",
-    "endpoint": "vertex",
-    "model_id": "claude-fable-5-1",
-    "label": "Claude Fable 5.1",
-    "icon_key": "claude",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
-  },
-  {
-    "key": "vertex/claude-opus-5-5",
-    "provider": "anthropic",
-    "endpoint": "vertex",
-    "model_id": "claude-opus-5-5",
-    "label": "Claude Opus 5.5",
-    "icon_key": "claude",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
-  },
-  {
-    "key": "vertex/claude-sonnet-5-5",
-    "provider": "anthropic",
-    "endpoint": "vertex",
-    "model_id": "claude-sonnet-5-5",
-    "label": "Claude Sonnet 5.5",
-    "icon_key": "claude",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
-  },
-  {
-    "key": "vertex/claude-haiku-5-5",
-    "provider": "anthropic",
-    "endpoint": "vertex",
-    "model_id": "claude-haiku-5-5",
-    "label": "Claude Haiku 5.5",
-    "icon_key": "claude",
-    "tier": "standard",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
+    "reasoning_note": "낮음(low) 추론을 사용합니다.",
     "timeout_s": {
       "low": 25,
       "medium": 30,
       "high": 40
     },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude"
-  },
-  {
-    "key": "anthropic/claude-fable-5-1",
-    "provider": "anthropic",
-    "endpoint": "anthropic",
-    "model_id": "claude-fable-5-1",
-    "label": "Claude Fable 5.1",
-    "icon_key": "claude",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
-  },
-  {
-    "key": "anthropic/claude-opus-5-5",
-    "provider": "anthropic",
-    "endpoint": "anthropic",
-    "model_id": "claude-opus-5-5",
-    "label": "Claude Opus 5.5",
-    "icon_key": "claude",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
-  },
-  {
-    "key": "anthropic/claude-sonnet-5-5",
-    "provider": "anthropic",
-    "endpoint": "anthropic",
-    "model_id": "claude-sonnet-5-5",
-    "label": "Claude Sonnet 5.5",
-    "icon_key": "claude",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "thinking": {
-          "type": "adaptive"
-        },
-        "output_config": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
+    "verified_at": "2026-11-19",
+    "doc_url": "https://platform.openai.com/docs/models"
   },
   {
     "key": "anthropic/claude-haiku-5-5",
@@ -634,88 +103,93 @@
         }
       }
     },
+    "supports_reasoning": true,
+    "reasoning_note": "낮음(low) 추론을 사용합니다.",
     "timeout_s": {
       "low": 25,
       "medium": 30,
       "high": 40
     },
-    "verified_at": "2026-10-18",
+    "verified_at": "2026-11-19",
     "doc_url": "https://docs.anthropic.com/en/docs/about-claude/models"
   },
   {
-    "key": "openai/gpt-6-astra",
-    "provider": "openai",
-    "endpoint": "openai",
-    "model_id": "gpt-6-astra",
-    "label": "GPT-6 Astra",
-    "icon_key": "gpt",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "reasoning": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "reasoning": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "reasoning": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://platform.openai.com/docs/models"
-  },
-  {
-    "key": "openai/gpt-6.1-sol",
-    "provider": "openai",
-    "endpoint": "openai",
-    "model_id": "gpt-6.1-sol",
-    "label": "GPT-6.1 Sol",
-    "icon_key": "gpt",
-    "tier": "flagship",
-    "reasoning": {
-      "low": {
-        "reasoning": {
-          "effort": "low"
-        }
-      },
-      "medium": {
-        "reasoning": {
-          "effort": "medium"
-        }
-      },
-      "high": {
-        "reasoning": {
-          "effort": "high"
-        }
-      }
-    },
-    "timeout_s": {
-      "low": 25,
-      "medium": 35,
-      "high": 40
-    },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://platform.openai.com/docs/models"
-  },
-  {
-    "key": "openai/gpt-6-luna",
-    "provider": "openai",
-    "endpoint": "openai",
-    "model_id": "gpt-6-luna",
-    "label": "GPT-6 Luna",
-    "icon_key": "gpt",
+    "key": "vertex/gemini-4-hydrogen",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "gemini-4-hydrogen",
+    "label": "Gemini 4 Hydrogen",
+    "icon_key": "gemini",
     "tier": "standard",
+    "default_location": "global",
+    "reasoning": {
+      "low": {
+        "thinking_config": {
+          "thinking_level": "low"
+        }
+      },
+      "medium": {
+        "thinking_config": {
+          "thinking_level": "medium"
+        }
+      },
+      "high": {
+        "thinking_config": {
+          "thinking_level": "high"
+        }
+      }
+    },
+    "supports_reasoning": true,
+    "reasoning_note": "낮음(low) 추론을 사용합니다.",
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": "2026-11-19",
+    "doc_url": "https://cloud.google.com/vertex-ai/generative-ai/docs/models"
+  },
+  {
+    "key": "vertex/deepseek-v4.1-flash-1017",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
+    "label": "DeepSeek V4.1 Flash 1017",
+    "icon_key": "deepseek",
+    "tier": "standard",
+    "api_style": "openai_chat_completions",
+    "default_location": "global",
+    "reasoning": {
+      "low": {},
+      "medium": {},
+      "high": {
+        "chat_template_kwargs": {
+          "thinking": true,
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    "supports_reasoning": true,
+    "reasoning_note": "빠른 비추론 모드를 사용합니다.",
+    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 사용 설정과 모델 직접 검증을 확인해 주세요.",
+    "timeout_s": {
+      "low": 25,
+      "medium": 35,
+      "high": 40
+    },
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/deepseek/deepseek-v41-flash"
+  },
+  {
+    "key": "vertex/meta/muse-ember-1.0",
+    "provider": "vertex",
+    "endpoint": "vertex",
+    "model_id": "meta/muse-ember-1.0",
+    "label": "Muse Ember",
+    "icon_key": "llama",
+    "tier": "standard",
+    "api_style": "openai_responses",
+    "default_location": "global",
     "reasoning": {
       "low": {
         "reasoning": {
@@ -733,12 +207,15 @@
         }
       }
     },
+    "supports_reasoning": true,
+    "reasoning_note": "낮음(low) 추론을 사용합니다.",
+    "availability_note": "서비스 계정 연결만으로 모델 호출 성공이 보장되지는 않습니다. 프로젝트의 마켓플레이스 약관·사용 설정과 모델 직접 검증을 확인해 주세요.",
     "timeout_s": {
       "low": 25,
-      "medium": 30,
+      "medium": 35,
       "high": 40
     },
-    "verified_at": "2026-10-18",
-    "doc_url": "https://platform.openai.com/docs/models"
+    "verified_at": null,
+    "doc_url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/meta/muse-ember"
   }
 ]

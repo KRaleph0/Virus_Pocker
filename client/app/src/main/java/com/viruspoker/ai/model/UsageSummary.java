@@ -156,7 +156,7 @@ public final class UsageSummary {
             this.nickname = nickname != null ? nickname : "";
             this.npcId = npcId != null ? npcId : "";
             this.modelLabel = modelLabel != null ? modelLabel : "";
-            this.reasoning = reasoning != null ? reasoning : ReasoningLevel.MEDIUM;
+            this.reasoning = reasoning != null ? reasoning : ReasoningLevel.LOW;
             this.persona = persona != null ? persona : AiPersona.BALANCED;
             this.personaLabel = personaLabel != null && !personaLabel.isEmpty()
                     ? personaLabel
@@ -200,7 +200,7 @@ public final class UsageSummary {
             String rawNpcId = AiJson.str(map, "npc_id", "");
             String rawNpcTrait = AiJson.str(map, "npc_trait", "");
             String modelLabel = AiJson.str(map, "model_label", "");
-            ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "medium"));
+            ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "low"));
             AiPersona persona = AiPersona.fromWire(AiJson.str(map, "persona", "balanced"));
             String personaLabel = AiJson.str(map, "persona_label", persona.label);
             String npcId = NpcProfile.resolveId(rawNpcId, nickname);

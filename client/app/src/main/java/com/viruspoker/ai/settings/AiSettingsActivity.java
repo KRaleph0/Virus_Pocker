@@ -104,9 +104,9 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     private static final String[][] PROVIDER_OPTIONS = {
             {"auto", "자동 감지"},
             {"gemini", "AI Studio"},
-            {"vertex", "Vertex AI"},
             {"openai", "OpenAI"},
-            {"anthropic", "Anthropic"}
+            {"anthropic", "Anthropic"},
+            {"vertex", "Vertex AI"}
     };
 
     @Override
@@ -517,10 +517,6 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         submitRow.addView(registerBtn);
         card.addView(submitRow);
 
-        TextView presetNotice = makeText(getString(R.string.ai_settings_preset_notice), 9.5f, COLOR_TEXT_DIM, false);
-        presetNotice.setPadding(0, dp(3), 0, 0);
-        card.addView(presetNotice);
-
         return card;
     }
 
@@ -740,7 +736,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         box.addView(guide);
 
         final EditText modelIdInput = new EditText(this);
-        modelIdInput.setHint("모델 ID 입력 (예: gemini-3.8-flash)");
+        modelIdInput.setHint("모델 ID 입력 (예: gemini-4-hydrogen)");
         modelIdInput.setSingleLine(true);
         box.addView(modelIdInput);
 

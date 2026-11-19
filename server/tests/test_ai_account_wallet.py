@@ -32,18 +32,18 @@ class AccountWalletStorageTest(unittest.TestCase):
         self.b = self.store.open_account_wallet('fake-account-b')
 
     def add(self, wallet=None, secret='AIza_FAKE_ACCOUNT_KEY_12345678'):
-        return self.store.add(wallet or self.a, '테스트 키', 'gemini', secret, {}, ['gemini/gemini-3.8-flash'])
+        return self.store.add(wallet or self.a, '테스트 키', 'gemini', secret, {}, ['gemini/gemini-4-hydrogen'])
 
     def legacy_wallet(self):
         old = self.legacy.open_wallet(b'D' * 32)
         for n in range(2):
-            self.legacy.add(old, '기존 키', 'gemini', f'AIza_FAKE_LEGACY_KEY_{n}', {}, ['gemini/gemini-3.8-flash'])
+            self.legacy.add(old, '기존 키', 'gemini', f'AIza_FAKE_LEGACY_KEY_{n}', {}, ['gemini/gemini-4-hydrogen'])
         return old
 
     def test_restart_and_new_device_restore_same_account_only_and_default_connection(self):
         cred = self.add()
-        saved_conn = self.store.set_default_connection(self.a, cred.id, 'gemini/gemini-3.8-flash')
-        self.assertEqual(saved_conn, {'credential_id': cred.id, 'model_key': 'gemini/gemini-3.8-flash'})
+        saved_conn = self.store.set_default_connection(self.a, cred.id, 'gemini/gemini-4-hydrogen')
+        self.assertEqual(saved_conn, {'credential_id': cred.id, 'model_key': 'gemini/gemini-4-hydrogen'})
         restarted = AccountCredentialStore(b'M' * 32, self.path)
         same = restarted.open_account_wallet('fake-account-a')
         self.assertEqual(self.a.wallet_id, same.wallet_id)
@@ -174,7 +174,7 @@ class AccountWalletLobbyTest(unittest.TestCase):
         self.assertEqual(cid, message(out, self.a2, 'ai_wallet')['credentials'][0]['id'])
         self.assertEqual(
             message(out, self.a, 'ai_wallet')['default_connection'],
-            {'credential_id': cid, 'model_key': 'gemini/gemini-3.8-flash'},
+            {'credential_id': cid, 'model_key': 'gemini/gemini-4-hydrogen'},
         )
         self.assertNotIn('added_credential_id', message(out, self.a2, 'ai_wallet'))
         self.assertFalse(any(sid == self.b for sid, _ in out))
@@ -198,7 +198,7 @@ class AccountWalletLobbyTest(unittest.TestCase):
         cid, _ = self.add()
         self.lobby.handle(self.a, {'type': 'create_room', 'max_players': 2})
         out = self.lobby.handle(self.a, {'type': 'add_ai_seat', 'credential_id': cid,
-                                       'model_key': 'gemini/gemini-3.8-flash'})
+                                       'model_key': 'gemini/gemini-4-hydrogen'})
         self.assertFalse(any(m.get('type') == 'error' for _, m in out), out)
         self.lobby.handle(self.a, {'type': 'start_game'})
         out = self.lobby.handle(self.a2, {'type': 'remove_credential', 'id': cid})
@@ -208,7 +208,7 @@ class AccountWalletLobbyTest(unittest.TestCase):
         cid, _ = self.add()
         self.lobby.handle(self.a, {'type': 'create_room', 'max_players': 2})
         self.lobby.handle(self.a, {'type': 'add_ai_seat', 'credential_id': cid,
-                                 'model_key': 'gemini/gemini-3.8-flash'})
+                                 'model_key': 'gemini/gemini-4-hydrogen'})
         room = self.lobby.sessions[self.a].room
         self.assertEqual(1, len(self.hooks.get_ai_seats(room)))
         out = self.lobby.handle(self.a2, {'type': 'remove_credential', 'id': cid})
@@ -219,7 +219,7 @@ class AccountWalletLobbyTest(unittest.TestCase):
     def test_migration_ack_only_to_requester_and_secrets_not_returned(self):
         store = self.hooks.credential_store
         old = store.legacy.open_wallet(b'D' * 32)
-        store.legacy.add(old, '이전 키', 'gemini', 'AIza_FAKE_MIGRATION_KEY_1234', {}, ['gemini/gemini-3.8-flash'])
+        store.legacy.add(old, '이전 키', 'gemini', 'AIza_FAKE_MIGRATION_KEY_1234', {}, ['gemini/gemini-4-hydrogen'])
         out = self.lobby.handle(self.a, {'type': 'ai_wallet_migrate', 'wallet_id': old.wallet_id,
                                        'device_key': base64.b64encode(b'D' * 32).decode()})
         self.assertTrue(message(out, self.a, 'ai_wallet')['migration_complete'])

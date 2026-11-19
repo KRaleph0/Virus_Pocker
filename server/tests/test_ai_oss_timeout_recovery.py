@@ -1,7 +1,7 @@
-"""GPT OSS 타임아웃/재시도 한도 회귀 테스트. 실제 API 호출 없음."""
+"""장기 타임아웃(75초) 및 짧은 잔여 시간 재시도 억제 회귀 테스트. 실제 API 호출 없음."""
 import unittest
 
-from virus_poker.ai.catalog import load_catalog
+from virus_poker.ai.catalog import ModelSpec, load_catalog
 from virus_poker.ai.errors import AiError, AiErrorKind
 from virus_poker.ai.levels import ReasoningLevel
 from virus_poker.ai.providers.base import ProviderResult
@@ -35,6 +35,20 @@ class TestOssTimeoutRecovery(unittest.IsolatedAsyncioTestCase):
         self.provider = SlowFailingProvider(self.clock)
         self.usage = UsageTracker()
         self.catalog = load_catalog()
+        # 장기 타임아웃 모델 스펙을 테스트 전용으로 등록하여 타임아웃·재시도 가드를 검증한다.
+        self.catalog.add(
+            ModelSpec(
+                key="vertex/test/slow-75s-model",
+                provider="vertex",
+                endpoint="vertex",
+                model_id="test/slow-75s-model",
+                label="Slow 75s Test",
+                icon_key="generic",
+                api_style="openai_chat_completions",
+                reasoning={"low": {}, "medium": {}, "high": {}},
+                timeout_s={"low": 45, "medium": 75, "high": 75},
+            )
+        )
         self.runner = AiRunner(
             submit=lambda *args: None,
             provider_for=lambda model: self.provider,
@@ -49,7 +63,7 @@ class TestOssTimeoutRecovery(unittest.IsolatedAsyncioTestCase):
             owner_sid="owner",
             owner_wallet="w",
             credential_id="credential",
-            model_key="vertex/openai/gpt-oss-120b-maas",
+            model_key="vertex/test/slow-75s-model",
             npc_id="cipher",
             reasoning=ReasoningLevel.MEDIUM,
         )
@@ -64,7 +78,7 @@ class TestOssTimeoutRecovery(unittest.IsolatedAsyncioTestCase):
             secret="test-only", deadline=self.clock.now + deadline_seconds,
         )
 
-    async def test_gpt_oss_medium_timeout_is_75_seconds(self):
+    async def test_slow_model_medium_timeout_is_75_seconds(self):
         self.assertEqual(self.state.model_spec.timeout_s["medium"], 75)
 
     async def test_simulated_50_second_model_finishes_with_90_second_turn(self):

@@ -161,7 +161,7 @@ class AiAccountLifecycleTest(unittest.IsolatedAsyncioTestCase):
             code = last(out, owner, 'room')['code']
             fixture.handle(friend, {'type': 'join_room', 'code': code})
             fixture.handle(owner, {'type': 'add_ai_seat', 'credential_id': credential,
-                                   'model_key': 'gemini/gemini-3.8-flash', 'reasoning': 'medium'})
+                                   'model_key': 'gemini/gemini-4-hydrogen', 'reasoning': 'low'})
             fixture.handle(owner, {'type': 'start_game'})
             room = fixture.lobby.rooms[code]
             seat = fixture.hooks.get_ai_seats(code)[0]

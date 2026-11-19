@@ -77,18 +77,14 @@ def build_openai_payload(
     max_output_tokens: int | None = None,
 ) -> dict[str, Any]:
     """ProviderRequest를 OpenAI Responses API JSON 페이로드로 변환한다."""
-    target_max = (
-        max_output_tokens
-        if max_output_tokens is not None
-        else (PROBE_MAX_OUTPUT_TOKENS if is_probe else DEFAULT_MAX_OUTPUT_TOKENS)
-    )
-    safe_max_tokens = max(MIN_OPENAI_OUTPUT_TOKENS, int(target_max))
-
     payload: dict[str, Any] = {
         "model": req.model.model_id,
         "input": req.user,
-        "max_output_tokens": safe_max_tokens,
     }
+    if max_output_tokens is not None:
+        payload["max_output_tokens"] = max(MIN_OPENAI_OUTPUT_TOKENS, int(max_output_tokens))
+    elif is_probe:
+        payload["max_output_tokens"] = max(MIN_OPENAI_OUTPUT_TOKENS, PROBE_MAX_OUTPUT_TOKENS)
     if req.system and req.system.strip():
         payload["instructions"] = req.system
 

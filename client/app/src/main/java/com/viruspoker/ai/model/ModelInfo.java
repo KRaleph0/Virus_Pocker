@@ -19,12 +19,12 @@ public final class ModelInfo {
      */
     private static final Set<String> EXPOSED_MODEL_KEYS = Collections.unmodifiableSet(
             new LinkedHashSet<>(Arrays.asList(
-                    "gemini/gemini-3.8-flash",
-                    "vertex/gemini-3.8-flash",
-                    "vertex/deepseek-v4.1-flash-1017",
-                    "vertex/meta/llama-4-scout-17b-16e-instruct-maas",
+                    "gemini/gemini-4-hydrogen",
                     "openai/gpt-6-luna",
-                    "anthropic/claude-haiku-5-5"
+                    "anthropic/claude-haiku-5-5",
+                    "vertex/gemini-4-hydrogen",
+                    "vertex/deepseek-v4.1-flash-1017",
+                    "vertex/meta/muse-ember-1.0"
             ))
     );
 
@@ -111,7 +111,9 @@ public final class ModelInfo {
         if (lower.contains("claude")) return "claude";
         if (lower.contains("grok")) return "grok";
         if (lower.contains("deepseek")) return "deepseek";
-        if (lower.contains("llama")) return "llama";
+        if (lower.contains("llama") || lower.contains("muse") || lower.contains("ember") || lower.startsWith("meta/")) {
+            return "llama";
+        }
         if (lower.contains("glm")) return "glm";
         if (lower.contains("gemini")) return "gemini";
         if (lower.contains("gpt") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4")) {

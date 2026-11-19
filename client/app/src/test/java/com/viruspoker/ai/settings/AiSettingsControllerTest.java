@@ -136,14 +136,14 @@ public class AiSettingsControllerTest {
                 SecretPatternDetector.detect("AIzaSyFakeGeminiKeyForUnitTesting12345");
         assertNotNull(gemini);
         assertEquals("gemini", gemini.provider);
-        assertEquals("gemini/gemini-3.8-flash", gemini.recommendedModelKey);
+        assertEquals("gemini/gemini-4-hydrogen", gemini.recommendedModelKey);
         assertEquals(10, gemini.recommendedLimits.rpm);
 
         SecretPatternDetector.DetectionResult geminiAq =
                 SecretPatternDetector.detect("AQ.FakeGeminiKeyForUnitTesting12345678");
         assertNotNull(geminiAq);
         assertEquals("gemini", geminiAq.provider);
-        assertEquals("gemini/gemini-3.8-flash", geminiAq.recommendedModelKey);
+        assertEquals("gemini/gemini-4-hydrogen", geminiAq.recommendedModelKey);
         assertEquals(10, geminiAq.recommendedLimits.rpm);
 
         String vertexJson = "{"
@@ -156,8 +156,8 @@ public class AiSettingsControllerTest {
         assertNotNull(vertex);
         assertEquals("vertex", vertex.provider);
         assertEquals("vp-demo-project", vertex.vertexProjectId);
-        assertEquals("vertex/gemini-3.8-flash", vertex.recommendedModelKey);
-        assertEquals("medium", vertex.recommendedReasoning.wire);
+        assertEquals("vertex/gemini-4-hydrogen", vertex.recommendedModelKey);
+        assertEquals("low", vertex.recommendedReasoning.wire);
 
         SecretPatternDetector.DetectionResult anthropic =
                 SecretPatternDetector.detect("sk-ant-api03-FakeAnthropicSecretKey123456");

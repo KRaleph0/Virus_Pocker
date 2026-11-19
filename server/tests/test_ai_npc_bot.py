@@ -269,9 +269,9 @@ class TestAiNpcBotAndIntegration(unittest.TestCase):
                 provider="gemini",
                 secret="AIzaSyDummyKeyForNpcBotTest12345",
                 public_meta={"hint": "…2345"},
-                models=["gemini/gemini-3.8-flash"],
+                models=["gemini/gemini-4-hydrogen"],
             )
-            store.set_default_connection(wallet, cred.id, "gemini/gemini-3.8-flash")
+            store.set_default_connection(wallet, cred.id, "gemini/gemini-4-hydrogen")
             provider = FakeProvider()
             hooks = AiLobbyHooks(
                 credential_store=store,

@@ -10,7 +10,7 @@ public enum AiBrand {
     GROK("grok", "Grok", R.drawable.ai_brand_grok),
     DEEPSEEK("deepseek", "DeepSeek", R.drawable.ai_brand_deepseek),
     GLM("glm", "GLM · Z.ai", R.drawable.ai_brand_glm),
-    LLAMA("llama", "Llama · Meta", R.drawable.ai_brand_llama),
+    LLAMA("llama", "Meta · Muse", R.drawable.ai_brand_llama),
     GENERIC("generic", "AI", R.drawable.ai_brand_generic);
 
     public final String key;

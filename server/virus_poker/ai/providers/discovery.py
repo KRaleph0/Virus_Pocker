@@ -260,6 +260,6 @@ def recommend_quick_setup(
         "provider": prov,
         "recommended_model_key": chosen.key if chosen else "",
         "recommended_model_label": chosen.label if chosen else "",
-        "recommended_reasoning": "medium" if (chosen is None or chosen.supports_reasoning) else "default",
+        "recommended_reasoning": "low" if (chosen is None or chosen.supports_reasoning) else "default",
         "recommended_persona": "balanced",
     }

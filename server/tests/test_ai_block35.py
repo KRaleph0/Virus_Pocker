@@ -54,7 +54,7 @@ class TestRoomConnectionContract(AiLobbyTestBase):
 
     def test_recommendations_follow_supported_order_and_empty_discovery_stays_empty(self):
         expected = {"openai": "openai/gpt-6-luna", "anthropic": "anthropic/claude-haiku-5-5",
-                    "vertex": "vertex/gemini-3.8-flash", "gemini": "gemini/gemini-3.8-flash"}
+                    "vertex": "vertex/gemini-4-hydrogen", "gemini": "gemini/gemini-4-hydrogen"}
         for provider, key in expected.items():
             self.assertEqual(recommend_quick_setup(provider)["recommended_model_key"], key)
             self.assertEqual(recommend_quick_setup(provider, [])["recommended_model_key"], "")

@@ -238,7 +238,7 @@ public final class CredentialSummary {
             this.provider = provider != null ? provider : "";
             this.recommendedModelKey = recommendedModelKey != null ? recommendedModelKey : "";
             this.recommendedModelLabel = recommendedModelLabel != null ? recommendedModelLabel : "";
-            this.recommendedReasoning = recommendedReasoning != null ? recommendedReasoning : ReasoningLevel.MEDIUM;
+            this.recommendedReasoning = recommendedReasoning != null ? recommendedReasoning : ReasoningLevel.LOW;
             this.recommendedPersona = recommendedPersona != null ? recommendedPersona : AiPersona.BALANCED;
             this.recommendedLimits = recommendedLimits != null ? recommendedLimits : LimitsConfig.defaultConfig();
         }
@@ -249,7 +249,7 @@ public final class CredentialSummary {
                     AiJson.str(map, "provider", ""),
                     AiJson.str(map, "recommended_model_key", ""),
                     AiJson.str(map, "recommended_model_label", ""),
-                    ReasoningLevel.fromWire(AiJson.str(map, "recommended_reasoning", "medium")),
+                    ReasoningLevel.fromWire(AiJson.str(map, "recommended_reasoning", "low")),
                     AiPersona.fromWire(AiJson.str(map, "recommended_persona", "balanced")),
                     LimitsConfig.fromMap(AiJson.obj(map, "recommended_limits"))
             );
