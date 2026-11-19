@@ -1410,7 +1410,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 case "CARD_QUARANTINED": {
                     int q = e.i("player");
                     Card card = e.card("card");
-                    View from = hotfixFrom >= 0 ? quarantineView(hotfixFrom, card.virus) : transferSlot;
+                    View from = hotfixFrom >= 0 ? quarantineView(hotfixFrom, card.virus, false) : transferSlot;
                     if (from == transferSlot) {
                         pre.add(TableFx.instant(() -> transferCard.setVisibility(View.INVISIBLE)));
                     }
@@ -1494,7 +1494,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     int p = e.i("player");
                     View to = handAnchorView(p);
                     float endScale = p == view.you ? 1f : 0.45f;
-                    pre.add(TableFx.together(fx.flyCard(quarantineView(p, e.card("card").virus), to, e.card("card"), endScale, 600),
+                    pre.add(TableFx.together(fx.flyCard(quarantineView(p, e.card("card").virus, false), to, e.card("card"), endScale, 600),
                             fx.floatText(quarantineView(p), "격리소 → 손패", Exploit.SYSTEM_RESTORE.color)));
                     break;
                 }
@@ -1543,13 +1543,18 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /** 카드가 빨려 들어갈 격리소 자리 (나는 내 격리소 카드 줄, 상대는 좌석 내 격리소 영역). */
     /** 상대면 격리소 판의 해당 바이러스 칸, 나는 내 격리소 줄. */
     private View quarantineView(int id, Virus virus) {
+        return quarantineView(id, virus, true);
+    }
+
+    /** @param incoming true면 카드가 들어와 앉을 칸 자리, false면 지금 맨 위 카드 (떠나는 카드의 출발점). */
+    private View quarantineView(int id, Virus virus, boolean incoming) {
         if (view != null && id == view.you) {
             View chip = virus != null && myQuarantine != null ? QuarantineChips.cardFor(myQuarantine, virus) : null;
             return chip != null && chip.getWidth() > 0 ? chip : quarantineView(id);
         }
         OpponentView seat = seats.get(id);
         if (seat == null) return null;
-        View anchor = seat.quarantineAnchor(virus);
+        View anchor = seat.quarantineAnchor(virus, incoming);
         return anchor.getWidth() > 0 ? anchor : quarantineView(id);
     }
 

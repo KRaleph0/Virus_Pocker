@@ -172,9 +172,14 @@ public class OpponentView extends LinearLayout {
 
     /** 이 바이러스 칸의 맨 위 카드 자리 (카드가 날아가 앉을 곳·이펙트 위치). */
     public View quarantineAnchor(com.viruspoker.model.Virus virus) {
+        return quarantineAnchor(virus, true);
+    }
+
+    /** @param incoming true면 카드가 들어와 앉을 자리, false면 지금 맨 위 카드 (떠나는 카드의 출발점). */
+    public View quarantineAnchor(com.viruspoker.model.Virus virus, boolean incoming) {
         if (virus == null) return trayBox;
         View a = slotAnchors[virus.ordinal()];
-        tray.topCardRect(virus, slotRect);
+        tray.topCardRect(virus, slotRect, incoming);
         android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) a.getLayoutParams();
         int w = Math.round(slotRect.width()), h = Math.round(slotRect.height());
         if (lp.width != w || lp.height != h) {
