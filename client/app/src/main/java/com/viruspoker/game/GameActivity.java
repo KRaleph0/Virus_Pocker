@@ -154,6 +154,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private CardView exploitCard;
     private SeatProfileView myProfile;
     private Button btnTalk;
+    private View btnPlayerTalk;
     private TableTalkDialog talkDialog;
     private RetainedHost host;
     private InGamePresentation presentation;
@@ -296,9 +297,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         btnTalk = findViewById(R.id.btnTalk);
         PixelUi.apply(btnTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnTalk.setPadding((int) dp(10), (int) dp(4), (int) dp(10), (int) dp(6));
-        btnTalk.setOnClickListener(v -> { if (isSpectator()) showSpectatorMenu(); else showTalk(); });
-        myProfile.setOnClickListener(v -> { if (isSpectator() && view != null) showPlayerDetail(view.you);
-            else if (online) showTalk(); else if (view != null) showPlayerDetail(view.you); });
+        btnTalk.setOnClickListener(v -> { if (isSpectator()) showSpectatorMenu(); });
+        btnPlayerTalk = findViewById(R.id.btnPlayerTalk);
+        PixelUi.apply(btnPlayerTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
+        btnPlayerTalk.setPadding((int) dp(7), (int) dp(7), (int) dp(7), (int) dp(7));
+        btnPlayerTalk.setOnClickListener(v -> showTalk());
+        myProfile.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
         if (isSpectator()) {
             btnTalk.setText(R.string.spectator_menu);
         }
@@ -329,7 +333,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         });
 
         online = isSpectator() || getIntent().getBooleanExtra(EXTRA_ONLINE, false);
-        btnTalk.setVisibility(online ? View.VISIBLE : View.GONE);
+        btnTalk.setVisibility(isSpectator() ? View.VISIBLE : View.GONE);
+        btnPlayerTalk.setVisibility(online && !isSpectator() ? View.VISIBLE : View.GONE);
         if (savedInstanceState != null && host.restoreSaved) {
             restoreRetainedState();
         }
@@ -1009,8 +1014,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             height = Math.max(height, seat.getMeasuredHeight());
         }
         int seatH = height > 0 ? height : (int) dp(78);
-        float minSeatTop = dp(24);
-        float preferredSeatTop = n >= 3 ? dp(48) : dp(46);
+        float minSeatTop = n == 6 ? dp(34) : (n == 3 || n == 5 ? dp(32) : dp(14));
+        float preferredSeatTop = n == 6 ? dp(44) : (n == 3 || n == 5 ? dp(36) : dp(28));
         float myAreaTop = (myArea != null && myArea.getTop() > 0) ? myArea.getTop() : safeH - dp(148);
         boolean panelVisible = centerPanel != null && centerPanel.getVisibility() == View.VISIBLE;
         float panelH = centerPanel != null && centerPanel.getHeight() > 0
@@ -1139,13 +1144,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         renderMe(v);
         renderHand(v);
         renderExploit(v);
-        String nextHint = hint(v);
-        if (!nextHint.contentEquals(hintText.getText())) {
-            hintText.setText(nextHint);
-            if (hintText.getParent() instanceof android.widget.ScrollView) {
-                ((android.widget.ScrollView) hintText.getParent()).scrollTo(0, 0);
-            }
-        }
+        renderHint();
         if (log.isEmpty()) {
             logText.setText("▶ 기록");
         } else {
@@ -1163,6 +1162,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         return seatInfos != null && id >= 0 && id < seatInfos.size() ? seatInfos.get(id) : null;
     }
 
+    private boolean canSendTalk(long now) {
+        boolean connected = !online || ServerConnection.get(this).state() == ServerConnection.State.CONNECTED;
+        return online && !isSpectator() && connected && foreground && view != null
+                && view.phase != Phase.GAME_OVER && !busy() && now - lastTalkAt >= 1500;
+    }
+
     private void renderProfiles() {
         if (view == null || myProfile == null) return;
         boolean connected = !online || ServerConnection.get(this).state() == ServerConnection.State.CONNECTED;
@@ -1170,33 +1175,43 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         boolean speechVisible = connected && foreground && view.phase != Phase.GAME_OVER;
         boolean live = speechVisible && !busy();
         long now = SystemClock.elapsedRealtime();
+        int actor = view.actor();
+        int dotStep = CardView.isAnimated(this) ? (int) ((now / 500L) % 3L) : 2;
         for (Map.Entry<Integer, OpponentView> entry : seats.entrySet()) {
             int id = entry.getKey();
-            entry.getValue().bindProfile(nameOf(id), seatInfo(id), speechVisible ? presentation.speech(id, now) : "",
-                    live ? presentation.hint(id) : "", live && presentation.thinking(id));
+            boolean thinking = live && id == actor && presentation.thinking(id);
+            OpponentView seat = entry.getValue();
+            seat.setThinkingState(thinking, dotStep);
+            seat.bindProfile(nameOf(id), seatInfo(id), speechVisible ? presentation.speech(id, now) : "",
+                    live ? presentation.hint(id) : "", thinking);
         }
         SeatInfo mine = seatInfo(view.you);
         String mySpeech = speechVisible ? presentation.speech(view.you, now) : "";
-        String myHint = isSpectator() && live ? presentation.hint(view.you) : "";
-        myProfile.setTranslationZ((!mySpeech.isEmpty() || !myHint.isEmpty()) ? dp(8) : 0f);
+        String myHint = isSpectator() && live && view.you == actor ? presentation.hint(view.you) : "";
+        myProfile.setTranslationZ(!mySpeech.isEmpty() ? dp(10) : 0f);
         syncMyBubbleClearance();
         myProfile.bind(isSpectator() ? nameOf(view.you) + " · 관전" : mine == null ? "나" : mine.nickname + " · 나", mine,
                 mySpeech, myHint,
-                isSpectator() && live && presentation.thinking(view.you));
-        btnTalk.setEnabled(isSpectator() || (online && live && now - lastTalkAt >= 1500));
+                isSpectator() && live && view.you == actor && presentation.thinking(view.you));
+        btnTalk.setEnabled(isSpectator());
+        if (btnPlayerTalk != null) {
+            boolean canTalk = canSendTalk(now);
+            btnPlayerTalk.setEnabled(canTalk);
+            btnPlayerTalk.setAlpha(canTalk ? 1f : 0.45f);
+        }
+        renderHint();
     }
 
     private void syncMyBubbleClearance() {
         if (myProfile == null || myTurnBadge == null) return;
         int clearance = myTurnBadge.getVisibility() == View.VISIBLE
-                ? (myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : Math.round(dp(26))) + Math.round(dp(4))
-                : Math.round(dp(2));
+                ? (myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : Math.round(dp(26))) + Math.round(dp(6))
+                : Math.round(dp(4));
         myProfile.setBubbleBottomClearancePx(clearance);
     }
 
     private void showTalk() {
-        if (isSpectator()) return;
-        if (!online || view == null || view.phase == Phase.GAME_OVER || !btnTalk.isEnabled()) return;
+        if (!canSendTalk(SystemClock.elapsedRealtime())) return;
         if (talkDialog != null && talkDialog.isShowing()) return;
         talkDialog = new TableTalkDialog(this, view, talk -> {
             long now = SystemClock.elapsedRealtime();
@@ -1389,9 +1404,32 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         render();
     }
 
+    private void renderHint() {
+        if (view == null || hintText == null) return;
+        String nextHint = hint(view);
+        if (!nextHint.contentEquals(hintText.getText())) {
+            hintText.setText(nextHint);
+            if (hintText.getParent() instanceof android.widget.ScrollView) {
+                ((android.widget.ScrollView) hintText.getParent()).scrollTo(0, 0);
+            }
+        }
+        boolean myAction = !isSpectator() && view.phase != Phase.GAME_OVER
+                && (view.canPlay() || view.canRespond() || view.hasPeeked() || view.mustChooseExploit());
+        hintText.setTextSize(TypedValue.COMPLEX_UNIT_SP, myAction ? 13f : 12f);
+        hintText.setTextColor(myAction ? getColor(R.color.hint) : 0xFFCFD8DC);
+        hintText.setTypeface(myAction ? PixelUi.bold(this) : PixelUi.regular(this));
+    }
+
     private String hint(GameView v) {
         if (v.phase == Phase.GAME_OVER) return "게임 종료";
-        if (isSpectator()) return getString(R.string.spectator_follow_help);
+        if (isSpectator()) {
+            int actor = v.actor();
+            if (!busy() && actor >= 0 && presentation.thinking(actor)) {
+                String aiHint = presentation.hint(actor);
+                if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
+            }
+            return getString(R.string.spectator_follow_help);
+        }
         if (v.mustChooseExploit()) return "남길 익스플로잇을 고르세요";
         if (exploitMode == Exploit.FORCE_QUIT) return "강제종료: 턴을 넘길 상대를 고르세요";
         if (exploitMode == Exploit.HOTFIX) return "핫픽스: 떠넘길 상대를 고르세요";
@@ -1404,8 +1442,18 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             return v.transfer.canPass ? "진위를 판정하거나 다른 상대에게 넘기세요"
                     : "캡차 적용 · 진짜 또는 가짜로 판정하세요";
         }
-        if (v.phase == Phase.CHOOSE_EXPLOIT) return "익스플로잇 고르는 중…";
         int actor = v.actor();
+        if (v.phase == Phase.CHOOSE_EXPLOIT) {
+            if (!busy() && actor >= 0 && presentation.thinking(actor)) {
+                String aiHint = presentation.hint(actor);
+                if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
+            }
+            return actor >= 0 ? nameOf(actor) + " 익스플로잇 고르는 중…" : "익스플로잇 고르는 중…";
+        }
+        if (!busy() && actor >= 0 && presentation.thinking(actor)) {
+            String aiHint = presentation.hint(actor);
+            if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
+        }
         return actor >= 0 ? nameOf(actor) + " 고민 중…" : "";
     }
 
@@ -1958,31 +2006,43 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
     }
 
-    /** 위쪽 상태 줄: 턴, 차례인 사람, (온라인) 남은 시간. */
+    /** 위쪽 상태 줄: 턴, 현재 행동자/단계, (온라인) 남은 시간. */
     private void renderStatus() {
         if (view == null) {
             if (isSpectator()) statusText.setText("◈ " + getString(R.string.spectator_waiting_shared));
             return;
         }
-        String line = "턴 " + view.turn + " · " + nameOf(view.active) + " 차례";
+        int actor = view.actor();
+        String turnLabel;
+        if (view.phase == Phase.GAME_OVER) {
+            turnLabel = "게임 종료";
+        } else if (view.phase == Phase.RESPOND && actor >= 0) {
+            turnLabel = nameOf(actor) + " 응답 중";
+        } else if (view.phase == Phase.CHOOSE_EXPLOIT && actor >= 0) {
+            turnLabel = nameOf(actor) + " 익스플로잇 선택";
+        } else {
+            turnLabel = nameOf(view.active) + " 차례";
+        }
+        String line = "턴 " + view.turn + " · " + turnLabel;
         if (isSpectator()) line = "관전 · " + line;
-        boolean timerLive = online && timer != null && timer.seat == view.actor() && view.phase != Phase.GAME_OVER && !busy();
+        boolean timerLive = online && timer != null && timer.seat == actor && view.phase != Phase.GAME_OVER && !busy();
         boolean myClock = timerLive && !isSpectator() && timer.seat == view.you && view.canPlay();  // 내 턴(낼 차례)에만
         // 내 시간은 익스플로잇 칸 위 시계로 따로 보여 주고, 상태 줄에는 남의 시간만 붙인다
         if (timerLive && !myClock) {
-            line += " · " + nameOf(timer.seat) + " " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
+            line += " · " + timer.display(SystemClock.elapsedRealtime() - timerReceivedAt);
         }
         renderTurnClock(myClock);
         if (online && ServerConnection.get(this).state() != ServerConnection.State.CONNECTED) {
             line = "재연결 중… · " + line;  // 다시 붙으면 서버가 최신 상태를 보내 준다
         }
         statusText.setText("◈ " + line);
-        // 내 차례면 상태 줄과 캡슐 테두리도 금색으로
-        boolean mine = !isSpectator() && view.active == view.you && view.phase != Phase.GAME_OVER;
-        statusText.setTextColor(mine ? GameColors.TURN : getColor(R.color.text_dim));
-        statusText.setTypeface(mine ? PixelUi.bold(this) : PixelUi.regular(this));
+        // 내가 지금 행동할 차례일 때만 강조 (카드 낼 차례=금색, 응답 차례=주황)
+        boolean myAction = !isSpectator() && actor == view.you && view.phase != Phase.GAME_OVER;
+        int accent = view.phase == Phase.RESPOND ? GameColors.HOLDING : GameColors.TURN;
+        statusText.setTextColor(myAction ? accent : getColor(R.color.text_dim));
+        statusText.setTypeface(myAction ? PixelUi.bold(this) : PixelUi.regular(this));
         if (statusPillBg != null) {
-            statusPillBg.setStroke((int) Math.max(1f, dp(1)), mine ? GameColors.TURN : 0x4426C6DA);
+            statusPillBg.setStroke((int) Math.max(1f, dp(1)), myAction ? accent : 0x4426C6DA);
         }
     }
 

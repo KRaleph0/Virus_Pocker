@@ -56,7 +56,7 @@
             app:layout_constraintHorizontal_bias="0"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_goneMarginEnd="120dp" />
+            app:layout_goneMarginEnd="48dp" />
 
         <!-- 가운데: 전달 중인 카드 / 방금 공개된 카드 + 내 응답 버튼 -->
         <LinearLayout
@@ -227,10 +227,10 @@
             app:layout_constraintEnd_toEndOf="@id/exploitSlot"
             app:layout_constraintStart_toStartOf="@id/exploitSlot" />
 
-        <!-- 아래: 내 정보 + 격리소 + 손패 -->
+        <!-- 아래: 내 정보 + 대사 버튼 + 격리소 + 손패 -->
         <com.viruspoker.ai.game.SeatProfileView
             android:id="@+id/myProfile"
-            android:layout_width="144dp"
+            android:layout_width="148dp"
             android:layout_height="wrap_content"
             android:layout_margin="8dp"
             android:background="@drawable/bg_my_profile_plate"
@@ -240,6 +240,20 @@
             android:paddingBottom="2dp"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
+
+        <!-- 온라인 플레이어 대사 아이콘 버튼: 내 명패 바로 오른쪽 -->
+        <ImageButton
+            android:id="@+id/btnPlayerTalk"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="@string/ai_table_talk"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_pixel_talk"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@id/myProfile"
+            app:layout_constraintStart_toEndOf="@id/myProfile"
+            app:layout_constraintTop_toTopOf="@id/myProfile" />
 
         <!-- 내 프로필 위: 내 차례 / 응답할 차례 표시 (내 차례가 아니면 숨김) -->
         <TextView
@@ -257,11 +271,13 @@
             app:layout_constraintBottom_toTopOf="@id/myProfile"
             app:layout_constraintStart_toStartOf="parent" />
 
+        <!-- 오른쪽 위: 관전 모드 전용 메뉴 버튼 (일반 대국에서는 숨겨 상단 공간을 비운다) -->
         <Button
             android:id="@+id/btnTalk"
             style="@style/ActionButton"
-            android:text="@string/ai_table_talk"
             android:layout_margin="4dp"
+            android:text="@string/spectator_menu"
+            android:visibility="gone"
             app:layout_constraintEnd_toStartOf="@id/btnGameSettings"
             app:layout_constraintTop_toTopOf="parent" />
 
@@ -289,7 +305,8 @@
             android:paddingBottom="2dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/exploitSlot"
-            app:layout_constraintStart_toEndOf="@id/myProfile">
+            app:layout_constraintStart_toEndOf="@id/btnPlayerTalk"
+            app:layout_goneMarginStart="4dp">
 
             <TextView
                 android:id="@+id/hintText"

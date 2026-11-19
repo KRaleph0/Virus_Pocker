@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 내 대사 버튼용 픽셀 말풍선 아이콘 (16x16 칸, ic_pixel_gear와 동일 규격) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <!-- 말풍선 본체 외곽 + 점 3개 구멍 -->
+    <path
+        android:fillColor="#FFECEFF1"
+        android:pathData="M3,2h10v1h-10zM2,3h12v1h-12zM1,4h14v2h-14zM1,6h3v2h-3zM6,6h1v2h-1zM9,6h1v2h-1zM12,6h3v2h-3zM1,8h14v2h-14zM2,10h12v1h-12zM3,11h10v1h-10zM4,12h3v1h-3zM3,13h2v1h-2zM2,14h2v1h-2z" />
+</vector>
