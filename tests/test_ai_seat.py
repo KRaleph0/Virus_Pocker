@@ -24,7 +24,7 @@ class TestAiSeat(unittest.TestCase):
             alias="내 제미나이 키",
             provider="gemini",
             public_meta={"hint": "…1234"},
-            models=["gemini/gemini-3.8-flash"],
+            models=["gemini/gemini-4-hydrogen"],
         )
         self.vertex_cred = CredentialSummary(
             id="cred_vtx_1",
@@ -33,7 +33,7 @@ class TestAiSeat(unittest.TestCase):
             provider="vertex",
             public_meta={"hint": "…5678"},
             models=[
-                "vertex/gemini-4-argon",
+                "vertex/gemini-4-hydrogen",
                 {
                     "key": "vertex/gemini-4.0-argon-preview",
                     "model_id": "gemini-4.0-argon-preview",
@@ -46,23 +46,23 @@ class TestAiSeat(unittest.TestCase):
     def test_validate_new_seat_and_connection_static_and_dynamic(self) -> None:
         """정적 카탈로그 모델 및 인증 정보에 등록된 동적 모델 검증 성공."""
         spec1, level1 = validate_new_seat(
-            "gemini/gemini-3.8-flash",
+            "gemini/gemini-4-hydrogen",
             self.gemini_cred,
             "high",
             catalog=self.catalog,
         )
-        self.assertEqual(spec1.label, "Gemini 3.8 Flash")
+        self.assertEqual(spec1.label, "Gemini 4 Hydrogen")
         self.assertEqual(level1, ReasoningLevel.HIGH)
 
         spec2, level2 = validate_new_seat(
             "vertex/gemini-4.0-argon-preview",
             self.vertex_cred,
-            ReasoningLevel.MEDIUM,
+            ReasoningLevel.LOW,
             catalog=self.catalog,
         )
         self.assertEqual(spec2.label, "Gemini 4.0 Argon")
         self.assertTrue(spec2.is_dynamic)
-        self.assertEqual(level2, ReasoningLevel.MEDIUM)
+        self.assertEqual(level2, ReasoningLevel.LOW)
 
         conn_spec = validate_connection(
             "vertex/gemini-4.0-argon-preview",
@@ -74,15 +74,15 @@ class TestAiSeat(unittest.TestCase):
     def test_validate_new_seat_rejects_invalid_inputs(self) -> None:
         """잘못된 모델 키, 인증 정보 없음, 잘못된 추론 수준 거부 검증."""
         with self.assertRaises(ValueError):
-            validate_new_seat("gemini/gemini-3.8-flash", None, "medium", catalog=self.catalog)
+            validate_new_seat("gemini/gemini-4-hydrogen", None, "low", catalog=self.catalog)
 
         with self.assertRaises(ValueError):
-            validate_new_seat("openai/gpt-5.4-mini", self.gemini_cred, "medium", catalog=self.catalog)
+            validate_new_seat("openai/gpt-5.4-mini", self.gemini_cred, "low", catalog=self.catalog)
         with self.assertRaises(ValueError):
-            validate_new_seat("unknown/fake-model", self.gemini_cred, "medium", catalog=self.catalog)
+            validate_new_seat("unknown/fake-model", self.gemini_cred, "low", catalog=self.catalog)
 
         with self.assertRaises(ValueError):
-            validate_new_seat("gemini/gemini-3.8-flash", self.gemini_cred, "max", catalog=self.catalog)
+            validate_new_seat("gemini/gemini-4-hydrogen", self.gemini_cred, "max", catalog=self.catalog)
 
     def test_npc_catalog_and_fixed_seat_identity(self) -> None:
         """고정 NPC 6인 카탈로그와 좌석 고정 이름·성향 라벨·자동 대리 부제 검증."""
@@ -107,8 +107,8 @@ class TestAiSeat(unittest.TestCase):
             owner_sid="s1",
             owner_wallet="w1",
             owner_nickname="semplicevita",
-            model_key="gemini/gemini-3.8-flash",
-            model_label="Gemini 3.8 Flash",
+            model_key="gemini/gemini-4-hydrogen",
+            model_label="Gemini 4 Hydrogen",
             icon_key="gemini",
             credential_id="c1",
             npc_id="cipher",

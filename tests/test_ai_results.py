@@ -15,7 +15,7 @@ class TestAiResults(AiLobbyTestBase):
         self.handle(observer, {"type": "set_role", "role": "spectator"})
         for _ in range(2):
             self.handle(owner, {"type": "add_ai_seat", "credential_id": credential,
-                                "model_key": "gemini/gemini-3.8-flash"})
+                                "model_key": "gemini/gemini-4-hydrogen"})
         self.handle(owner, {"type": "start_game"})
         return owner, observer, self.lobby.rooms[code]
 

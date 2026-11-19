@@ -43,18 +43,16 @@ class HybridDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         cls.fake_sa_json = _generate_fake_sa_json()
 
     def test_provider_routing_for_models_and_vertex_partners(self) -> None:
-        """모델 키 및 공급자 이름에 따른 어댑터 라우팅(Vertex Gemini/Grok/DeepSeek vs Vertex Claude)을 검증한다."""
+        """모델 키 및 공급자 이름에 따른 어댑터 라우팅(Vertex Gemini/DeepSeek/Muse vs OpenAI/Anthropic)을 검증한다."""
         reg = ProviderRegistry(catalog=load_catalog())
         self.assertIsInstance(reg.provider_for("gemini"), GeminiProvider)
-        self.assertIsInstance(reg.provider_for("gemini/gemini-3.8-flash"), GeminiProvider)
-        self.assertIsInstance(reg.provider_for("vertex/gemini-3.8-flash"), GeminiProvider)
-        self.assertIsInstance(reg.provider_for("vertex/grok-4.7"), GeminiProvider)
+        self.assertIsInstance(reg.provider_for("gemini/gemini-4-hydrogen"), GeminiProvider)
+        self.assertIsInstance(reg.provider_for("vertex/gemini-4-hydrogen"), GeminiProvider)
         self.assertIsInstance(reg.provider_for("vertex/deepseek-v4.1-flash-1017"), GeminiProvider)
+        self.assertIsInstance(reg.provider_for("vertex/meta/muse-ember-1.0"), GeminiProvider)
         self.assertIsInstance(reg.provider_for("vertex/claude-opus-5-5"), AnthropicProvider)
-        self.assertIsInstance(reg.provider_for("vertex/claude-fable-5-1"), AnthropicProvider)
-        self.assertIsInstance(reg.provider_for("anthropic/claude-sonnet-5-5"), AnthropicProvider)
-        self.assertIsInstance(reg.provider_for("openai/gpt-6.1-sol"), OpenAIProvider)
-        self.assertIsInstance(reg.provider_for("openai/gpt-6-astra"), OpenAIProvider)
+        self.assertIsInstance(reg.provider_for("anthropic/claude-haiku-5-5"), AnthropicProvider)
+        self.assertIsInstance(reg.provider_for("openai/gpt-6-luna"), OpenAIProvider)
 
     async def test_track_a_and_b_merge_without_duplicates(self) -> None:
         """정적 카탈로그(Track A)와 목록 API(Track B) 병합 시 중복은 제거되고 신규 모델은 합성 등록된다."""
@@ -68,8 +66,8 @@ class HybridDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                         "models": [
                             {
                                 # 이미 정적 카탈로그에 있는 모델 -> is_dynamic=False 유지
-                                "name": "models/gemini-3.8-flash",
-                                "displayName": "Gemini 3.8 Flash Official",
+                                "name": "models/gemini-4-hydrogen",
+                                "displayName": "Gemini 4 Hydrogen Official",
                                 "supportedGenerationMethods": ["generateContent"],
                             },
                             {
@@ -95,24 +93,27 @@ class HybridDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
         gemini_specs = await reg.discover_models("gemini", secret="AIzaSyFAKE")
         keys = [s.key for s in gemini_specs]
-        self.assertIn("gemini/gemini-3.8-flash", keys)
+        self.assertIn("gemini/gemini-4-hydrogen", keys)
         self.assertIn("gemini/gemini-4.1-pro-preview", keys)
 
-        static_spec = reg.catalog.get("gemini/gemini-3.8-flash")
+        static_spec = reg.catalog.get("gemini/gemini-4-hydrogen")
         dyn_spec = reg.catalog.get("gemini/gemini-4.1-pro-preview")
         assert static_spec is not None and dyn_spec is not None
         self.assertFalse(static_spec.is_dynamic)
         self.assertTrue(dyn_spec.is_dynamic)
         self.assertEqual(dyn_spec.label, "Gemini 4.1 Pro Preview")
 
-        # Vertex AI는 OAuth 토큰 발급 검증 후 정적 카탈로그의 Vertex 모델(Gemini + Claude + Grok + DeepSeek)을 반환
+        # Vertex AI는 OAuth 토큰 발급 검증 후 정적 카탈로그의 Vertex 모델(Gemini + DeepSeek + Muse)을 반환
         vertex_specs = await reg.discover_models("vertex", secret=self.fake_sa_json)
         v_keys = [s.key for s in vertex_specs]
-        self.assertIn("vertex/gemini-3.8-flash", v_keys)
-        self.assertIn("vertex/claude-opus-5-5", v_keys)
-        self.assertIn("vertex/claude-fable-5-1", v_keys)
-        self.assertIn("vertex/grok-4.7", v_keys)
-        self.assertIn("vertex/deepseek-v4.1-flash-1017", v_keys)
+        self.assertEqual(
+            v_keys,
+            [
+                "vertex/gemini-4-hydrogen",
+                "vertex/deepseek-v4.1-flash-1017",
+                "vertex/meta/muse-ember-1.0",
+            ],
+        )
 
     async def test_track_c_probe_and_register_vertex_claude_and_gemini(self) -> None:
         """Track C: Vertex AI에서 신규 Claude 및 Gemini 모델 ID를 단건 검증해 카탈로그에 등록한다."""

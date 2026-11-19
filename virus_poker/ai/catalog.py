@@ -15,6 +15,7 @@ VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "deepseek", "glm", "llama"
 VALID_API_STYLES = {
     "gemini_generate_content",
     "openai_chat_completions",
+    "openai_responses",
     "anthropic_messages",
 }
 REQUIRED_REASONING_LEVELS = {level.value for level in ReasoningLevel}
@@ -222,7 +223,7 @@ def determine_icon_key(model_id: str, provider: str) -> str:
         return "deepseek"
     if "glm" in mid or mid.startswith("zai-org/"):
         return "glm"
-    if "llama" in mid or mid.startswith("meta/"):
+    if "llama" in mid or "muse" in mid or "ember" in mid or mid.startswith("meta/"):
         return "llama"
     if "gemini" in mid or (p == "gemini" and "gpt" not in mid):
         return "gemini"
@@ -253,6 +254,8 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
             api_style = "anthropic_messages"
         elif "gemini" in mid:
             api_style = "gemini_generate_content"
+        elif "muse" in mid or "ember" in mid:
+            api_style = "openai_responses"
         else:
             api_style = "openai_chat_completions"
 
@@ -268,6 +271,12 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
             "low": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
             "medium": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"}},
             "high": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}},
+        }
+    elif api_style == "openai_responses":
+        reasoning = {
+            "low": {"reasoning": {"effort": "low"}},
+            "medium": {"reasoning": {"effort": "medium"}},
+            "high": {"reasoning": {"effort": "high"}},
         }
     elif api_style == "openai_chat_completions":
         if provider == "vertex":
