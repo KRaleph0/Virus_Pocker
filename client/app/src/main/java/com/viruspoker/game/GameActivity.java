@@ -121,6 +121,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private TextView myTurnBadge;
     private final GradientDrawable myTurnBg = new GradientDrawable();
     private ObjectAnimator myTurnPulse;
+    /** 내 명패 차례 테두리 — 상대 명패와 같은 방식으로 내 차례·응답할 차례를 표시한다. */
+    private Glow myGlow;
     private TextView statusText;
     private GradientDrawable statusPillBg;
     private View centerPanel;
@@ -245,10 +247,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         SeatPlateDrawable myPlateBg = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
         myPlate.setBackground(myPlateBg);
         myPlate.setPadding((int) dp(9), (int) dp(4), (int) dp(9), (int) dp(4) + myPlateBg.shadowPx());
+        myGlow = new Glow(myPlate, 2.5f, 6);
         myTurnBadge = findViewById(R.id.myTurnBadge);
         myTurnBg.setCornerRadius(dp(3));
         myTurnBadge.setBackground(myTurnBg);
         PixelUi.boldText(myTurnBadge);
+        myTurnBadge.setOnTouchListener(this::onTurnBadgeTouch);
         statusText = findViewById(R.id.statusText);
         if (statusText.getBackground() != null) {
             statusPillBg = (GradientDrawable) statusText.getBackground().mutate();
@@ -1269,27 +1273,77 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
     }
 
-    /** text가 null이면 숨긴다. */
+    /** text가 null이면 숨긴다. 나타날 때 튀어 오르고, 떠 있는 동안 천천히 숨 쉰다. */
     private void showTurnBadge(String text, int color) {
         if (text == null) {
             if (myTurnPulse != null) myTurnPulse.cancel();
             myTurnPulse = null;
+            myTurnBadge.animate().cancel();
             myTurnBadge.setVisibility(View.GONE);
+            if (myGlow != null) myGlow.hide();
             syncMyBubbleClearance();
             return;
         }
+        boolean changed = !text.contentEquals(myTurnBadge.getText()) || myTurnBadge.getVisibility() != View.VISIBLE;
         myTurnBadge.setText(text);
         myTurnBg.setColor(color);
-        if (myTurnBadge.getVisibility() != View.VISIBLE) {
+        if (myGlow != null) myGlow.show(color, false);
+        if (changed) {
             myTurnBadge.setVisibility(View.VISIBLE);
-            myTurnBadge.setAlpha(1f);
-            myTurnPulse = ObjectAnimator.ofFloat(myTurnBadge, View.ALPHA, 1f, 0.55f);
-            myTurnPulse.setDuration(700);
-            myTurnPulse.setRepeatMode(ObjectAnimator.REVERSE);
-            myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
-            myTurnPulse.start();
+            if (myTurnPulse != null) myTurnPulse.cancel();
+            myTurnBadge.animate().cancel();
+            myTurnBadge.setPivotX(0f);
+            myTurnBadge.setPivotY(myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : dp(22));
+            myTurnBadge.setAlpha(0f);
+            myTurnBadge.setScaleX(0.6f);
+            myTurnBadge.setScaleY(0.6f);
+            myTurnBadge.setTranslationY(dp(8));
+            myTurnBadge.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(260).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f))
+                    .withEndAction(this::startTurnBreath).start();
         }
         syncMyBubbleClearance();
+    }
+
+    /** 떠 있는 동안 은은하게 숨 쉬기 (예전처럼 크게 깜빡이지 않는다). */
+    private void startTurnBreath() {
+        if (myTurnBadge.getVisibility() != View.VISIBLE) return;
+        if (myTurnPulse != null) myTurnPulse.cancel();
+        myTurnPulse = ObjectAnimator.ofFloat(myTurnBadge, View.ALPHA, 1f, 0.78f);
+        myTurnPulse.setDuration(900);
+        myTurnPulse.setRepeatMode(ObjectAnimator.REVERSE);
+        myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
+        myTurnPulse.start();
+    }
+
+    /** 차례 표시를 누르면 눌림 반응을 주고, 낼 수 있는 손패를 살짝 튀겨 어디를 눌러야 하는지 알려 준다. */
+    private boolean onTurnBadgeTouch(View b, android.view.MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                b.animate().cancel();
+                b.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
+                return true;
+            case android.view.MotionEvent.ACTION_UP:
+                b.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+                nudgeHand();
+                return true;
+            case android.view.MotionEvent.ACTION_CANCEL:
+                b.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void nudgeHand() {
+        if (handView == null) return;
+        handView.animate().cancel();
+        handView.setTranslationY(0f);
+        handView.animate().translationY(-dp(14)).setDuration(120)
+                .withEndAction(() -> handView.animate().translationY(0f).setDuration(320)
+                        .setInterpolator(new android.view.animation.BounceInterpolator()).start())
+                .start();
     }
 
     private void renderMe(GameView v) {

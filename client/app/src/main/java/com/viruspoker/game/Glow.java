@@ -6,7 +6,7 @@ import android.util.TypedValue;
 import android.view.View;
 
 /**
- * 뷰 둘레에 굵은 빛 테두리를 덧그린다 (상대 자리의 차례·대상 선택처럼 눈에 띄어야 하는 상태).
+ * 뷰 둘레에 얇은 빛 테두리를 덧그린다 (상대 자리의 차례·대상 선택처럼 눈에 띄어야 하는 상태).
  * 깜빡임은 뷰가 화면에서 떨어지면 멈춘다.
  */
 final class Glow {

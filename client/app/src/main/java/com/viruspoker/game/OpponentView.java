@@ -63,7 +63,7 @@ public class OpponentView extends LinearLayout {
         plate.setBackground(plateBg);
         addView(plate, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
-        glow = new Glow(plate, 5, 6);
+        glow = new Glow(plate, 2.5f, 6);
 
         profile = new SeatProfileView(context);
         profile.setCenterIdentity(true);
