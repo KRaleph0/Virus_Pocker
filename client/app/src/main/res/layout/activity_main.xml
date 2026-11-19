@@ -143,7 +143,7 @@
                 android:textColor="@color/menu_text"
                 android:textSize="24sp" />
             <TextView
-                android:id="@+id/modeNpcCodex"
+                android:id="@+id/modeCodex"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -152,7 +152,7 @@
                 android:paddingTop="5dp"
                 android:paddingEnd="32dp"
                 android:paddingBottom="5dp"
-                android:text="@string/main_menu_npc_codex"
+                android:text="@string/main_menu_card_codex"
                 android:textColor="@color/menu_text"
                 android:textSize="24sp" />
             <TextView

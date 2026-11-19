@@ -4,4 +4,5 @@
     <string name="trust">진짜</string>
     <string name="doubt">가짜</string>
     <string name="pass">넘기기</string>
+    <string name="main_menu_card_codex">카드 · NPC 도감</string>
 </resources>

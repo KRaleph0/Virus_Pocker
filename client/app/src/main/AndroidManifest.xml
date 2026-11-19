@@ -64,6 +64,11 @@
             android:name=".ai.codex.AiCodexActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
+        <!-- 카드 도감 (바이러스·익스플로잇, NPC 탭은 NPC 도감으로) -->
+        <activity
+            android:name=".menu.CardCodexActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
         <!-- 고정 6인 NPC 도감 -->
         <activity
             android:name=".ai.codex.NpcCodexActivity"
