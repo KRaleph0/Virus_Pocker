@@ -347,8 +347,9 @@ class AiRunner:
         ai_sid: str,
         st: _SeatRuntimeState,
         view: dict[str, Any] | None,
+        status_override: AiSeatStatus | None = None,
     ) -> dict[str, str]:
-        hint = compute_thinking_hint(view, st.seat.status)
+        hint = compute_thinking_hint(view, status_override or st.seat.status)
         st.last_status_hint = hint
         if self._on_status_change is not None:
             try:
@@ -716,7 +717,11 @@ class AiRunner:
         try:
             # 1. CHOOSE_EXPLOIT 등 LLM 비호출 단계 또는 이미 영구 FALLBACK 상태인 경우
             if is_choose_exploit_only or st.seat.status is AiSeatStatus.FALLBACK:
-                self._emit_status_hint(ai_sid, st, view)
+                was_fallback = st.seat.status is AiSeatStatus.FALLBACK
+                if not was_fallback:
+                    st.seat.status = AiSeatStatus.THINKING
+                # 지터 대기 구간 전체에 고민 애니메이션이 유지되도록 THINKING 힌트를 송신한다.
+                self._emit_status_hint(ai_sid, st, view, status_override=AiSeatStatus.THINKING)
                 action = npc_bot.decide(
                     view,
                     self._rng,
@@ -738,6 +743,8 @@ class AiRunner:
                     )
                     notice = AiActionNotice(preset_id=preset_id, emote_text=emote_text)
                 await self._ensure_min_delay(start_time, target_delay_s)
+                if not was_fallback and st.seat.status is AiSeatStatus.THINKING:
+                    st.seat.status = AiSeatStatus.READY
                 self._record_turn_telemetry(
                     st=st,
                     view=view,
@@ -764,11 +771,13 @@ class AiRunner:
                 deadline=deadline,
             )
             st.consecutive_failures = 0
-            st.seat.status = AiSeatStatus.READY
             st.last_reason = notice.ai_reason
-            self._emit_status_hint(ai_sid, st, view)
 
+            # 최소 지연(지터) 대기 중에도 클라이언트가 고민 상태를 유지하도록
+            # READY 전환과 AI_STATUS(READY) 방출은 대기 완료 후 제출 직전에 수행한다.
             await self._ensure_min_delay(start_time, target_delay_s)
+            st.seat.status = AiSeatStatus.READY
+            self._emit_status_hint(ai_sid, st, view)
             self._record_turn_telemetry(
                 st=st,
                 view=view,
@@ -787,6 +796,8 @@ class AiRunner:
             await self._deliver_submit(ai_sid, st, seq, action, notice)
 
         except asyncio.CancelledError:
+            if st.seat.status is AiSeatStatus.THINKING:
+                st.seat.status = AiSeatStatus.READY
             raise
         except AiError as err:
             await self._handle_failure(
@@ -1071,11 +1082,10 @@ class AiRunner:
             elapsed_ms,
         )
 
-        if permanent:
-            st.seat.status = AiSeatStatus.FALLBACK
-        else:
-            st.seat.status = AiSeatStatus.READY
-        self._emit_status_hint(ai_sid, st, view)
+        # 실패 폴백 대기 중에도 고민 상태가 끊기지 않게 유지하고,
+        # 최종 상태(FALLBACK/READY)는 대기 완료 후 제출 직전에 반영한다.
+        if st.seat.status is not AiSeatStatus.THINKING:
+            self._emit_status_hint(ai_sid, st, view, status_override=AiSeatStatus.THINKING)
 
         owner_notice: dict[str, Any] | None = None
         if notify_owner:
@@ -1116,6 +1126,10 @@ class AiRunner:
 
         effective_delay = self.bot_delay_s if target_delay_s is None else target_delay_s
         await self._ensure_min_delay(start_time, effective_delay)
+        if permanent:
+            st.seat.status = AiSeatStatus.FALLBACK
+        else:
+            st.seat.status = AiSeatStatus.READY
         self._record_turn_telemetry(
             st=st,
             view=view,

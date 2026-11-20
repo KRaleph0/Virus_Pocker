@@ -208,7 +208,10 @@ class LobbyAccountTest(unittest.TestCase):
             game = room.game
             if game is None:
                 return out
-            if game.phase is Phase.RESPOND:
+            if game.phase is Phase.CHOOSE_EXPLOIT:
+                seat, drawn = game.pending_exploit
+                msg = {"type": "choose_exploit", "keep_id": drawn.id}
+            elif game.phase is Phase.RESPOND:
                 seat = game.transfer.receiver
                 msg = {"type": "declare", "says_true": rng.random() < 0.5}
             else:
