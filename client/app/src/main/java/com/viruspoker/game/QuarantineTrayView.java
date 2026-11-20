@@ -161,6 +161,20 @@ public class QuarantineTrayView extends View {
         if (changed) invalidate();
     }
 
+    /** 관전 시점 전환으로 슬롯을 재매핑할 때 이전 격리소 배치·애니메이션 상태를 초기화해 즉시 스냅한다. */
+    public void snapReset() {
+        bound = false;
+        drawnOnce = false;
+        growStart = 0L;
+        java.util.Arrays.fill(counts, 0);
+        java.util.Arrays.fill(dropStart, 0L);
+        java.util.Arrays.fill(lastX, Float.NaN);
+        java.util.Arrays.fill(fromX, Float.NaN);
+        lastL = lastR = fromL = fromR = 0f;
+        lastAlpha = fromAlpha = 0f;
+        invalidate();
+    }
+
     /** 지금 보이는 판·칸 위치에서 새 배치로 미끄러지게 한다. */
     private void startGrow(long now) {
         fromL = lastL;

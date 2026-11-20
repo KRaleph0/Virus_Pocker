@@ -7,8 +7,10 @@ import com.viruspoker.model.SeatInfo;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** 공개 좌석 프로필과 일시적 대사만 관리한다. 손패·관전자 속마음은 저장하지 않는다. */
 public final class InGamePresentation {
@@ -17,6 +19,8 @@ public final class InGamePresentation {
     public static final long HUMAN_TALK_PROTECT_MS = 2500;
     private List<SeatInfo> seats = Collections.emptyList();
     private final Map<Integer, AiSeatInfo.ThinkingHint> hints = new HashMap<>();
+    /** 실시간 AI_STATUS(THINKING/WAITING_LIMIT) 이벤트로 켜진 좌석 집합 — 구 READY 스냅샷 덮어쓰기 방지용. */
+    private final Set<Integer> liveThinkingSeats = new HashSet<>();
     private final Map<Integer, Speech> speeches = new HashMap<>();
 
     private static final class Speech {
@@ -35,16 +39,55 @@ public final class InGamePresentation {
     }
 
     public void setSeats(List<SeatInfo> incoming) {
-        for (int i = 0; i < seats.size(); i++) {
-            if (i >= incoming.size() || !seats.get(i).id.equals(incoming.get(i).id)) speeches.remove(i);
+        List<SeatInfo> previousSeats = seats;
+        Map<Integer, AiSeatInfo.ThinkingHint> previousHints = new HashMap<>(hints);
+        for (int i = 0; i < previousSeats.size(); i++) {
+            if (i >= incoming.size() || !previousSeats.get(i).id.equals(incoming.get(i).id)) {
+                speeches.remove(i);
+                liveThinkingSeats.remove(i);
+            }
         }
         seats = new ArrayList<>(incoming);
         hints.clear();
         for (int i = 0; i < seats.size(); i++) {
             AiSeatInfo ai = seats.get(i).ai;
-            if (ai != null) hints.put(i, new AiSeatInfo.ThinkingHint(ai.status,
+            if (ai == null) {
+                liveThinkingSeats.remove(i);
+                continue;
+            }
+            AiSeatInfo.ThinkingHint incomingHint = new AiSeatInfo.ThinkingHint(ai.status,
                     ai.thinkingHint == null ? "" : ai.thinkingHint.hintCode,
-                    ai.isThinking() ? ai.activeThinkingText() : ""));
+                    ai.isThinking() ? ai.activeThinkingText() : "");
+            boolean sameSeat = i < previousSeats.size()
+                    && previousSeats.get(i).id.equals(seats.get(i).id)
+                    && previousSeats.get(i).ai != null
+                    && previousSeats.get(i).ai.aiId.equals(ai.aiId);
+            AiSeatInfo.ThinkingHint liveHint = sameSeat && liveThinkingSeats.contains(i)
+                    ? previousHints.get(i) : null;
+            if (ai.isThinking()) {
+                liveThinkingSeats.remove(i);
+                hints.put(i, incomingHint);
+            } else if ("READY".equals(ai.status) && liveHint != null
+                    && ("THINKING".equals(liveHint.status) || "WAITING_LIMIT".equals(liveHint.status))) {
+                // 실시간 AI_STATUS(THINKING)가 먼저 도착한 뒤 큐에 밀린 구 READY 스냅샷이 와도 고민 상태를 보존한다.
+                hints.put(i, liveHint);
+            } else {
+                liveThinkingSeats.remove(i);
+                hints.put(i, incomingHint);
+            }
+        }
+    }
+
+    /** 턴 행동자가 바뀌었을 때 이전 행동자에 남아 있던 실시간 THINKING 힌트를 정리한다. */
+    public void clearThinkingExcept(int actorSeat) {
+        java.util.Iterator<Integer> it = liveThinkingSeats.iterator();
+        while (it.hasNext()) {
+            int seat = it.next();
+            if (seat == actorSeat) continue;
+            it.remove();
+            AiSeatInfo ai = ai(seat);
+            String fallbackStatus = (ai != null && ai.isFallback()) ? "FALLBACK" : "READY";
+            hints.put(seat, new AiSeatInfo.ThinkingHint(fallbackStatus, "READY", ""));
         }
     }
 
@@ -75,7 +118,13 @@ public final class InGamePresentation {
         } else if ("AI_STATUS".equals(event.kind)) {
             AiSeatInfo ai = ai(player);
             if (ai != null && ai.aiId.equals(AiJson.str(event.data, "ai_id", ""))) {
-                hints.put(player, AiSeatInfo.ThinkingHint.fromMap(event.data));
+                AiSeatInfo.ThinkingHint next = AiSeatInfo.ThinkingHint.fromMap(event.data);
+                hints.put(player, next);
+                if ("THINKING".equals(next.status) || "WAITING_LIMIT".equals(next.status)) {
+                    liveThinkingSeats.add(player);
+                } else {
+                    liveThinkingSeats.remove(player);
+                }
             }
         }
         // 페르소나 변경은 뒤따르는 서버 seats 스냅샷을 정답으로 삼는다.
@@ -109,5 +158,5 @@ public final class InGamePresentation {
         return "수를 읽는 중…";
     }
 
-    public void clearTransient() { speeches.clear(); hints.clear(); }
+    public void clearTransient() { speeches.clear(); hints.clear(); liveThinkingSeats.clear(); }
 }

@@ -452,6 +452,78 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(records[0]["outcome"], "llm_ok")
             self.assertEqual(records[3]["outcome"], "exploit_choice")
 
+    async def test_thinking_status_persists_until_jitter_delay_finishes(self) -> None:
+        """블록 14: 빠른 모델 응답 뒤 지터 대기 중에도 THINKING이 유지되고, 제출 직전에만 READY가 방출된다."""
+        clock = FakeRunnerClock(initial=6000.0)
+        provider = FakeProvider()
+        status_events: list[dict[str, Any]] = []
+        observed_during_sleep: list[tuple[AiSeatStatus, str]] = []
+        submissions: list[tuple[str, int, dict[str, Any], AiActionNotice | None]] = []
+
+        seat = AiSeat(
+            ai_id="think_sync",
+            owner_sid="s_owner",
+            owner_wallet="w_owner",
+            model_key="vertex/deepseek-v4.1-flash-1017",
+            credential_id="cred_1",
+            npc_id="cipher",
+        )
+
+        async def spy_sleep(dt: float) -> None:
+            last_status = status_events[-1]["status"] if status_events else ""
+            observed_during_sleep.append((seat.status, last_status))
+            await clock.sleep(dt)
+
+        runner = AiRunner(
+            submit=lambda sid, seq, act, notice: submissions.append((sid, seq, act, notice)),
+            provider_for=lambda _ep: provider,
+            open_secret=lambda _w, _c: "secret",
+            usage=UsageTracker(),
+            catalog=self.catalog,
+            clock=clock,
+            sleep=spy_sleep,
+            bot_delay_s=3.5,
+            on_status_change=lambda _sid, hint: status_events.append(hint),
+        )
+        runner.register_seat(seat, game_id="g_think")
+
+        game = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(11))
+        c = game.players[game.active].hand[0]
+        receiver = (game.active + 1) % 3
+        game.play(game.active, c.id, receiver, Virus.MEMZ)
+
+        # 1) 정상 LLM 응답 (0초에 즉시 응답하더라도 3.5초 대기 동안 THINKING 유지)
+        provider.add_response('{"action": "declare", "says_true": true, "reason": "진위 판단"}')
+        task = runner.feed(
+            seat.session_id,
+            {"type": "game_state", "seq": 1, "view": game.view(receiver), "timer": {"seconds_left": 45.0}},
+        )
+        assert task is not None
+        await task
+
+        self.assertEqual(len(observed_during_sleep), 1)
+        self.assertEqual(observed_during_sleep[0], (AiSeatStatus.THINKING, "THINKING"))
+        self.assertEqual(seat.status, AiSeatStatus.READY)
+        self.assertEqual(status_events[-1]["status"], "READY")
+        self.assertEqual(status_events[-1]["hint_code"], "READY")
+
+        # 2) 영구 FALLBACK 좌석도 대기 중에는 THINKING 힌트를 유지하고 제출 직전에 FALLBACK 유휴 상태로 전환
+        observed_during_sleep.clear()
+        status_events.clear()
+        seat.status = AiSeatStatus.FALLBACK
+        task2 = runner.feed(
+            seat.session_id,
+            {"type": "game_state", "seq": 2, "view": game.view(receiver), "timer": {"seconds_left": 45.0}},
+        )
+        assert task2 is not None
+        await task2
+
+        self.assertEqual(len(observed_during_sleep), 1)
+        self.assertEqual(observed_during_sleep[0], (AiSeatStatus.FALLBACK, "THINKING"))
+        self.assertEqual(seat.status, AiSeatStatus.FALLBACK)
+        self.assertEqual(status_events[-1]["status"], "FALLBACK")
+        self.assertEqual(status_events[-1]["hint_code"], "READY")
+
 
 if __name__ == "__main__":
     unittest.main()

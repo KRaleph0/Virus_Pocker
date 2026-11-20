@@ -22,7 +22,9 @@ class TestAiResults(AiLobbyTestBase):
     def action(self, room):
         game = room.game
         seat = _actor(game)
-        if game.transfer is None:
+        if game.pending_exploit is not None:
+            msg = {"type": "choose_exploit", "keep_id": game.pending_exploit[1].id}
+        elif game.transfer is None:
             card = game.players[seat].hand[0]
             from virus_poker.cards import Virus
             claim = next(v.value for v in Virus if v != card.virus)

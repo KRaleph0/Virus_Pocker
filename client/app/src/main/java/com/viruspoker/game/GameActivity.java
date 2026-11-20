@@ -153,7 +153,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private TextView exploitCaption;
     private CardView exploitCard;
     private SeatProfileView myProfile;
-    private Button btnTalk;
     private View btnPlayerTalk;
     private TableTalkDialog talkDialog;
     private RetainedHost host;
@@ -162,6 +161,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private SpectatorSnapshot spectatorFrame;
     private View rotationBanner;
     private final Runnable hideRotationBanner = this::dismissRotationBanner;
+    /** 관전 시점 전환 상태: In-Place 좌석 재매핑 및 3D 원근 테이블 회전 연출. */
+    private boolean perspectiveSwitching;
+    private int povFromSeat = -1;
+    private boolean povRotating;
+    private boolean povNeedsReposition;
+    private android.animation.ValueAnimator povAnimator;
+    private boolean seatsPositioned;
+    private final List<OpponentView> povSlots = new ArrayList<>();
+    private float[] povBaseTx;
+    private float[] povBaseTy;
+    private Frame pendingPovFrame;
 
     /** 화면 크기 변경(recreate) 시 혼자 하기 대국·로그·대사를 보존하는 뷰모델. */
     public static final class RetainedHost extends ViewModel {
@@ -294,18 +304,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         exploitCard = findViewById(R.id.exploitCard);
         exploitCard.setOnClickListener(v -> onExploitClick());
         myProfile = findViewById(R.id.myProfile);
-        btnTalk = findViewById(R.id.btnTalk);
-        PixelUi.apply(btnTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
-        btnTalk.setPadding((int) dp(10), (int) dp(4), (int) dp(10), (int) dp(6));
-        btnTalk.setOnClickListener(v -> { if (isSpectator()) showSpectatorMenu(); });
         btnPlayerTalk = findViewById(R.id.btnPlayerTalk);
         PixelUi.apply(btnPlayerTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnPlayerTalk.setPadding((int) dp(7), (int) dp(7), (int) dp(7), (int) dp(7));
         btnPlayerTalk.setOnClickListener(v -> showTalk());
         myProfile.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
-        if (isSpectator()) {
-            btnTalk.setText(R.string.spectator_menu);
-        }
         View btnSettings = findViewById(R.id.btnGameSettings);
         PixelUi.apply(btnSettings, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnSettings.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
@@ -333,7 +336,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         });
 
         online = isSpectator() || getIntent().getBooleanExtra(EXTRA_ONLINE, false);
-        btnTalk.setVisibility(isSpectator() ? View.VISIBLE : View.GONE);
         btnPlayerTalk.setVisibility(online && !isSpectator() ? View.VISIBLE : View.GONE);
         if (savedInstanceState != null && host.restoreSaved) {
             restoreRetainedState();
@@ -360,8 +362,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     // ---- 온라인 게임 ----
 
-    /** 시점 변경·화면 중단 시 이전 시점의 화면과 연출을 함께 폐기한다. */
+    /** 연결 끊김·새 게임·화면 중단 시 이전 관전 화면과 연출을 함께 폐기한다. */
     private void clearSpectatorScene() {
+        cancelPovRotation(false);
+        perspectiveSwitching = false;
+        povFromSeat = -1;
+        seatsPositioned = false;
         dismissRotationBanner();
         fx.cancel();
         frames.clear(); pendingEvents.clear(); playing = null;
@@ -387,32 +393,231 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (statusPillBg != null) statusPillBg.setStroke((int) Math.max(1f, dp(1)), 0x4426C6DA);
     }
 
-    private void showSpectatorMenu() {
-        List<GameOverlay.Choice> options = new ArrayList<>();
-        if (view != null) {
-            options.add(new GameOverlay.Choice("좌석 선택", PixelUi.Tone.BLUE, this::showFollowPicker));
-            options.add(new GameOverlay.Choice("좌석 상세", PixelUi.Tone.WHITE, () -> showPlayerDetail(view.you)));
-            options.add(new GameOverlay.Choice("최신으로", PixelUi.Tone.WHITE,
-                    () -> ((SpectatorGameClient) client).jumpToLive()));
-            if (view.phase == Phase.GAME_OVER) options.add(new GameOverlay.Choice(getString(R.string.ai_result_open),
-                    PixelUi.Tone.BLUE, () -> com.viruspoker.ai.result.AiResultActivity.open(this)));
-        }
-        options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::confirmSpectatorExit));
-        options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
-        overlay.show(GameOverlay.Banner.NONE, null, getString(R.string.spectator_menu),
-                getString(R.string.spectator_follow_help), true, options.toArray(new GameOverlay.Choice[0]));
+    /** 관전 시점 전환 준비: 좌석·진행 기록·말풍선을 보존하고 진행 중인 카드/회전 연출만 정리한다. */
+    private void prepareSpectatorPerspectiveSwitch() {
+        cancelPovRotation(true);
+        fx.cancel();
+        playing = null;
+        frames.clear();
+        pendingEvents.clear();
+        chooseShown = false;
+        claimPicker.hide();
+        povFromSeat = view != null ? view.you : -1;
+        perspectiveSwitching = true;
     }
 
-    private void showFollowPicker() {
-        if (view == null) return;
-        List<GameOverlay.Choice> options = new ArrayList<>();
-        for (GameView.PlayerView player : view.players) {
-            int id = player.id;
-            options.add(new GameOverlay.Choice(nameOf(id), id == view.you ? PixelUi.Tone.BLUE : PixelUi.Tone.WHITE,
-                    () -> ((SpectatorGameClient) client).follow(id)));
+    /** 관전 시점 전환 실행: 카드 애니메이션이 켜져 있으면 3D 테이블 회전 + 좌석 궤도 공전으로 부드럽게 전환한다. */
+    private void performSpectatorPerspectiveSwitch(Frame switchFrame) {
+        GameView nextView = switchFrame.view;
+        int n = nextView.players.size();
+        boolean canRotate = foreground && CardView.isAnimated(this)
+                && tableMat != null && view != null
+                && povFromSeat >= 0 && povFromSeat != nextView.you
+                && seatsPositioned && seats.size() == n - 1 && n >= 2;
+        if (!canRotate) {
+            applySpectatorPerspectiveNow(switchFrame);
+            afterFrame(switchFrame);
+            return;
         }
-        overlay.show(GameOverlay.Banner.NONE, null, "관전할 시점", "좌석을 누르면 해당 참가자의 시점으로 전환합니다.",
-                true, options.toArray(new GameOverlay.Choice[0]));
+
+        int cwSteps = (nextView.you - povFromSeat + n) % n;
+        final float targetYawDeg;
+        final long durationMs;
+        final float orbitSign; // +1 = 왼쪽 좌석이 하단으로 내려오는 방향(화면상 반시계), -1 = 오른쪽→하단(시계)
+        if (cwSteps * 2 == n) {
+            targetYawDeg = 180f;
+            durationMs = 420L;
+            orbitSign = 1f;
+        } else if (cwSteps * 2 < n) {
+            targetYawDeg = 90f;
+            durationMs = 360L;
+            orbitSign = 1f;
+        } else {
+            targetYawDeg = -90f;
+            durationMs = 360L;
+            orbitSign = -1f;
+        }
+
+        final View myAreaView = findViewById(R.id.myArea);
+        final float cx = safeArea.getWidth() * 0.5f;
+        final float cy = safeArea.getHeight() * 0.44f;
+        final float sweepX = Math.max(dp(44), safeArea.getWidth() * 0.14f);
+        final float orbitArcRad = (float) Math.toRadians(Math.min(48f, Math.abs(targetYawDeg) * 0.5f));
+        final float cameraDist = 4200f * getResources().getDisplayMetrics().density;
+        if (myAreaView != null) myAreaView.setCameraDistance(cameraDist);
+        if (myProfile != null) myProfile.setCameraDistance(cameraDist);
+        if (exploitSlot != null) exploitSlot.setCameraDistance(cameraDist);
+
+        povSlots.clear();
+        povSlots.addAll(seats.values());
+        int count = povSlots.size();
+        povBaseTx = new float[count];
+        povBaseTy = new float[count];
+        final float[] slotDx = new float[count];
+        final float[] slotDy = new float[count];
+        for (int i = 0; i < count; i++) {
+            OpponentView s = povSlots.get(i);
+            povBaseTx[i] = s.getTranslationX();
+            povBaseTy[i] = s.getTranslationY();
+            slotDx[i] = (s.getLeft() + s.getWidth() * 0.5f + povBaseTx[i]) - cx;
+            slotDy[i] = (s.getTop() + s.getHeight() * 0.5f + povBaseTy[i]) - cy;
+        }
+
+        pendingPovFrame = switchFrame;
+        povRotating = true;
+        final boolean[] swapped = {false};
+        final boolean[] cancelled = {false};
+
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(durationMs);
+        anim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            if (tableMat != null) tableMat.setTableYawDeg(targetYawDeg * t);
+            if (!swapped[0] && t >= 0.5f) {
+                swapped[0] = true;
+                pendingPovFrame = null;
+                applySpectatorPerspectiveNow(switchFrame);
+            }
+
+            float phase = t < 0.5f ? (t * 2f) : ((1f - t) * 2f); // 0 -> 1 -> 0
+            // 전반부(t<0.5): 회전 방향으로 빠져나감 / 후반부(t>=0.5): 반대편 궤도에서 제자리로 진입
+            float rad = t < 0.5f ? (-orbitSign * orbitArcRad * phase) : (orbitSign * orbitArcRad * phase);
+            float cos = (float) Math.cos(rad);
+            float sin = (float) Math.sin(rad);
+            float seatAlpha = 1f - 0.88f * phase;
+            float seatScale = 1f - 0.08f * phase;
+
+            for (int i = 0; i < povSlots.size() && i < povBaseTx.length; i++) {
+                OpponentView s = povSlots.get(i);
+                float rotX = slotDx[i] * cos - slotDy[i] * sin;
+                float rotY = slotDx[i] * sin + slotDy[i] * cos;
+                s.setTranslationX(povBaseTx[i] + (rotX - slotDx[i]));
+                s.setTranslationY(povBaseTy[i] + (rotY - slotDy[i]));
+                s.setScaleX(seatScale);
+                s.setScaleY(seatScale);
+                s.setAlpha(seatAlpha);
+            }
+
+            // 하단 팔로우 구역(프로필·손패·익스플로잇)을 테이블 회전 방향과 맞춰 함께 스윕 + 미세 3D Y축 기울기
+            float fgDir = t < 0.5f ? orbitSign : -orbitSign;
+            float fgTx = fgDir * sweepX * phase;
+            float fgRotY = fgDir * 14f * phase;
+            float fgAlpha = Math.max(0f, 1f - 1.15f * phase);
+            float fgScale = 1f - 0.06f * phase;
+            applyForegroundTransform(myAreaView, fgTx, fgRotY, fgScale, fgAlpha);
+            applyForegroundTransform(myProfile, fgTx * 0.85f, fgRotY * 0.7f, fgScale, fgAlpha);
+            applyForegroundTransform(exploitSlot, fgTx * 0.85f, fgRotY * 0.7f, fgScale, fgAlpha);
+
+            if (centerPanel != null) {
+                float centerScale = 1f - 0.05f * (float) Math.sin(Math.PI * t);
+                centerPanel.setScaleX(centerScale);
+                centerPanel.setScaleY(centerScale);
+            }
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (povAnimator == anim) povAnimator = null;
+                if (!swapped[0] && pendingPovFrame != null) {
+                    Frame f = pendingPovFrame;
+                    pendingPovFrame = null;
+                    applySpectatorPerspectiveNow(f);
+                }
+                resetPovTransforms();
+                povRotating = false;
+                if (povNeedsReposition) {
+                    povNeedsReposition = false;
+                    safeArea.post(GameActivity.this::positionSeats);
+                }
+                if (!cancelled[0]) {
+                    afterFrame(switchFrame);
+                    if (view != null) renderProfiles();
+                    pumpFrames();
+                }
+            }
+        });
+        povAnimator = anim;
+        anim.start();
+    }
+
+    private void applyForegroundTransform(View v, float tx, float rotY, float scale, float alpha) {
+        if (v == null) return;
+        v.setTranslationX(tx);
+        v.setRotationY(rotY);
+        v.setScaleX(scale);
+        v.setScaleY(scale);
+        v.setAlpha(alpha);
+    }
+
+    private void resetPovTransforms() {
+        if (tableMat != null) tableMat.setTableYawDeg(0f);
+        if (povBaseTx != null && povBaseTy != null) {
+            for (int i = 0; i < povSlots.size() && i < povBaseTx.length; i++) {
+                OpponentView s = povSlots.get(i);
+                s.setTranslationX(povBaseTx[i]);
+                s.setTranslationY(povBaseTy[i]);
+                s.setScaleX(1f);
+                s.setScaleY(1f);
+                s.setAlpha(1f);
+            }
+        }
+        povSlots.clear();
+        povBaseTx = null;
+        povBaseTy = null;
+        View myAreaView = findViewById(R.id.myArea);
+        applyForegroundTransform(myAreaView, 0f, 0f, 1f, 1f);
+        applyForegroundTransform(myProfile, 0f, 0f, 1f, 1f);
+        applyForegroundTransform(exploitSlot, 0f, 0f, 1f, 1f);
+        if (centerPanel != null) {
+            centerPanel.setScaleX(1f);
+            centerPanel.setScaleY(1f);
+        }
+    }
+
+    private void cancelPovRotation(boolean applyPending) {
+        android.animation.ValueAnimator anim = povAnimator;
+        povAnimator = null;
+        Frame pending = pendingPovFrame;
+        pendingPovFrame = null;
+        if (anim != null) anim.cancel();
+        resetPovTransforms();
+        povRotating = false;
+        if (applyPending && pending != null) {
+            applySpectatorPerspectiveNow(pending);
+        }
+    }
+
+    private void applySpectatorPerspectiveNow(Frame f) {
+        GameView nextView = f.view;
+        if (seats.size() == nextView.players.size() - 1 && !seats.isEmpty()) {
+            remapSeatsInPlace(nextView);
+        }
+        applyState(f);
+    }
+
+    /** 기존 OpponentView 슬롯들을 파괴·재생성하지 않고 시계 방향 새 좌석 ID에 제자리 재매핑한다. */
+    private void remapSeatsInPlace(GameView nextView) {
+        int n = nextView.players.size();
+        int[] angles = SeatLayout.anglesFor(n);
+        List<OpponentView> slotViews = new ArrayList<>(seats.values());
+        seats.clear();
+        seatAngles.clear();
+        for (int k = 0; k < n - 1; k++) {
+            int newId = (nextView.you + 1 + k) % n;
+            OpponentView seat = slotViews.get(k);
+            seat.setSeatAngle(angles[k]);
+            seat.setOnClickListener(v -> onSeatClick(newId));
+            seat.resetForPerspective();
+            seats.put(newId, seat);
+            seatAngles.put(newId, angles[k]);
+        }
+        if (myProfile != null) myProfile.resetForPerspective();
     }
 
     private void confirmSpectatorExit() {
@@ -435,8 +640,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private final Runnable timerTick = new Runnable() {
         @Override
         public void run() {
-            renderStatus();
-            renderProfiles();
+            if (view != null) {
+                renderStatus();
+                renderProfiles();
+            }
             handler.postDelayed(this, 500);
         }
     };
@@ -444,7 +651,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void startOnline() {
         ServerConnection.get(this).addListener(this);
         client = isSpectator() ? new SpectatorGameClient(new SpectatorSocket(ServerConnection.get(this)),
-                this::clearSpectatorScene) : new RemoteGameClient(ServerConnection.get(this));
+                this::clearSpectatorScene, this::prepareSpectatorPerspectiveSwitch)
+                : new RemoteGameClient(ServerConnection.get(this));
         client.setListener(this);
         if (isSpectator() && host.followSeat >= 0) {
             ((SpectatorGameClient) client).presetFollow(host.followSeat);
@@ -498,20 +706,24 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 new GameOverlay.Choice("계속하기", PixelUi.Tone.WHITE, null));
     }
 
-    /** 인게임 설정(톱니). 화면 크기 조절과 즉시 항복(진행 중인 참가자)을 제공한다. */
+    /** 인게임 설정(톱니). 모든 모드에서 [화면 크기] · [핵심 종료 액션] · [닫기] 3버튼으로 통일한다. */
     private void showSettings() {
         List<GameOverlay.Choice> options = new ArrayList<>();
         options.add(new GameOverlay.Choice("화면 크기", PixelUi.Tone.BLUE, this::showUiScale));
-        if (!isSpectator() && tutorial == null && view != null && view.phase != Phase.GAME_OVER) {
+        if (isSpectator()) {
+            options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::confirmSpectatorExit));
+        } else if (tutorial == null && view != null && view.phase != Phase.GAME_OVER) {
             options.add(new GameOverlay.Choice("항복", PixelUi.Tone.RED, this::confirmSurrender));
+        } else {
+            options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::finish));
         }
-        if (!online) options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.WHITE, this::finish));
         options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this), on -> {
             CardView.setAnimated(this, on);
             redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게
+            renderProfiles();     // 초상화 고민 페이드·점 애니메이션도 즉시 반영
         }));
     }
 
@@ -598,6 +810,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     protected void onDestroy() {
         dismissRotationBanner();
         boolean keepLocal = !isFinishing() && client instanceof LocalGameClient;
+        cancelPovRotation(false);
         if (myTurnPulse != null) myTurnPulse.cancel();
         if (online) ServerConnection.get(this).removeListener(this);
         if (client != null && !keepLocal) client.close();
@@ -609,15 +822,16 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         super.onStart();
         foreground = true;
         if (isSpectator() && client != null) client.start();
-        if (online) {
-            handler.removeCallbacks(timerTick);
-            handler.post(timerTick);
-            if (seatInfos != null) presentation.setSeats(seatInfos);
+        handler.removeCallbacks(timerTick);
+        handler.post(timerTick);
+        if (online && seatInfos != null) {
+            presentation.setSeats(seatInfos);
         }
     }
 
     @Override protected void onStop() {
         foreground = false;
+        cancelPovRotation(false);
         dismissRotationBanner();
         if (isSpectator()) client.close();
         else flushFrames();  // 플레이 화면이 안 보이는 동안의 연출은 건너뛴다
@@ -774,6 +988,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     /** 새 판을 시작하기 전에 이전 판의 화면·연출을 모두 비운다. */
     private void resetTable() {
+        cancelPovRotation(false);
+        seatsPositioned = false;
         if (host != null && client == host.localClient) host.localClient = null;
         if (client != null) client.close();
         scheduler.cancelAll();
@@ -808,9 +1024,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (coach != null) coach.hide();  // 연출이 시작되니 말풍선은 숨기고, 끝나면 대본이 다시 띄운다
     }
 
-    /** 연출 중이거나 그릴 장면이 남아 있음 — 화면이 아직 최신 상태가 아니다. */
+    /** 연출·시점 회전 중이거나 그릴 장면이 남아 있음 — 화면이 아직 최신 상태가 아니다. */
     private boolean busy() {
-        return playing != null || !frames.isEmpty();
+        return playing != null || povRotating || !frames.isEmpty();
     }
 
     // ---- GameListener ----
@@ -830,6 +1046,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     @Override
     public void onState(GameView v) {
         SpectatorSnapshot snapshot = isSpectator() ? ((SpectatorGameClient) client).snapshot() : null;
+        if (isSpectator() && perspectiveSwitching) {
+            perspectiveSwitching = false;
+            Frame switchFrame = new Frame(new ArrayList<>(pendingEvents), v, snapshot);
+            pendingEvents.clear();
+            performSpectatorPerspectiveSwitch(switchFrame);
+            return;
+        }
         if (isSpectator() && frames.size() >= 12) clearSpectatorScene();
         frames.addLast(new Frame(new ArrayList<>(pendingEvents), v, snapshot));
         pendingEvents.clear();
@@ -838,18 +1061,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     /** 다음 장면을 꺼내 연출 → 상태 적용 → 후속 연출 → 안내창 순서로 처리한다. */
     private void pumpFrames() {
-        while (playing == null && !frames.isEmpty()) {
+        while (playing == null && !povRotating && !frames.isEmpty()) {
             Frame f = frames.pollFirst();
             boolean animate = view != null && foreground && frames.size() < (isSpectator() ? 12 : MAX_BACKLOG);
             List<TableFx.Step> pre = new ArrayList<>();
             List<TableFx.Step> post = new ArrayList<>();
             if (animate) planFx(f, pre, post);
-            if (isSpectator() && animate && spectatorFrame != null && f.spectator != null
-                    && f.spectator.state.seq != spectatorFrame.state.seq) {
-                long startedAt = SystemClock.elapsedRealtime();
-                post.add(done -> handler.postDelayed(done,
-                        Math.max(0, 2500 - (SystemClock.elapsedRealtime() - startedAt))));
-            }
             if (pre.isEmpty() && post.isEmpty()) {
                 applyState(f);
                 afterFrame(f);
@@ -928,6 +1145,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (v.phase == Phase.GAME_OVER) {
             presentation.clearTransient();
             if (talkDialog != null) talkDialog.dismiss();
+        } else {
+            presentation.clearThinkingExcept(v.actor());
         }
         for (GameEvent e : f.events) {
             String line = EventText.describe(e, this::nameOf);
@@ -978,6 +1197,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void buildSeats() {
         int n = view.players.size();
         int[] angles = SeatLayout.anglesFor(n);
+        seatsPositioned = false;
         myProfile.setPlayerCount(n);
         myProfile.setSeatAngle(-1);
         for (int k = 0; k < n - 1; k++) {
@@ -986,6 +1206,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             seat.setId(View.generateViewId());
             seat.setPlayerCount(n);
             seat.setSeatAngle(angles[k]);
+            seat.setVisibility(View.INVISIBLE);
             seat.setOnClickListener(v -> onSeatClick(id));
             // 좌석 폭 = 명패와 그 아래 격리소 판 중 넓은 쪽 (setPlayerCount가 정함)
             safeArea.addView(seat, new ConstraintLayout.LayoutParams(
@@ -1001,6 +1222,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
      * 타원 궤도 위에 상대를 앉혀 상단·중앙·하단 겹침을 막는다.
      */
     private void positionSeats() {
+        if (povRotating) {
+            povNeedsReposition = true;
+            return;
+        }
         View center = findViewById(R.id.center);
         View myArea = findViewById(R.id.myArea);
         int safeW = safeArea.getWidth();
@@ -1054,12 +1279,18 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             }
         }
         set.applyTo(safeArea);
+        if (!seats.isEmpty()) {
+            for (OpponentView seat : seats.values()) {
+                if (seat.getVisibility() == View.INVISIBLE) seat.setVisibility(View.VISIBLE);
+            }
+            seatsPositioned = true;
+        }
         safeArea.post(this::anchorTableToSeats);
     }
 
     /** 상대 좌석이 테이블 테두리 위에 앉아 보이도록, 좌석 위치에 맞춰 테이블 원근을 다시 잡는다. */
     private void anchorTableToSeats() {
-        if (tableMat == null || seats.isEmpty()) return;
+        if (povRotating || tableMat == null || seats.isEmpty()) return;
         float farY = Float.MAX_VALUE, sideX = -1f, sideY = -1f;
         for (Map.Entry<Integer, OpponentView> e : seats.entrySet()) {
             OpponentView s = e.getValue();
@@ -1168,6 +1399,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 && view.phase != Phase.GAME_OVER && !busy() && now - lastTalkAt >= 1500;
     }
 
+    /** 현재 턴 행동자가 고민 중인 AI/봇인지 판별한다. 사람 차례에는 고민 연출을 켜지 않는다. */
+    private boolean isThinkingNpc(int id, int actor, boolean live) {
+        if (!live || view == null || view.phase == Phase.GAME_OVER || id < 0 || id != actor) return false;
+        if (presentation.thinking(id)) return true;
+        if (online) {
+            SeatInfo info = seatInfo(id);
+            return info != null && info.ai != null;
+        }
+        return id != view.you;
+    }
+
     private void renderProfiles() {
         if (view == null || myProfile == null) return;
         boolean connected = !online || ServerConnection.get(this).state() == ServerConnection.State.CONNECTED;
@@ -1179,7 +1421,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         int dotStep = CardView.isAnimated(this) ? (int) ((now / 500L) % 3L) : 2;
         for (Map.Entry<Integer, OpponentView> entry : seats.entrySet()) {
             int id = entry.getKey();
-            boolean thinking = live && id == actor && presentation.thinking(id);
+            boolean thinking = isThinkingNpc(id, actor, live);
             OpponentView seat = entry.getValue();
             seat.setThinkingState(thinking, dotStep);
             seat.bindProfile(nameOf(id), seatInfo(id), speechVisible ? presentation.speech(id, now) : "",
@@ -1187,13 +1429,12 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         SeatInfo mine = seatInfo(view.you);
         String mySpeech = speechVisible ? presentation.speech(view.you, now) : "";
-        String myHint = isSpectator() && live && view.you == actor ? presentation.hint(view.you) : "";
+        boolean myThinking = isSpectator() && isThinkingNpc(view.you, actor, live);
+        String myHint = myThinking ? presentation.hint(view.you) : "";
         myProfile.setTranslationZ(!mySpeech.isEmpty() ? dp(10) : 0f);
         syncMyBubbleClearance();
         myProfile.bind(isSpectator() ? nameOf(view.you) + " · 관전" : mine == null ? "나" : mine.nickname + " · 나", mine,
-                mySpeech, myHint,
-                isSpectator() && live && view.you == actor && presentation.thinking(view.you));
-        btnTalk.setEnabled(isSpectator());
+                mySpeech, myHint, myThinking);
         if (btnPlayerTalk != null) {
             boolean canTalk = canSendTalk(now);
             btnPlayerTalk.setEnabled(canTalk);
@@ -1424,9 +1665,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (v.phase == Phase.GAME_OVER) return "게임 종료";
         if (isSpectator()) {
             int actor = v.actor();
-            if (!busy() && actor >= 0 && presentation.thinking(actor)) {
+            if (isThinkingNpc(actor, actor, !busy() && foreground)) {
                 String aiHint = presentation.hint(actor);
                 if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
+                return nameOf(actor) + " · 고민 중…";
             }
             return getString(R.string.spectator_follow_help);
         }

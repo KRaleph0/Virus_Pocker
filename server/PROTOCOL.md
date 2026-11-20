@@ -33,7 +33,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `logout` | 없음 | 현재 세션에 묶인 로그인 토큰을 폐기하고 방·AI 지갑에서 나간 뒤 게스트로 전환 (`welcome` 다시 옴). 구형 요청의 `account_token` 필드는 무시 |
 | `get_profile` | — | 내 프로필·전적 요청 → `profile` |
 | `list_rooms` | — | 로비 목록 요청 (공개 + 대기 중 + 빈자리 있는 방만) |
-| `create_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 끔. 이름 생략 시 "<닉네임>의 방" |
+| `create_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 켬. 이름 생략 시 "<닉네임>의 방" |
 | `join_room` | `code`, `role?` | 코드로 입장 (대소문자·앞뒤 공백 무시). 로비 목록에서 고른 방도 이걸로 입장 |
 | `leave_room` | — | 방 나가기. **게임 중이면 그 자리는 판이 끝날 때까지 AI가 대신 둔다** (판은 계속) |
 | `update_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 설정 변경. 방장만, 대기 중에만. 하나라도 잘못되면 아무것도 안 바뀜 |

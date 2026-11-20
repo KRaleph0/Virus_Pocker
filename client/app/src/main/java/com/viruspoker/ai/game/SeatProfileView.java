@@ -52,7 +52,7 @@ public final class SeatProfileView extends LinearLayout {
     private int seatAngle = -1;
     private int identityMaxWidthDp = 84;
     private int bubbleBottomClearancePx = -1;
-    private static final int[] TOP_RIGHT_HUD_IDS = {R.id.btnTalk, R.id.btnGameSettings};
+    private static final int[] TOP_RIGHT_HUD_IDS = {R.id.btnGameSettings};
     private final Rect scratchPlate = new Rect();
     private final Rect scratchLayer = new Rect();
     private final Rect scratchTlHud = new Rect();
@@ -560,13 +560,22 @@ public final class SeatProfileView extends LinearLayout {
     private void updateAnimation() {
         View target = activeAvatarView();
         if (pulse != null && pulse.getTarget() != target) stopAnimation();
-        boolean run = thinking && isAttachedToWindow() && getWindowVisibility() == VISIBLE && isShown();
+        boolean run = thinking && CardView.isAnimated(getContext())
+                && isAttachedToWindow() && getWindowVisibility() == VISIBLE && isShown();
         if (run && pulse == null) {
             pulse = ObjectAnimator.ofFloat(target, View.ALPHA, 1f, 0.45f, 1f);
             pulse.setDuration(1100);
             pulse.setRepeatCount(ValueAnimator.INFINITE);
             pulse.start();
         } else if (!run) stopAnimation();
+    }
+
+    /** 관전 시점 전환으로 슬롯을 다른 참가자에게 재할당할 때 이전 대사·애니메이션 잔상을 즉시 정리한다. */
+    public void resetForPerspective() {
+        thinking = false;
+        bubbleShowing = false;
+        stopAnimation();
+        clearBubbleImmediate();
     }
 
     public void stopAnimation() {

@@ -147,4 +147,24 @@ public class InGamePresentationTest {
         assertFalse(message.containsKey("target"));
         assertFalse(message.containsKey("claim"));
     }
+
+    @Test public void liveThinkingEventSurvivesStaleReadySnapshotUntilActorChanges() throws Exception {
+        InGamePresentation p = presentation();
+        // 1) 실시간 AI_STATUS(THINKING) 수신
+        p.onEvent(event("AI_STATUS", "{\"player\":1,\"ai_id\":\"one\",\"status\":\"THINKING\",\"hint_code\":\"EVALUATING_CLAIM\",\"hint_text\":\"주장을 의심할지 고민하는 중…\"}"), 10);
+        assertTrue(p.thinking(1));
+        assertEquals("주장을 의심할지 고민하는 중…", p.hint(1));
+
+        // 2) 큐에 밀려 있던 구 READY 스냅샷이 뒤따라 적용되어도 진행 중인 THINKING을 유지한다.
+        p.setSeats(seats("READY"));
+        assertTrue(p.thinking(1));
+        assertEquals("주장을 의심할지 고민하는 중…", p.hint(1));
+
+        // 3) 같은 행동자(1)에 대해서는 clearThinkingExcept(1)가 유지하고, 턴이 0으로 넘어가면 정리한다.
+        p.clearThinkingExcept(1);
+        assertTrue(p.thinking(1));
+        p.clearThinkingExcept(0);
+        assertFalse(p.thinking(1));
+        assertEquals("", p.hint(1));
+    }
 }

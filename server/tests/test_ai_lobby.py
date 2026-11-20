@@ -791,7 +791,9 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
             g = room.game
             seat = _actor(g)
             ai_sid = room.seats[seat]
-            if g.transfer is None:
+            if g.pending_exploit is not None:
+                action = {"type": "choose_exploit", "keep_id": g.pending_exploit[1].id}
+            elif g.transfer is None:
                 play_count += 1
                 card = g.players[seat].hand[0]
                 target = 1 - seat

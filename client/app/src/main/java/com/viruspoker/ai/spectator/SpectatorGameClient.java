@@ -18,6 +18,7 @@ public final class SpectatorGameClient implements GameClient {
     }
     private final Source source;
     private final Runnable resetScreen;
+    private final Runnable onPerspectiveSwitch;
     private final List<GameEvent> pending = new ArrayList<>();
     private GameListener listener;
     private SpectatorSnapshot latest;
@@ -26,8 +27,13 @@ public final class SpectatorGameClient implements GameClient {
     private String room = "", roomState = "";
 
     public SpectatorGameClient(Source source, Runnable resetScreen) {
+        this(source, resetScreen, resetScreen);
+    }
+
+    public SpectatorGameClient(Source source, Runnable resetScreen, Runnable onPerspectiveSwitch) {
         this.source = source;
         this.resetScreen = resetScreen;
+        this.onPerspectiveSwitch = onPerspectiveSwitch != null ? onPerspectiveSwitch : resetScreen;
     }
     public SpectatorSnapshot snapshot() { return latest; }
     public int followed() { return followed; }
@@ -43,8 +49,11 @@ public final class SpectatorGameClient implements GameClient {
     public void presetFollow(int seat) { if (seat >= 0) followed = seat; }
     public void follow(int seat) {
         if (latest == null || seat < 0 || seat >= latest.state.players.size()) return;
+        if (seat == followed) return;
         followed = seat;
-        jumpToLive();
+        pending.clear();
+        onPerspectiveSwitch.run();
+        deliver();
     }
     public void jumpToLive() {
         if (latest == null) return;

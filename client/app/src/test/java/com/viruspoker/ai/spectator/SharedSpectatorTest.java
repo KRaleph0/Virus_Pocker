@@ -121,4 +121,45 @@ public class SharedSpectatorTest {
         h.client.start(); h.state(3, false); assertEquals(1, h.last.you); assertFalse(h.last.hand.isEmpty());
         h.client.receive("welcome", new JSONObject()); assertNull(h.client.snapshot());
     }
+
+    @Test public void followUsesPerspectiveCallbackAndIgnoresSameSeatWhileJumpResets() throws Exception {
+        final int[] resets = {0};
+        final int[] switches = {0};
+        final List<String> received = new ArrayList<>();
+        final GameView[] last = {null};
+        SpectatorGameClient.Source src = new SpectatorGameClient.Source() {
+            @Override public void start(SpectatorGameClient receiver) { }
+            @Override public void close() { }
+        };
+        SpectatorGameClient client = new SpectatorGameClient(src, () -> resets[0]++, () -> switches[0]++);
+        client.setListener(new GameListener() {
+            @Override public void onEvent(GameEvent event) { received.add(event.kind); }
+            @Override public void onState(GameView view) { last[0] = view; received.add("state"); }
+            @Override public void onError(String error) { received.add("error"); }
+            @Override public void onBackToRoom() { received.add("room"); }
+        });
+        client.start();
+        client.receive("spectator_state", snapshot(1, true));
+        client.receive("game_event", new JSONObject().put("kind", "CARD_GIVEN").put("data", new JSONObject()));
+        received.clear();
+
+        // 다른 좌석 전환은 전체 초기화가 아닌 경량 시점 전환 콜백만 호출하고 미적용 이벤트는 폐기한다.
+        client.follow(1);
+        assertEquals(1, last[0].you);
+        assertEquals(0, resets[0]);
+        assertEquals(1, switches[0]);
+        assertEquals(java.util.Collections.singletonList("state"), received);
+
+        // 이미 보고 있는 좌석을 다시 탭하면 무동작으로 처리한다.
+        received.clear();
+        client.follow(1);
+        assertEquals(0, resets[0]);
+        assertEquals(1, switches[0]);
+        assertTrue(received.isEmpty());
+
+        // jumpToLive는 전체 초기화(resetScreen)를 사용한다.
+        client.jumpToLive();
+        assertEquals(1, resets[0]);
+        assertEquals(1, switches[0]);
+    }
 }
