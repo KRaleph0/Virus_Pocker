@@ -30,3 +30,4 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 020 | 카드 · NPC 도감 통합에 따른 NPC 도감 머리줄 수정 (수정 완료 알림) | KRaleph0 | KRaleph0, semplicevita | 완료 |
 | 021 | 블록 15 최종 폴리싱 — 알림 자동 소멸 · 도감 단일 화면 통합/대기실 진입/배율 고정 · 사운드 보완 | semplicevita | semplicevita, KRaleph0 | 완료 |
 | 022 | 블록 16 프로필 최근 5판 전적 카드 · 경기 상세 창 · 보조 화면 `UiScale` 고정 | semplicevita | semplicevita, KRaleph0 | 완료 |
+| 023 | 블록 17 판정 창 Z-순서 · 상태 문구 통일 · 게임 결산 통합 및 칭호 수집 | semplicevita | semplicevita, KRaleph0 | 진행 중 |
