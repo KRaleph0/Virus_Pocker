@@ -15,6 +15,7 @@ import com.viruspoker.game.CardView;
 import com.viruspoker.game.GameActivity;
 import com.viruspoker.game.GameOverlay;
 import com.viruspoker.game.SettingToggle;
+import com.viruspoker.game.Sfx;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
 
@@ -178,11 +179,12 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
 
     /** 설정(톱니): 소리·진동 등 게임 환경 설정. */
     private void showSettings() {
-        overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
+        overlay.show(GameOverlay.Banner.NONE, null, "설정", "진동 설정은 준비 중입니다", true,
                 new GameOverlay.Choice("화면 크기", PixelUi.Tone.BLUE, this::showUiScale),
                 new GameOverlay.Choice("크레딧", PixelUi.Tone.BLUE,
                         () -> startActivity(new Intent(this, CreditsActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        overlay.addRow(new SettingToggle(this, "효과음", Sfx.isOn(this), on -> Sfx.setOn(this, on)));
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this),
                 on -> CardView.setAnimated(this, on)));
     }

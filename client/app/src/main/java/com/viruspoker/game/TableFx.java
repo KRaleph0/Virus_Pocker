@@ -480,6 +480,20 @@ public final class TableFx {
             AnimatorSet out = new AnimatorSet();
             out.playTogether(deal);
 
+            // 효과음: 모을 때 종이 스치는 소리, 섞을 때 카드 촤라락
+            in.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationStart(Animator a) {
+                    Sfx.play(layer.getContext(), Sfx.Sound.GATHER);
+                }
+            });
+            mix.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationStart(Animator a) {
+                    Sfx.play(layer.getContext(), Sfx.Sound.SHUFFLE);
+                }
+            });
+
             AnimatorSet all = new AnimatorSet();
             all.playSequentially(in, mix, out);
             play(all, () -> {

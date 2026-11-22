@@ -294,6 +294,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         myWarning = findViewById(R.id.myWarning);
         myDanger = findViewById(R.id.myDanger);
         fx = new TableFx(findViewById(R.id.fxLayer));
+        Sfx.preload(this);
         fx.preload();
         handView = findViewById(R.id.handView);
         handView.setOnCardTap(this::onHandCardClick);
@@ -718,8 +719,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             options.add(new GameOverlay.Choice("나가기", PixelUi.Tone.RED, this::finish));
         }
         options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
-        overlay.show(GameOverlay.Banner.NONE, null, "설정", "소리·진동 설정은 준비 중입니다", true,
+        overlay.show(GameOverlay.Banner.NONE, null, "설정", "진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
+        overlay.addRow(new SettingToggle(this, "효과음", Sfx.isOn(this), on -> Sfx.setOn(this, on)));
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this), on -> {
             CardView.setAnimated(this, on);
             redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게
@@ -1721,6 +1723,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     View to = handAnchorView(r);
                     float endScale = r == view.you ? 0.85f : 0.45f;
                     pre.add(TableFx.together(fx.pulse(seatView(s), SENDER_COLOR),
+                            Sfx.step(this, Sfx.Sound.GIVE),
                             fx.flyCard(from, to, null, endScale, 560)));
                     GameEvent next = i + 1 < es.size() ? es.get(i + 1) : null;
                     if (next != null && next.kind.equals("FIREWALL_TRIGGERED")) {
@@ -1795,6 +1798,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     float lift = q == view.you ? 0 : -1;
                     float infectDp = q == view.you ? 100 : 60;
                     post.add(TableFx.together(fx.sprite(quarantineView(q, card.virus), FxSprite.INFECT, infectDp, false),
+                            Sfx.step(this, Sfx.Sound.QUARANTINE, q == view.you ? 1f : 0.6f),  // 상대가 먹은 건 조금 작게
                             fx.pulse(seatView(q), color),
                             fx.floatText(label, "+1 " + card.virus.shortName + " (" + count + "/"
                                     + LocalGame.SAME_VIRUS_LIMIT + ")", color, lift)));
@@ -1802,8 +1806,11 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     boolean nearHighlander = after.distinctKinds() >= Virus.values().length - 1;
                     if (f.view.phase != Phase.GAME_OVER && (nearSame || nearHighlander)) {
                         View dangerAt = nearSame ? quarantineView(q, card.virus) : quarantineView(q);
+                        // 경고음은 내 격리소가 위험할 때만 (상대 것까지 울리면 너무 잦다)
+                        TableFx.Step warn = q == view.you && !isSpectator()
+                                ? Sfx.step(this, Sfx.Sound.DANGER) : TableFx.instant(() -> { });
                         post.add(TableFx.together(fx.sprite(dangerAt, FxSprite.DANGER, q == view.you ? 64 : 48, false),
-                                fx.shake(seatView(q)), fx.floatText(label,
+                                warn, fx.shake(seatView(q)), fx.floatText(label,
                                 nearSame ? "위험! " + card.virus.shortName + " " + count + "장" : "위험! 하이랜더 직전",
                                 BAD_COLOR, lift)));
                     }
@@ -1853,9 +1860,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                 case "FIREWALL_INSTALLED": {
                     int p = e.i("player");
                     pre.add(TableFx.together(fx.sprite(seatView(p), FxSprite.FIREWALL, 130, false),
+                            Sfx.step(this, Sfx.Sound.FIREWALL),
                             fx.floatText(seatView(p), "방화벽 설치", Exploit.FIREWALL.color)));
                     break;
                 }
+                case "EXPLOIT_RECEIVED":
+                    // 내가 익스플로잇을 받았을 때만 온다 (남이 뽑은 건 EXPLOIT_DRAWN)
+                    post.add(Sfx.step(this, Sfx.Sound.DRAW));
+                    break;
                 default:
                     break;
             }
@@ -1864,7 +1876,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (f.view.phase == Phase.GAME_OVER && f.view.loser != null) {
             // 게임 오버 폭발: 나는 내 격리소에서, 상대는 명패에서
             int loser = f.view.loser;
-            post.add(fx.sprite(loser == view.you ? quarantineView(loser) : seatView(loser), FxSprite.LOSE, 180, true));
+            post.add(TableFx.together(Sfx.step(this, Sfx.Sound.DEFEAT),
+                    fx.sprite(loser == view.you ? quarantineView(loser) : seatView(loser), FxSprite.LOSE, 180, true)));
         }
     }
 
