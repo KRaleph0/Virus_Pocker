@@ -8,7 +8,7 @@ import android.media.MediaPlayer;
 import android.os.Bundle;
 
 /**
- * 배경음 (한 번에 한 곡, 반복 재생). 곡 파일은 res/raw에 이름으로 찾고, 없으면 조용히 건너뛴다.
+ * 배경음 (한 번에 한 곡, 반복 재생). 곡은 res/raw에 두고 resOf()에 등록한다.
  *
  * 어느 곡을 틀지는 앱 전체에서 한 곳(Lifecycle)이 정한다: 게임 화면이면 인게임 곡, 그 밖의 화면은 로비 곡.
  * 메뉴 화면끼리 오가도 로비 곡은 끊기지 않고, 앱이 화면에서 사라지면 멈췄다가 돌아오면 다시 튼다.
@@ -50,8 +50,8 @@ public final class Bgm {
         }
         release();
         Context app = context.getApplicationContext();
-        int res = app.getResources().getIdentifier(name, "raw", app.getPackageName());
-        if (res == 0) return;  // 아직 파일이 없다
+        int res = resOf(name);
+        if (res == 0) return;  // 모르는 곡
         MediaPlayer mp = MediaPlayer.create(app, res, new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -62,6 +62,16 @@ public final class Bgm {
         player = mp;
         applyVolume(context);
         mp.start();
+    }
+
+    /**
+     * 곡 이름 → 리소스. 이름으로 찾는(getIdentifier) 대신 직접 가리켜야
+     * 나중에 릴리스 빌드에서 리소스 줄이기(R8)를 켜도 곡이 지워지지 않는다. 곡을 추가하면 여기도 한 줄.
+     */
+    private static int resOf(String name) {
+        if (INGAME.equals(name)) return com.viruspoker.R.raw.bgm_ingame;
+        if (LOBBY.equals(name)) return com.viruspoker.R.raw.bgm_lobby;
+        return 0;
     }
 
     /** 멈추고 자원을 놓는다. */

@@ -1578,10 +1578,16 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     private void startTurnBreath() {
         if (myTurnBadge.getVisibility() != View.VISIBLE) return;
         if (myTurnPulse != null) myTurnPulse.cancel();
+        // 밝기를 4단계로 끊어서 바꾼다: 단계가 바뀔 때만 다시 그려 내 차례 내내 화면을 60fps로 그리지 않게
+        // (setAlpha는 같은 값이면 다시 그리지 않는다)
         myTurnPulse = ObjectAnimator.ofFloat(myTurnBadge, View.ALPHA, 1f, 0.78f);
         myTurnPulse.setDuration(900);
         myTurnPulse.setRepeatMode(ObjectAnimator.REVERSE);
         myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
+        myTurnPulse.setEvaluator((android.animation.TypeEvaluator<Float>) (t, from, to) -> {
+            float stepped = Math.round(t * 4f) / 4f;
+            return from + (to - from) * stepped;
+        });
         myTurnPulse.start();
     }
 
