@@ -40,7 +40,9 @@ public final class Sfx {
         /** 검역 판정: 선언 적중 (적중 이펙트와 함께). */
         HIT(R.raw.sfx_coin, 0.55f),
         /** 검역 판정: 선언 빗나감 (빗나감 이펙트와 함께). */
-        MISS(R.raw.sfx_hurt, 0.55f);
+        MISS(R.raw.sfx_hurt, 0.55f),
+        /** 익스플로잇 사용 (원본이 -23dB로 작아 그대로). */
+        EXPLOIT(R.raw.sfx_chime_positive, 1f);
 
         final int res;
         final float volume;

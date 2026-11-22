@@ -1827,6 +1827,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                         View exploitAt = user == view.you ? exploitCard : seatView(user);
                         // 무슨 효과인지 알 수 있게 안내창에 설명 한 줄을 붙이고, 효과마다 따로 연출한다 (아래 각 이벤트)
                         pre.add(TableFx.together(fx.sprite(exploitAt, FxSprite.EXPLOIT, 120, false, exploitAt == exploitCard),
+                                Sfx.step(this, Sfx.Sound.EXPLOIT),
                                 fx.banner("◆ " + ex.kind.displayName,
                                         nameOf(user) + " 사용\n" + ex.kind.description.replace("\n", " "),
                                         EXPLOIT_COLOR, 1300), fx.pulse(seatView(user), EXPLOIT_COLOR)));
