@@ -26,15 +26,25 @@ import com.viruspoker.model.Virus;
 /**
  * 카드 · NPC 도감의 카드 쪽. 바이러스 8종과 익스플로잇 6종을 카드 모양으로 늘어놓고,
  * 고른 카드의 원래 이야기(테마 배경)와 게임 속 쓰임을 오른쪽에 보여 준다.
- * NPC 탭은 기존 NPC 도감 화면을 연다.
+ * NPC 탭은 NPC 도감 화면을 같은 탭 머리줄로 열어 한 도감처럼 오간다 (CodexTabs).
  */
 public final class CardCodexActivity extends AppCompatActivity {
 
     private boolean exploitTab;
     private int selected;
 
-    private TextView tabVirus;
-    private TextView tabExploit;
+    private CodexTabs tabs;
+    /** NPC 탭: NPC 도감을 열고, 거기서 카드 탭을 고르면 그 탭으로, 로비를 고르면 같이 닫는다. */
+    private final androidx.activity.result.ActivityResultLauncher<Intent> npcLauncher = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() == CodexTabs.RESULT_LOBBY) {
+                    finish();
+                    return;
+                }
+                int tab = r.getData() != null ? r.getData().getIntExtra(CodexTabs.EXTRA_TAB, -1) : -1;
+                if (tab == CodexTabs.VIRUS || tab == CodexTabs.EXPLOIT) showTab(tab == CodexTabs.EXPLOIT);
+                else tabs.select(exploitTab ? CodexTabs.EXPLOIT : CodexTabs.VIRUS);
+            });
     private LinearLayout grid;
     private CardView[] gridCards = new CardView[0];
 
@@ -114,45 +124,24 @@ public final class CardCodexActivity extends AppCompatActivity {
         header.addView(title, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabVirus = tab("바이러스", v -> showTab(false));
-        tabExploit = tab("익스플로잇", v -> showTab(true));
-        TextView tabNpc = tab("NPC ▶", v -> startActivity(new Intent(this, NpcCodexActivity.class)));
-        PixelUi.apply(tabNpc, PixelUi.button(getResources(), PixelUi.Tone.TEAL));
-        tabs.addView(tabVirus);
-        tabs.addView(tabExploit);
-        tabs.addView(tabNpc);
+        tabs = new CodexTabs(this, CodexTabs.VIRUS, tab -> {
+            if (tab == CodexTabs.NPC) {
+                tabs.select(CodexTabs.NPC);
+                npcLauncher.launch(new Intent(this, NpcCodexActivity.class));
+                overridePendingTransition(0, 0);  // 탭을 바꾸는 것처럼 바로 넘어간다
+            } else {
+                showTab(tab == CodexTabs.EXPLOIT);
+            }
+        });
         header.addView(tabs, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
         return header;
     }
 
-    private TextView tab(String label, View.OnClickListener click) {
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextColor(0xFFFFFFFF);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(10), dp(5), dp(10), dp(6));
-        t.setMinWidth(dp(64));
-        PixelUi.boldText(t);
-        t.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(4);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
     private void showTab(boolean exploits) {
         exploitTab = exploits;
         selected = 0;
-        PixelUi.apply(tabVirus, PixelUi.button(getResources(), exploits ? PixelUi.Tone.WHITE : PixelUi.Tone.GOLD));
-        PixelUi.apply(tabExploit, PixelUi.button(getResources(), exploits ? PixelUi.Tone.PURPLE : PixelUi.Tone.WHITE));
-        // 고른 탭은 또렷하게, 나머지는 한 톤 죽인다
-        tabVirus.setAlpha(exploits ? 0.55f : 1f);
-        tabExploit.setAlpha(exploits ? 1f : 0.55f);
+        tabs.select(exploits ? CodexTabs.EXPLOIT : CodexTabs.VIRUS);
         buildGrid();
         render(true);
     }

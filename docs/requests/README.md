@@ -27,3 +27,4 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 017 | 블록 12 인게임 대사·턴 상태 UI 전면 개편 | semplicevita | semplicevita, KRaleph0 | 완료 |
 | 018 | 블록 13 AI 모델 카탈로그 최신화 · 기본 추론 `low` 통일 · NPC 응답 지연 지터 | semplicevita | semplicevita | 완료 |
 | 019 | 블록 14 관전 설정 통일 · NPC 고민 애니메이션 동기화 · 관전 3D 시점 전환 | semplicevita | semplicevita, KRaleph0 | 완료 |
+| 020 | 카드 · NPC 도감 통합에 따른 NPC 도감 머리줄 수정 (수정 완료 알림) | KRaleph0 | KRaleph0, semplicevita | 완료 (semplicevita 확인 대기) |

@@ -27,6 +27,7 @@ import com.viruspoker.R;
 import com.viruspoker.ai.model.NpcProfile;
 import com.viruspoker.game.CardView;
 import com.viruspoker.game.PixelUi;
+import com.viruspoker.menu.CodexTabs;
 import com.viruspoker.menu.MenuUi;
 
 import java.util.List;
@@ -73,6 +74,14 @@ public final class NpcCodexActivity extends AppCompatActivity {
         NpcProfile initialNpc = NpcProfile.fromId(initialId);
         currentIndex = initialNpc != null ? initialNpc.ordinal() : 0;
         quoteIndex = 0;
+
+        // 시스템 뒤로 가기도 "◀ 로비"와 같이 도감 전체를 닫는다 (요청서 020)
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                CodexTabs.returnToLobby(NpcCodexActivity.this);
+            }
+        });
 
         LinearLayout safeArea = findViewById(R.id.safeArea);
         buildUi(safeArea);
@@ -139,13 +148,14 @@ public final class NpcCodexActivity extends AppCompatActivity {
         }
         backBtn.setClickable(true);
         backBtn.setFocusable(true);
-        backBtn.setOnClickListener(v -> finish());
+        // 카드 · NPC 도감은 한 도감: 로비로 나가면 아래에 깔린 카드 도감도 함께 닫는다 (요청서 020)
+        backBtn.setOnClickListener(v -> CodexTabs.returnToLobby(this));
         header.addView(backBtn, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL));
 
         TextView titleView = new TextView(this);
-        titleView.setText(R.string.main_menu_npc_codex);
+        titleView.setText(R.string.main_menu_card_codex);
         titleView.setTextColor(ContextCompat.getColor(this, R.color.text));
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         titleView.setIncludeFontPadding(false);
@@ -159,7 +169,14 @@ public final class NpcCodexActivity extends AppCompatActivity {
         headerBadgeView.setIncludeFontPadding(false);
         headerBadgeView.setPadding(dp(4), dp(4), dp(4), dp(4));
         PixelUi.boldText(headerBadgeView);
+        // 오른쪽 자리는 도감 탭이 쓴다. 순번·이름은 아래 로스터 독과 쇼케이스에 이미 있어 배지는 숨긴다 (요청서 020)
+        headerBadgeView.setVisibility(View.GONE);
         header.addView(headerBadgeView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL));
+        header.addView(new CodexTabs(this, CodexTabs.NPC, tab -> {
+            if (tab != CodexTabs.NPC) CodexTabs.returnToCards(this, tab);
+        }), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.END | Gravity.CENTER_VERTICAL));
 
