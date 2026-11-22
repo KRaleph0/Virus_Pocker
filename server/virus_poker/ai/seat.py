@@ -70,7 +70,7 @@ class AiSeat:
     model_key: str
     credential_id: str
     npc_id: str
-    reasoning: ReasoningLevel = ReasoningLevel.MEDIUM
+    reasoning: ReasoningLevel = ReasoningLevel.LOW
     persona: AiPersona = AiPersona.BALANCED
     status: AiSeatStatus = AiSeatStatus.READY
     owner_nickname: str = ""

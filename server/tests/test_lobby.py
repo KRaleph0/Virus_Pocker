@@ -77,6 +77,7 @@ class RoomTest(LobbyTestBase):
         self.assertEqual(len(room["code"]), CODE_LENGTH)
         self.assertTrue(set(room["code"]) <= set(CODE_ALPHABET))
         self.assertFalse(room["public"])
+        self.assertTrue(room["exploits"])
         self.assertEqual(room["host"], sid)
         self.assertEqual(room["name"], "a의 방")
 
@@ -459,7 +460,10 @@ class GameFlowTest(LobbyTestBase):
             if room.state is RoomState.WAITING:
                 break
             g = room.game
-            if g.transfer is not None:
+            if g.pending_exploit is not None:
+                seat, drawn = g.pending_exploit
+                m = {"type": "choose_exploit", "keep_id": drawn.id}
+            elif g.transfer is not None:
                 seat = g.transfer.receiver
                 targets = g.pass_targets()
                 if g.transfer.peeked:

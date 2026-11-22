@@ -95,11 +95,11 @@ LLM에는 위 원칙과 현재 대국 상태(`focus_target`, `revenge_target`, `
 
 ### 4.2 기본 실행 연결 (`default_connection`) 및 고정 노출 모델
 
-- 노출 지원 모델은 다음 6종으로 고정하며 추론 수준은 서버 내부 설정으로 관리한다:
-  - Google AI Studio: `gemini/gemini-3.8-flash`
-  - Vertex AI: `vertex/gemini-3.8-flash`, `vertex/deepseek-v4.1-flash-1017`, `vertex/meta/llama-4-scout-17b-16e-instruct-maas`
-  - OpenAI: `openai/gpt-6-luna`
-  - Anthropic: `anthropic/claude-haiku-5-5`
+- 노출 지원 모델은 다음 6종으로 고정하며 추론 수준은 서버 내부 설정(기본 `low`)으로 관리한다(상단 API 키 3종 → 하단 Vertex AI 3종):
+  - Google AI Studio: `gemini/gemini-4-hydrogen` (`Gemini 4 Hydrogen`)
+  - OpenAI: `openai/gpt-6-luna` (`GPT-6 Luna`)
+  - Anthropic: `anthropic/claude-haiku-5-5` (`Claude Haiku 5.5`)
+  - Vertex AI: `vertex/gemini-4-hydrogen` (`Gemini 4 Hydrogen`), `vertex/deepseek-v4.1-flash-1017` (`DeepSeek V4.1 Flash 1017`, `deepseek-ai/deepseek-v4.1-flash-1017-maas`), `vertex/meta/muse-ember-1.0` (`Muse Ember`, Responses API)
 - Vertex 서비스 계정 1개로 여러 모델을 실행할 수 있으므로, 지갑의 기본 연결은 **`default_connection = {"credential_id": "...", "model_key": "..."}`** 복합 키로 저장한다.
 - 메인 화면(`MainActivity`)의 왼쪽 메뉴는 위에서부터 **① `게임하기` → ② `튜토리얼` → ③ `NPC 도감`(`NpcCodexActivity` 직행) → ④ `AI 등록 · 연결 현황`(`내 AI 지갑` / `AI 연결 현황`)** 순서로 배치한다 (`블록 8`). 기존 `AiCodexActivity`는 6종 모델의 연결 상태를 확인하는 `AI 연결 현황`으로 유지하고, 6인 NPC의 대형 일러스트(초상)·성향·전술 프로파일·대표 대사를 감상하는 전용 액티비티 **`NpcCodexActivity`(`NPC 도감`)**를 별도로 제공한다.
 - 서버 기본 추천과 클라이언트 노출 순서는 위 6종으로 일치시킨다. 동적 탐색 결과라도 지원 키와 정확히 일치해야 노출한다. 일치 항목이 없을 때 전체 목록으로 되돌리지 않는다.
@@ -256,4 +256,4 @@ LLM에는 위 원칙과 현재 대국 상태(`focus_target`, `revenge_target`, `
 | **블록 10** | 진행 예정 | 인게임 1인칭 원근 테이블탑 공간 통합 · 카드 아트워크 가독성 정렬 · 중앙/HUD 정돈 | • `TableMatDrawable` 1인칭 원근 사다리꼴 테이블(`0.082h` 북쪽 레일 ~ `0.775h` 내측 펠트 ~ `0.985h` 남쪽 전면 레일) 및 `SeatLayout.centerPanelTopPx`·6인 `0.90f`·`setArenaCenterY`로 좌석·내 자리·중앙 아레나 동심 통합<br>• `CardView`·`QuarantineChips` 과잉 검정 액자/리본/3단 분할 제거 → 블록 9 선명한 풀 원색·좌상단 `code`/`×N`·큰 타이포 복원 + `CardPixelArt`(`1px` 다크 아웃라인 `14×14` 도트 엠블럼 11종) 원색 바탕 직접 배치<br>• `OpponentView`·`SeatProfileView` 과잉 내부 장식선/음각 박스/초상 액자 제거 → 블록 9 깔끔한 3단 좌석 복원(말풍선 경계 클램프·인간 `◈` 표식 유지)<br>• 중앙 `centerPanel` 대결 독(`marginStart="8dp"` 정중앙, 컬러 `claimBadge`) + 비중복 `hintText`(외곽 알약 박스 제거) + 경량 `myProfile`/`myStatusTray`(`84dp` 상한)/`statusText`/`logText` 정돈 및 `1.0x`/`1.15x` 2~6인·관전·튜토리얼 AVD 검수 (`014`) |
 | **블록 11** | 완료 (`0a65a72`) | UI 폴리싱 · 구 기능 잔재 제거 · 상시 공개 관전 단순화 (요청서 `016`) | • 기기 전적(`AiStats*`), 호출 프리셋(`LimitPreset`), 무료 제한 분기 및 구 힌트·이모지 잔재 정리<br>• 관전자 비공개 토글(`btnReveal`) 및 실시간 관전 속마음(`ai_reasons`) 제거 → 상시 공개 단일 관전, 관전 톱니 설정(`화면 크기`) 개방 및 시점 보존<br>• 온라인 판 시작 비차단 `CardView` `"이번 판 익스플로잇"` 배너, 말풍선 브래킷 여백, `AI 연결 현황` 3×2·기본 배지, `내 AI 지갑` 2열 분할·비잘림, `NPC 대국 결산` 2열 그리드, `NPC 도감` 어절 줄바꿈, `+ NPC 추가` 제목 구분 정비 |
 | **블록 12** | 완료 | 인게임 대사·턴 상태 UI 전면 개편 (요청서 `017`) | • 대사(`TALK`)와 AI 생각 힌트 역할 분리: 말풍선은 캐릭터 대사만 표시, AI 생각 힌트는 중앙 `hintText`(`12sp` 슬레이트) 및 좌석 하단 점 애니메이션으로 통합<br>• 전용 `SpeechBubbleDrawable`(다크 슬레이트 글래스 + 화자 포인트 바 + 방향성 꼬리) 및 `SpeechBubblePlacement`(2~6인 전 각도 스마트 배치·HUD/초상화 비침범·천장 자동 회피) 신설<br>• 단일 포커스 수명주기(`3.5~5.2초`, 인간 대사 `2.5초` 보호), 좌하단 픽셀 대사 버튼(`btnPlayerTalk`) 이동(우상단은 톱니/관전 메뉴 전용), 좌상단 `statusText` 단계별 정확 표기 및 내 행동 차례 전용 강조 반영 |
-| **블록 13** | 대기 | AI 모델 카탈로그 최신화 · 최종 원화 반영(수령 시) · 실플레이 QA 마감 | • `models.json` 미노출 구 모델 정리 및 최신 모델 카탈로그 갱신·조정<br>• 최종 초상 PNG 수령 시 1:1 교체 및 대표 AI 모델 실플레이 E2E 검수·최종 마감 |
+| **블록 13** | 완료 | AI 모델 카탈로그 최신화 · 기본 추론 `low` 통일 · NPC 응답 지터 (요청서 `018`) | • `models.json` 미노출 구 모델 15종 및 구세대 3종 제거 → 최신 6종(`Gemini 4 Hydrogen` ×2, `DeepSeek V4.1 Flash 1017`, `Muse Ember`, `GPT-6 Luna`, `Claude Haiku 5.5`) 확정<br>• Vertex AI Meta Muse Responses API(`openai_responses`) 라우팅 및 DeepSeek 1017 `chat_template_kwargs` 지원 추가<br>• 서버·클라이언트 기본 추론 수준 `low` 통일, NPC 일반 턴 `3.0~4.0초` 미세 랜덤 지터(`CHOOSE_EXPLOIT` `1.5초`) 및 구조화 JSONL 턴 계측 환경 구축 |

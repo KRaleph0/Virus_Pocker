@@ -74,7 +74,7 @@ class Room:
     host: str
     public: bool = False
     max_players: int = MAX_PLAYERS
-    exploits: bool = False
+    exploits: bool = True
     members: list[str] = field(default_factory=list)  # 입장 순서
     state: RoomState = RoomState.WAITING
     game: Game | None = None

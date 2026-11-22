@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -54,11 +55,30 @@ public class TableMatDrawable extends Drawable {
 
     // 투영 계수 (draw마다 화면 크기로 정한다)
     private float cx, fx, fy, yH;
+    /** 관전 시점 전환용 3D 테이블 평면 회전 각도(도). 0°/±90°/±180°에서 원래 직사각형과 1px 오차 없이 일치한다. */
+    private float tableYawDeg = 0f;
+    private float yawCos = 1f, yawSin = 0f;
+    private float projX, projY;
+    private final Matrix noiseMatrix = new Matrix();
 
     public TableMatDrawable(Context context, int baseColor) {
         this.density = context.getResources().getDisplayMetrics().density;
         dash = new DashPathEffect(new float[]{7f * density, 6f * density}, 0f);
         noise = makeNoise(96);
+    }
+
+    /** 관전 시점 전환 시 테이블을 3D 바닥 평면에서 회전시킬 각도(도)를 설정한다. */
+    public void setTableYawDeg(float deg) {
+        if (Math.abs(this.tableYawDeg - deg) < 0.01f) return;
+        this.tableYawDeg = deg;
+        double rad = Math.toRadians(deg);
+        this.yawCos = (float) Math.cos(rad);
+        this.yawSin = (float) Math.sin(rad);
+        invalidateSelf();
+    }
+
+    public float getTableYawDeg() {
+        return tableYawDeg;
     }
 
     /** 중앙 패널 정중앙 y(이 드로어블 좌표, px). 조명과 가운데 원이 이 높이에 맞춰진다. */
@@ -177,6 +197,11 @@ public class TableMatDrawable extends Drawable {
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(feltShader);
         canvas.drawPath(feltPath, paint);
+        noiseMatrix.reset();
+        if (tableYawDeg != 0f) {
+            noiseMatrix.setRotate(-tableYawDeg, cx, arenaY);
+        }
+        noiseShader.setLocalMatrix(noiseMatrix);
         paint.setShader(noiseShader);
         canvas.drawPath(feltPath, paint);
         paint.setShader(null);
@@ -223,26 +248,45 @@ public class TableMatDrawable extends Drawable {
 
     }
 
-    private float px(float x, float z) {
-        return cx + fx * x / z;
-    }
-
     private float py(float z) {
         return yH + fy / z;
+    }
+
+    /** 테이블 로컬 3D 바닥 평면 (x, z)를 현재 yaw 각도로 회전한 뒤 원근 화면 좌표(projX, projY)로 투영한다. */
+    private void projectTable(float x, float z) {
+        float rx = x;
+        float rz = z;
+        if (tableYawDeg != 0f) {
+            float zMid = (Z_NEAR + Z_FAR) * 0.5f;
+            float halfZ = (Z_FAR - Z_NEAR) * 0.5f;
+            float u = x;
+            float v = (z - zMid) / halfZ;
+            float ru = u * yawCos - v * yawSin;
+            float rv = u * yawSin + v * yawCos;
+            rx = ru;
+            rz = Math.max(0.45f, zMid + rv * halfZ);
+        }
+        projX = cx + fx * rx / rz;
+        projY = yH + fy / rz;
     }
 
     /** 테이블 평면 위 둥근 직사각형(반폭 half, 깊이 zn~zf, 모서리 r)을 투영한 경로. */
     private void roundRect(Path p, float half, float zn, float zf, float r) {
         r = Math.max(0.01f, Math.min(r, Math.min(half, (zf - zn) / 2f)));
         p.reset();
-        p.moveTo(px(-half + r, zf), py(zf));
-        p.lineTo(px(half - r, zf), py(zf));
+        projectTable(-half + r, zf);
+        p.moveTo(projX, projY);
+        projectTable(half - r, zf);
+        p.lineTo(projX, projY);
         corner(p, half - r, zf - r, r, 90, 0);
-        p.lineTo(px(half, zn + r), py(zn + r));
+        projectTable(half, zn + r);
+        p.lineTo(projX, projY);
         corner(p, half - r, zn + r, r, 0, -90);
-        p.lineTo(px(-half + r, zn), py(zn));
+        projectTable(-half + r, zn);
+        p.lineTo(projX, projY);
         corner(p, -half + r, zn + r, r, -90, -180);
-        p.lineTo(px(-half, zf - r), py(zf - r));
+        projectTable(-half, zf - r);
+        p.lineTo(projX, projY);
         corner(p, -half + r, zf - r, r, 180, 90);
         p.close();
     }
@@ -254,7 +298,8 @@ public class TableMatDrawable extends Drawable {
             double a = Math.toRadians(fromDeg + (toDeg - fromDeg) * i / steps);
             float x = ox + r * (float) Math.cos(a);
             float z = oz + r * (float) Math.sin(a);
-            p.lineTo(px(x, z), py(z));
+            projectTable(x, z);
+            p.lineTo(projX, projY);
         }
     }
 
@@ -264,10 +309,21 @@ public class TableMatDrawable extends Drawable {
         int steps = 48;
         for (int i = 0; i <= steps; i++) {
             double a = 2 * Math.PI * i / steps;
-            float x = ox + rx * (float) Math.cos(a);
-            float z = Math.max(Z_NEAR + 0.01f, oz + rz * (float) Math.sin(a));
-            if (i == 0) p.moveTo(px(x, z), py(z));
-            else p.lineTo(px(x, z), py(z));
+            float lx = rx * (float) Math.cos(a);
+            float lz = rz * (float) Math.sin(a);
+            float wx = ox + lx;
+            float wz = oz + lz;
+            if (tableYawDeg != 0f) {
+                float u = lx / rx;
+                float v = lz / rz;
+                wx = ox + (u * yawCos - v * yawSin) * rx;
+                wz = oz + (u * yawSin + v * yawCos) * rz;
+            }
+            wz = Math.max(Z_NEAR + 0.01f, wz);
+            float sx = cx + fx * wx / wz;
+            float sy = yH + fy / wz;
+            if (i == 0) p.moveTo(sx, sy);
+            else p.lineTo(sx, sy);
         }
         p.close();
     }

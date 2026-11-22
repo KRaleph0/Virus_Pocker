@@ -15,14 +15,16 @@ class TestAiResults(AiLobbyTestBase):
         self.handle(observer, {"type": "set_role", "role": "spectator"})
         for _ in range(2):
             self.handle(owner, {"type": "add_ai_seat", "credential_id": credential,
-                                "model_key": "gemini/gemini-3.8-flash"})
+                                "model_key": "gemini/gemini-4-hydrogen"})
         self.handle(owner, {"type": "start_game"})
         return owner, observer, self.lobby.rooms[code]
 
     def action(self, room):
         game = room.game
         seat = _actor(game)
-        if game.transfer is None:
+        if game.pending_exploit is not None:
+            msg = {"type": "choose_exploit", "keep_id": game.pending_exploit[1].id}
+        elif game.transfer is None:
             card = game.players[seat].hand[0]
             from virus_poker.cards import Virus
             claim = next(v.value for v in Virus if v != card.virus)

@@ -20,9 +20,12 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import inspect
+import json
 import logging
 import os
+from pathlib import Path
 import random
 import time
 from typing import Any, Awaitable, Callable
@@ -40,7 +43,10 @@ from .providers.base import Provider, ProviderRequest, ProviderResult
 from .seat import AiPersona, AiSeat, AiSeatStatus
 from .usage import UsageTracker
 
-DEFAULT_BOT_DELAY_S = 1.5
+DEFAULT_BOT_DELAY_MIN_S = 3.0
+DEFAULT_BOT_DELAY_MAX_S = 4.0
+DEFAULT_BOT_DELAY_S = 3.5
+DEFAULT_EXPLOIT_CHOICE_DELAY_S = 1.5
 DEFAULT_DEADLINE_S = 45.0
 SAFETY_MARGIN_S = 3.0
 MAX_CONSECUTIVE_FAILURES = 3
@@ -49,6 +55,17 @@ MAX_EVENT_HISTORY = 60
 # 제한된 시간이면 이번 턴만 규칙 봇이 처리하고 다음 턴에서 다시 LLM을 시도한다.
 MIN_TEMPORARY_RETRY_BUDGET_S = 12.0
 _AI_LOG = logging.getLogger("virus_poker.ai.runner")
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = float(raw)
+        return val if val >= 0.0 else default
+    except ValueError:
+        return default
 
 
 def compute_thinking_hint(
@@ -267,11 +284,15 @@ class AiRunner:
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rng: random.Random | None = None,
-        bot_delay_s: float = DEFAULT_BOT_DELAY_S,
+        bot_delay_s: float | None = None,
+        bot_delay_min_s: float | None = None,
+        bot_delay_max_s: float | None = None,
+        exploit_choice_delay_s: float | None = None,
         deadline_s: float = DEFAULT_DEADLINE_S,
         safety_margin_s: float = SAFETY_MARGIN_S,
         on_status_change: Callable[[str, dict[str, Any]], Any] | None = None,
         limiter: UsageTracker | None = None,
+        turn_log_path: str | Path | None = None,
     ) -> None:
         self._submit = submit
         self._provider_for = provider_for
@@ -282,10 +303,42 @@ class AiRunner:
         self._clock = clock
         self._sleep = sleep
         self._rng = rng if rng is not None else random.Random()
-        self.bot_delay_s = float(bot_delay_s)
+        if bot_delay_s is not None and bot_delay_min_s is None and bot_delay_max_s is None:
+            fixed = max(0.0, float(bot_delay_s))
+            self.bot_delay_min_s = fixed
+            self.bot_delay_max_s = fixed
+            self.bot_delay_s = fixed
+            self.exploit_choice_delay_s = (
+                max(0.0, float(exploit_choice_delay_s))
+                if exploit_choice_delay_s is not None
+                else min(fixed, DEFAULT_EXPLOIT_CHOICE_DELAY_S)
+            )
+        else:
+            min_s = (
+                max(0.0, float(bot_delay_min_s))
+                if bot_delay_min_s is not None
+                else _env_float("VP_BOT_DELAY_MIN_S", DEFAULT_BOT_DELAY_MIN_S)
+            )
+            max_s = (
+                max(0.0, float(bot_delay_max_s))
+                if bot_delay_max_s is not None
+                else _env_float("VP_BOT_DELAY_MAX_S", DEFAULT_BOT_DELAY_MAX_S)
+            )
+            if max_s < min_s:
+                max_s = min_s
+            self.bot_delay_min_s = min_s
+            self.bot_delay_max_s = max_s
+            self.bot_delay_s = (min_s + max_s) * 0.5
+            self.exploit_choice_delay_s = (
+                max(0.0, float(exploit_choice_delay_s))
+                if exploit_choice_delay_s is not None
+                else _env_float("VP_EXPLOIT_DELAY_S", DEFAULT_EXPLOIT_CHOICE_DELAY_S)
+            )
         self.deadline_s = float(deadline_s)
         self.safety_margin_s = float(safety_margin_s)
         self._on_status_change = on_status_change
+        raw_log_path = str(turn_log_path).strip() if turn_log_path is not None else os.getenv("VP_AI_TURN_LOG", "").strip()
+        self._turn_log_path: Path | None = Path(raw_log_path) if raw_log_path else None
 
         self._seats: dict[str, _SeatRuntimeState] = {}
 
@@ -294,8 +347,9 @@ class AiRunner:
         ai_sid: str,
         st: _SeatRuntimeState,
         view: dict[str, Any] | None,
+        status_override: AiSeatStatus | None = None,
     ) -> dict[str, str]:
-        hint = compute_thinking_hint(view, st.seat.status)
+        hint = compute_thinking_hint(view, status_override or st.seat.status)
         st.last_status_hint = hint
         if self._on_status_change is not None:
             try:
@@ -519,11 +573,72 @@ class AiRunner:
         st.task = task
         return task
 
-    async def _ensure_min_delay(self, start_time: float) -> None:
+    def _pick_target_delay_s(self, is_exploit_choice: bool) -> float:
+        if is_exploit_choice:
+            return self.exploit_choice_delay_s
+        if self.bot_delay_max_s <= self.bot_delay_min_s:
+            return self.bot_delay_min_s
+        return self._rng.uniform(self.bot_delay_min_s, self.bot_delay_max_s)
+
+    async def _ensure_min_delay(self, start_time: float, target_delay_s: float | None = None) -> None:
+        target = self.bot_delay_s if target_delay_s is None else target_delay_s
         elapsed = self._clock() - start_time
-        remaining = self.bot_delay_s - elapsed
+        remaining = target - elapsed
         if remaining > 0.0:
             await self._sleep(remaining)
+
+    def _record_turn_telemetry(
+        self,
+        *,
+        st: _SeatRuntimeState,
+        view: dict[str, Any],
+        reasoning_snapshot: ReasoningLevel,
+        outcome: str,
+        start_time: float,
+        target_delay_s: float,
+        api_latency_ms: int | None = None,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        action: dict[str, Any] | None = None,
+        preset_id: str | None = None,
+        reason: str | None = None,
+        error_kind: str | None = None,
+        reasoning_changed: str | None = None,
+    ) -> None:
+        """비밀 값·원문 프롬프트 없이 AI 턴 지연·토큰·행동 통계를 JSONL 파일에 기록한다."""
+        if self._turn_log_path is None:
+            return
+        try:
+            self._turn_log_path.parent.mkdir(parents=True, exist_ok=True)
+            total_ms = max(0, int((self._clock() - start_time) * 1000))
+            rec: dict[str, Any] = {
+                "ts": datetime.now(timezone.utc).astimezone().isoformat(timespec="milliseconds"),
+                "game_id": st.game_id,
+                "turn": view.get("turn"),
+                "phase": view.get("phase"),
+                "seat": view.get("you"),
+                "npc_id": st.seat.npc_id,
+                "nickname": st.seat.nickname,
+                "model_id": st.model_spec.model_id,
+                "reasoning": reasoning_snapshot.value if hasattr(reasoning_snapshot, "value") else str(reasoning_snapshot),
+                "deepseek_override": os.getenv("VP_DEEPSEEK_REASONING", "").strip().lower() or None,
+                "outcome": outcome,
+                "error_kind": error_kind,
+                "reasoning_changed": reasoning_changed,
+                "api_latency_ms": api_latency_ms,
+                "target_delay_ms": int(round(target_delay_s * 1000)),
+                "total_turn_ms": total_ms,
+                "input_tokens": int(input_tokens),
+                "output_tokens": int(output_tokens),
+                "action_type": action.get("type") if isinstance(action, dict) else None,
+                "claim": action.get("claim") if isinstance(action, dict) else None,
+                "preset_id": preset_id,
+                "reason": reason,
+            }
+            with self._turn_log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
 
     def _compute_deadline(self, start_time: float, timer_info: dict[str, Any] | None) -> float:
         seconds_left = self.deadline_s
@@ -597,11 +712,16 @@ class AiRunner:
             and legal.respond is None
             and legal.pass_card is None
         )
+        target_delay_s = self._pick_target_delay_s(is_choose_exploit_only)
 
         try:
             # 1. CHOOSE_EXPLOIT 등 LLM 비호출 단계 또는 이미 영구 FALLBACK 상태인 경우
             if is_choose_exploit_only or st.seat.status is AiSeatStatus.FALLBACK:
-                self._emit_status_hint(ai_sid, st, view)
+                was_fallback = st.seat.status is AiSeatStatus.FALLBACK
+                if not was_fallback:
+                    st.seat.status = AiSeatStatus.THINKING
+                # 지터 대기 구간 전체에 고민 애니메이션이 유지되도록 THINKING 힌트를 송신한다.
+                self._emit_status_hint(ai_sid, st, view, status_override=AiSeatStatus.THINKING)
                 action = npc_bot.decide(
                     view,
                     self._rng,
@@ -622,13 +742,25 @@ class AiRunner:
                         npc_id=st.seat.npc_id,
                     )
                     notice = AiActionNotice(preset_id=preset_id, emote_text=emote_text)
-                await self._ensure_min_delay(start_time)
+                await self._ensure_min_delay(start_time, target_delay_s)
+                if not was_fallback and st.seat.status is AiSeatStatus.THINKING:
+                    st.seat.status = AiSeatStatus.READY
+                self._record_turn_telemetry(
+                    st=st,
+                    view=view,
+                    reasoning_snapshot=reasoning_snapshot,
+                    outcome="exploit_choice" if is_choose_exploit_only else "fallback_permanent",
+                    start_time=start_time,
+                    target_delay_s=target_delay_s,
+                    action=action,
+                    preset_id=preset_id,
+                )
                 self._emit_idle_hint(ai_sid, st)
                 await self._deliver_submit(ai_sid, st, seq, action, notice)
                 return
 
             # 2. 정상 LLM 호출 진행
-            action, notice = await self._call_llm_and_parse(
+            action, notice, call_meta = await self._call_llm_and_parse(
                 ai_sid=ai_sid,
                 st=st,
                 view=view,
@@ -639,14 +771,33 @@ class AiRunner:
                 deadline=deadline,
             )
             st.consecutive_failures = 0
-            st.seat.status = AiSeatStatus.READY
             st.last_reason = notice.ai_reason
-            self._emit_status_hint(ai_sid, st, view)
 
-            await self._ensure_min_delay(start_time)
+            # 최소 지연(지터) 대기 중에도 클라이언트가 고민 상태를 유지하도록
+            # READY 전환과 AI_STATUS(READY) 방출은 대기 완료 후 제출 직전에 수행한다.
+            await self._ensure_min_delay(start_time, target_delay_s)
+            st.seat.status = AiSeatStatus.READY
+            self._emit_status_hint(ai_sid, st, view)
+            self._record_turn_telemetry(
+                st=st,
+                view=view,
+                reasoning_snapshot=reasoning_snapshot,
+                outcome="reasoning_fallback_ok" if notice.reasoning_changed else "llm_ok",
+                start_time=start_time,
+                target_delay_s=target_delay_s,
+                api_latency_ms=notice.latency_ms,
+                input_tokens=call_meta.get("input_tokens", 0),
+                output_tokens=call_meta.get("output_tokens", 0),
+                action=action,
+                preset_id=notice.preset_id,
+                reason=notice.ai_reason,
+                reasoning_changed=notice.reasoning_changed,
+            )
             await self._deliver_submit(ai_sid, st, seq, action, notice)
 
         except asyncio.CancelledError:
+            if st.seat.status is AiSeatStatus.THINKING:
+                st.seat.status = AiSeatStatus.READY
             raise
         except AiError as err:
             await self._handle_failure(
@@ -656,6 +807,8 @@ class AiRunner:
                 view=view,
                 start_time=start_time,
                 err=err,
+                target_delay_s=target_delay_s,
+                reasoning_snapshot=reasoning_snapshot,
             )
         except Exception:
             err = AiError(AiErrorKind.TEMPORARY, "일시적인 내부 오류가 발생했습니다.")
@@ -666,6 +819,8 @@ class AiRunner:
                 view=view,
                 start_time=start_time,
                 err=err,
+                target_delay_s=target_delay_s,
+                reasoning_snapshot=reasoning_snapshot,
             )
 
     def _begin_call(
@@ -696,7 +851,7 @@ class AiRunner:
         persona_snapshot: AiPersona,
         start_time: float,
         deadline: float,
-    ) -> tuple[dict[str, Any], AiActionNotice]:
+    ) -> tuple[dict[str, Any], AiActionNotice, dict[str, int]]:
         reasoning_str = (
             reasoning_snapshot.value
             if hasattr(reasoning_snapshot, "value")
@@ -801,7 +956,10 @@ class AiRunner:
             emote_text=emote_text,
             latency_ms=elapsed_ms,
         )
-        return parsed, notice
+        return parsed, notice, {
+            "input_tokens": result.input_tokens,
+            "output_tokens": result.output_tokens,
+        }
 
     async def _invoke_once(
         self,
@@ -904,6 +1062,8 @@ class AiRunner:
         view: dict[str, Any],
         start_time: float,
         err: AiError,
+        target_delay_s: float | None = None,
+        reasoning_snapshot: ReasoningLevel = ReasoningLevel.LOW,
     ) -> None:
         st.consecutive_failures += 1
         permanent = err.policy.permanent_bot or (
@@ -922,11 +1082,10 @@ class AiRunner:
             elapsed_ms,
         )
 
-        if permanent:
-            st.seat.status = AiSeatStatus.FALLBACK
-        else:
-            st.seat.status = AiSeatStatus.READY
-        self._emit_status_hint(ai_sid, st, view)
+        # 실패 폴백 대기 중에도 고민 상태가 끊기지 않게 유지하고,
+        # 최종 상태(FALLBACK/READY)는 대기 완료 후 제출 직전에 반영한다.
+        if st.seat.status is not AiSeatStatus.THINKING:
+            self._emit_status_hint(ai_sid, st, view, status_override=AiSeatStatus.THINKING)
 
         owner_notice: dict[str, Any] | None = None
         if notify_owner:
@@ -965,7 +1124,24 @@ class AiRunner:
             emote_text=emote_text,
         )
 
-        await self._ensure_min_delay(start_time)
+        effective_delay = self.bot_delay_s if target_delay_s is None else target_delay_s
+        await self._ensure_min_delay(start_time, effective_delay)
+        if permanent:
+            st.seat.status = AiSeatStatus.FALLBACK
+        else:
+            st.seat.status = AiSeatStatus.READY
+        self._record_turn_telemetry(
+            st=st,
+            view=view,
+            reasoning_snapshot=reasoning_snapshot,
+            outcome="fallback_error_permanent" if permanent else "fallback_error_turn",
+            start_time=start_time,
+            target_delay_s=effective_delay,
+            api_latency_ms=elapsed_ms,
+            action=fallback_action,
+            preset_id=preset_id,
+            error_kind=err.kind.value,
+        )
         self._emit_idle_hint(ai_sid, st)
         await self._deliver_submit(ai_sid, st, seq, fallback_action, notice)
 

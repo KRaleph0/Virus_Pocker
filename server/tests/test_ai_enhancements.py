@@ -74,8 +74,8 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
             owner_sid="s1",
             owner_wallet="w1",
             owner_nickname="semplicevita",
-            model_key="gemini/gemini-3.8-flash",
-            model_label="Gemini 3.8 Flash",
+            model_key="gemini/gemini-4-hydrogen",
+            model_label="Gemini 4 Hydrogen",
             credential_id="c1",
             npc_id="byte",
             reasoning=ReasoningLevel.HIGH,
@@ -100,11 +100,11 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
             alias="키",
             provider="gemini",
             public_meta={"hint": "…1234"},
-            models=["gemini/gemini-3.8-flash"],
+            models=["gemini/gemini-4-hydrogen"],
         )
-        validate_new_seat("gemini/gemini-3.8-flash", cred, "high", catalog=self.catalog, persona="detective")
+        validate_new_seat("gemini/gemini-4-hydrogen", cred, "high", catalog=self.catalog, persona="detective")
         with self.assertRaises(ValueError):
-            validate_new_seat("gemini/gemini-3.8-flash", cred, "high", catalog=self.catalog, persona="invalid_persona")
+            validate_new_seat("gemini/gemini-4-hydrogen", cred, "high", catalog=self.catalog, persona="invalid_persona")
 
         view = self.game.view(self.game.active)
         for p_key, expected_guide in PERSONA_GUIDELINES.items():
@@ -203,7 +203,7 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
             ai_id="a_resp",
             owner_sid="s1",
             owner_wallet="w1",
-            model_key="gemini/gemini-3.8-flash",
+            model_key="gemini/gemini-4-hydrogen",
             credential_id="c1",
             npc_id="byte",
             persona=AiPersona.TRICKSTER,
@@ -318,8 +318,8 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(detect_provider_from_secret("unknown-token-format"))
 
         gem_setup = recommend_quick_setup("gemini", catalog=self.catalog)
-        self.assertEqual(gem_setup["recommended_model_key"], "gemini/gemini-3.8-flash")
-        self.assertEqual(gem_setup["recommended_reasoning"], "medium")
+        self.assertEqual(gem_setup["recommended_model_key"], "gemini/gemini-4-hydrogen")
+        self.assertEqual(gem_setup["recommended_reasoning"], "low")
         self.assertEqual(gem_setup["recommended_persona"], "balanced")
         self.assertNotIn("recommended_limits", gem_setup)
 
@@ -332,77 +332,65 @@ class TestAiEnhancements(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recommended_limits", ant_setup)
 
         vtx_setup = recommend_quick_setup("vertex", catalog=self.catalog)
-        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-3.8-flash")
+        self.assertEqual(vtx_setup["recommended_model_key"], "vertex/gemini-4-hydrogen")
         self.assertNotIn("recommended_limits", vtx_setup)
 
-    def test_vertex_flagship_catalog_and_grok_openapi_support(self) -> None:
-        """Vertex AI 최신 플래그십 카탈로그(Gemini 4 Argon, Grok 4.7, DeepSeek 4.1 Flash, Claude Fable 5.1 / 5.5) 및 OpenAPI 빌더·파서 검증."""
-        argon = self.catalog.get("vertex/gemini-4-argon")
-        grok = self.catalog.get("vertex/grok-4.7")
+    def test_vertex_catalog_and_partner_openapi_support(self) -> None:
+        """Vertex AI 3종 카탈로그(Gemini 4 Hydrogen, DeepSeek V4.1 Flash 1017, Muse Ember) 및 OpenAPI 빌더·파서 검증."""
+        hydrogen = self.catalog.get("vertex/gemini-4-hydrogen")
         deepseek = self.catalog.get("vertex/deepseek-v4.1-flash-1017")
-        fable51 = self.catalog.get("vertex/claude-fable-5-1")
-        opus55 = self.catalog.get("vertex/claude-opus-5-5")
-        sonnet55 = self.catalog.get("vertex/claude-sonnet-5-5")
-        haiku55 = self.catalog.get("vertex/claude-haiku-5-5")
+        muse = self.catalog.get("vertex/meta/muse-ember-1.0")
 
-        self.assertIsNotNone(argon)
-        self.assertIsNotNone(grok)
+        self.assertIsNotNone(hydrogen)
         self.assertIsNotNone(deepseek)
-        self.assertIsNotNone(fable51)
-        self.assertIsNotNone(opus55)
-        self.assertIsNotNone(sonnet55)
-        self.assertIsNotNone(haiku55)
+        self.assertIsNotNone(muse)
 
-        if argon and grok and deepseek and fable51 and opus55 and sonnet55 and haiku55:
-            self.assertEqual(argon.label, "Gemini 4 Argon")
-            self.assertEqual(argon.icon_key, "gemini")
-            self.assertEqual(grok.label, "Grok 4.7")
-            self.assertEqual(grok.icon_key, "grok")
-            self.assertEqual(grok.model_id, "xai/grok-4.7")
-            self.assertEqual(deepseek.label, "DeepSeek V4.1 Flash")
+        if hydrogen and deepseek and muse:
+            self.assertEqual(hydrogen.label, "Gemini 4 Hydrogen")
+            self.assertEqual(hydrogen.icon_key, "gemini")
+            self.assertEqual(deepseek.label, "DeepSeek V4.1 Flash 1017")
             self.assertEqual(deepseek.icon_key, "deepseek")
-            self.assertEqual(deepseek.model_id, "deepseek-ai/deepseek-v4.1-flash-maas")
-            self.assertEqual(fable51.label, "Claude Fable 5.1")
-            self.assertEqual(opus55.label, "Claude Opus 5.5")
-            self.assertEqual(sonnet55.label, "Claude Sonnet 5.5")
-            self.assertEqual(haiku55.label, "Claude Haiku 5.5")
+            self.assertEqual(deepseek.model_id, "deepseek-ai/deepseek-v4.1-flash-1017-maas")
+            self.assertEqual(muse.label, "Muse Ember")
+            self.assertEqual(muse.icon_key, "llama")
+            self.assertEqual(muse.model_id, "meta/muse-ember-1.0")
+            self.assertEqual(muse.api_style, "openai_responses")
 
-            self.assertTrue(is_vertex_openapi_model("xai/grok-4.7"))
-            self.assertTrue(is_vertex_openapi_model("grok-4.7"))
             self.assertTrue(is_vertex_openapi_model("deepseek-ai/deepseek-v4.1-flash-1017-maas"))
-            self.assertFalse(is_vertex_openapi_model("gemini-4-argon"))
+            self.assertFalse(is_vertex_openapi_model("gemini-4-hydrogen"))
 
             req = ProviderRequest(
-                model=grok,
-                reasoning=ReasoningLevel.HIGH,
+                model=deepseek,
+                reasoning=ReasoningLevel.LOW,
                 system="You are a player.",
                 user="Choose an action.",
                 timeout_s=30.0,
             )
             payload = build_vertex_openapi_payload(req, is_probe=False)
-            self.assertEqual(payload["model"], "xai/grok-4.7")
-            self.assertEqual(payload["reasoning_effort"], "high")
+            self.assertEqual(payload["model"], "deepseek-ai/deepseek-v4.1-flash-1017-maas")
+            self.assertNotIn("chat_template_kwargs", payload)
+            self.assertNotIn("max_tokens", payload)
             self.assertEqual(payload["response_format"], {"type": "json_object"})
 
             parsed = parse_vertex_openapi_response(
                 {
-                    "model": "xai/grok-4.7",
+                    "model": "deepseek-ai/deepseek-v4.1-flash-1017-maas",
                     "choices": [{"finish_reason": "stop", "message": {"content": '{"action": "peek"}'}}],
                     "usage": {"prompt_tokens": 950, "completion_tokens": 420},
                 },
-                grok.model_id,
+                deepseek.model_id,
                 require_stop_reason=True,
             )
             self.assertEqual(parsed.text, '{"action": "peek"}')
             self.assertEqual(parsed.input_tokens, 950)
             self.assertEqual(parsed.output_tokens, 420)
 
-        self.assertEqual(determine_icon_key("xai/grok-4.7", "vertex"), "grok")
+        self.assertEqual(determine_icon_key("meta/muse-ember-1.0", "vertex"), "llama")
         self.assertEqual(determine_icon_key("deepseek-ai/deepseek-v4.1-flash-1017-maas", "vertex"), "deepseek")
-        dyn_grok = synthesize_dynamic_model("xai/grok-4.6", "vertex")
-        self.assertEqual(dyn_grok.icon_key, "grok")
-        self.assertEqual(dyn_grok.label, "Grok 4.6")
-        self.assertEqual(dyn_grok.reasoning["high"]["reasoning_effort"], "high")
+        dyn_muse = synthesize_dynamic_model("meta/muse-spark-1.0", "vertex")
+        self.assertEqual(dyn_muse.icon_key, "llama")
+        self.assertEqual(dyn_muse.api_style, "openai_responses")
+        self.assertEqual(dyn_muse.reasoning["low"]["reasoning"]["effort"], "low")
 
 
 if __name__ == "__main__":

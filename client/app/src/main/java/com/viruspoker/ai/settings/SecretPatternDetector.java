@@ -51,9 +51,9 @@ public final class SecretPatternDetector {
                             "vertex",
                             "Google Cloud Vertex AI",
                             defaultAlias,
-                            "vertex/gemini-3.8-flash",
-                            "Gemini 3.8 Flash",
-                            ReasoningLevel.MEDIUM,
+                            "vertex/gemini-4-hydrogen",
+                            "Gemini 4 Hydrogen",
+                            ReasoningLevel.LOW,
                             AiPersona.BALANCED,
                             limits,
                             projectId,
@@ -77,7 +77,7 @@ public final class SecretPatternDetector {
                     "Anthropic 키",
                     "anthropic/claude-haiku-5-5",
                     "Claude Haiku 5.5",
-                    ReasoningLevel.MEDIUM,
+                    ReasoningLevel.LOW,
                     AiPersona.BALANCED,
                     limits,
                     "",
@@ -94,9 +94,9 @@ public final class SecretPatternDetector {
                     "gemini",
                     "Google AI Studio (Gemini)",
                     "Gemini 무료 키",
-                    "gemini/gemini-3.8-flash",
-                    "Gemini 3.8 Flash",
-                    ReasoningLevel.MEDIUM,
+                    "gemini/gemini-4-hydrogen",
+                    "Gemini 4 Hydrogen",
+                    ReasoningLevel.LOW,
                     AiPersona.BALANCED,
                     limits,
                     "",
@@ -115,7 +115,7 @@ public final class SecretPatternDetector {
                     "OpenAI 키",
                     "openai/gpt-6-luna",
                     "GPT-6 Luna",
-                    ReasoningLevel.MEDIUM,
+                    ReasoningLevel.LOW,
                     AiPersona.BALANCED,
                     limits,
                     "",
@@ -185,7 +185,7 @@ public final class SecretPatternDetector {
         public String summaryBadgeText() {
             if ("vertex".equals(provider) && !vertexProjectId.isEmpty()) {
                 return "자동 감지: " + providerLabel + " (프로젝트: " + vertexProjectId + ")"
-                        + " · 지원 모델: Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout";
+                        + " · 지원 모델: Gemini 4 Hydrogen · DeepSeek V4.1 Flash 1017 · Muse Ember";
             }
             return "자동 감지: " + providerLabel
                     + " · 추천 모델: " + recommendedModelLabel;

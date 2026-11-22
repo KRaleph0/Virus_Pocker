@@ -1,4 +1,4 @@
-"""AI Studio 모델 정책(Gemini 3.8 Flash 고정) 및 타 공급자 허용 경계 검증."""
+"""AI Studio 모델 정책(Gemini 4 Hydrogen 고정) 및 타 공급자 허용 경계 검증."""
 from test_ai_lobby import AiLobbyTestBase, last
 from virus_poker.ai.credentials import JsonFileCredentialStore, detect_provider_from_secret
 from virus_poker.ai.model_policy import MODEL_NOT_ALLOWED_MESSAGE, filter_model_keys, model_allowed
@@ -6,7 +6,7 @@ from virus_poker.ai.providers.base import DiscoveredModel
 from virus_poker.ai.seat import validate_new_seat
 
 
-FLASH = "gemini/gemini-3.8-flash"
+HYDROGEN = "gemini/gemini-4-hydrogen"
 ARGON = "gemini/gemini-4-argon"
 
 
@@ -21,35 +21,35 @@ class TestAiStudioPolicy(AiLobbyTestBase):
         self.assertEqual(detect_provider_from_secret(self.SECRET_GEMINI), "gemini")
         self.assertIsNone(detect_provider_from_secret("AQ-without-dot"))
 
-    def test_registration_check_and_restart_keep_flash_only_for_studio(self):
+    def test_registration_check_and_restart_keep_hydrogen_only_for_studio(self):
         sid, cid, wallet = self.registered()
-        self.assertEqual(self.store.get(wallet, cid).models, [FLASH])
+        self.assertEqual(self.store.get(wallet, cid).models, [HYDROGEN])
         result = self.handle(sid, {"type": "check_credential", "id": cid})
-        self.assertEqual(last(result, sid, "ai_wallet")["credentials"][0]["models"], [FLASH])
+        self.assertEqual(last(result, sid, "ai_wallet")["credentials"][0]["models"], [HYDROGEN])
         reopened = JsonFileCredentialStore(self.MASTER_KEY, self.store.path, self.clock)
         from virus_poker.ai.credentials import decode_key_bytes
         reopened_wallet = reopened.open_wallet(decode_key_bytes(self.DEVICE_KEY_A), wallet.wallet_id)
-        self.assertEqual(reopened.get(reopened_wallet, cid).models, [FLASH])
+        self.assertEqual(reopened.get(reopened_wallet, cid).models, [HYDROGEN])
         reopened_wallet.close()
 
-    def test_studio_probe_rejects_non_flash_before_provider_call(self):
+    def test_studio_probe_rejects_non_hydrogen_before_provider_call(self):
         sid, cid, _ = self.registered()
         for model_id in ("gemini-4-argon", ARGON, "models/gemini-4-argon", "gemini-extra"):
             out = self.handle(sid, {"type": "probe_ai_model", "credential_id": cid, "model_id": model_id})
             self.assertEqual(last(out, sid, "error")["message"], MODEL_NOT_ALLOWED_MESSAGE)
         self.assertEqual(self.fake_provider.probe_model_calls, [])
 
-    def test_old_studio_wallet_cannot_expose_or_use_non_flash_model(self):
+    def test_old_studio_wallet_cannot_expose_or_use_non_hydrogen_model(self):
         sid, cid, wallet = self.registered()
-        self.store.update(wallet, cid, models=[FLASH, ARGON])
+        self.store.update(wallet, cid, models=[HYDROGEN, ARGON])
         summary = self.hooks._wallet_msg(sid, wallet)[1]
-        self.assertEqual(summary["credentials"][0]["models"], [FLASH])
-        with self.assertRaisesRegex(ValueError, "Gemini 3.8 Flash"):
-            validate_new_seat(ARGON, self.store.get(wallet, cid), "medium", self.catalog)
+        self.assertEqual(summary["credentials"][0]["models"], [HYDROGEN])
+        with self.assertRaisesRegex(ValueError, "Gemini 4 Hydrogen"):
+            validate_new_seat(ARGON, self.store.get(wallet, cid), "low", self.catalog)
 
     def test_other_providers_allow_all_models(self):
         for provider in ("vertex", "openai", "anthropic"):
             self.assertTrue(model_allowed(provider, provider + "/test-model"))
-        self.assertTrue(model_allowed("gemini", FLASH))
+        self.assertTrue(model_allowed("gemini", HYDROGEN))
         self.assertFalse(model_allowed("gemini", ARGON))
-        self.assertEqual(filter_model_keys("gemini", [FLASH, ARGON]), [FLASH])
+        self.assertEqual(filter_model_keys("gemini", [HYDROGEN, ARGON]), [HYDROGEN])

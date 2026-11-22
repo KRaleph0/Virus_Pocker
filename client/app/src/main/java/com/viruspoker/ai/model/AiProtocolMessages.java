@@ -130,14 +130,14 @@ public final class AiProtocolMessages {
 
     /**
      * {@code add_ai_seat}: 대기실 빈자리에 AI 참가자를 추가한다
-     * (단일 최적 추론 설정 {@link ReasoningLevel#MEDIUM} 자동 적용).
+     * (단일 최적 추론 설정 {@link ReasoningLevel#LOW} 자동 적용).
      */
     public static String addAiSeat(
             String modelKey,
             String credentialId,
             AiPersona persona
     ) {
-        return addAiSeat(modelKey, credentialId, ReasoningLevel.MEDIUM, persona);
+        return addAiSeat(modelKey, credentialId, ReasoningLevel.LOW, persona);
     }
 
     /** {@code add_ai_seat}: 방/지갑 기본 연결로 고정 NPC를 추가한다. */

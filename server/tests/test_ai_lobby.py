@@ -123,8 +123,8 @@ class AiLobbyTestBase(unittest.TestCase):
         self.fake_provider = FakeProvider(
             models=[
                 DiscoveredModel(
-                    model_id="gemini-3.8-flash",
-                    display_name="Gemini 3.8 Flash",
+                    model_id="gemini-4-hydrogen",
+                    display_name="Gemini 4 Hydrogen",
                     supports_reasoning=True,
                 )
             ]
@@ -196,7 +196,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             {
                 "type": "add_ai_seat",
                 "npc_id": "cipher",
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "high",
             },
@@ -209,7 +209,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             {
                 "type": "add_ai_seat",
                 "npc_id": "cipher",
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "high",
                 "persona": "bluffer",
@@ -233,7 +233,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             {
                 "type": "add_ai_seat",
                 "npc_id": "cipher",
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
             },
         )
@@ -246,7 +246,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             {
                 "type": "add_ai_seat",
                 "npc_id": "raven",
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
                 "reasoning": "medium",
                 "persona": "detective",
@@ -340,7 +340,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
                 "type": "add_ai_seat",
                 "npc_id": "luke",
                 "credential_id": guest_cred,
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
             },
         )
 
@@ -356,7 +356,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         seats_after = last(bulk_out, host, "room")["ai_seats"]
         self.assertEqual(seats_after[0]["model_key"], "openai/gpt-6-luna")
         self.assertEqual(seats_after[1]["model_key"], "openai/gpt-6-luna")
-        self.assertEqual(seats_after[2]["model_key"], "gemini/gemini-3.8-flash")
+        self.assertEqual(seats_after[2]["model_key"], "gemini/gemini-4-hydrogen")
 
         # 게임 시작 후에는 set_room_ai_connection 거부
         self.handle(host, {"type": "start_game"})
@@ -382,7 +382,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             host,
             {
                 "type": "add_ai_seat",
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "medium",
             },
@@ -394,7 +394,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
                 "reasoning": "high",
             },
@@ -420,7 +420,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
                 {
                     "type": "add_ai_seat",
                     "npc_id": npc_id,
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                     "persona": persona,
@@ -453,7 +453,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             host,
             {
                 "type": "add_ai_seat",
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "medium",
             },
@@ -486,7 +486,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                 },
@@ -548,7 +548,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
                 "reasoning": "low",
             },
@@ -560,7 +560,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
 
         bad_mod = self.handle(
             guest,
-            {"type": "update_ai_seat", "ai_id": ai_id, "model_key": "openai/gpt-6-astra"},
+            {"type": "update_ai_seat", "ai_id": ai_id, "model_key": "gemini/gemini-4-hydrogen"},
         )
         self.assertIn("게임 중에는 모델", last(bad_mod, guest, "error")["message"])
 
@@ -599,7 +599,7 @@ class TestSpectatorAlwaysOpenAndActionGuard(AiLobbyTestBase):
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "medium",
                 },
@@ -661,7 +661,7 @@ class TestSpectatorAlwaysOpenAndActionGuard(AiLobbyTestBase):
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                 },
@@ -773,7 +773,7 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
                 {
                     "type": "add_ai_seat",
                     "npc_id": npc_id,
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                     "persona": persona,
@@ -791,7 +791,9 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
             g = room.game
             seat = _actor(g)
             ai_sid = room.seats[seat]
-            if g.transfer is None:
+            if g.pending_exploit is not None:
+                action = {"type": "choose_exploit", "keep_id": g.pending_exploit[1].id}
+            elif g.transfer is None:
                 play_count += 1
                 card = g.players[seat].hand[0]
                 target = 1 - seat
@@ -899,7 +901,7 @@ class TestAppWebSocketAiIntegration(unittest.TestCase):
                     {
                         "type": "add_ai_seat",
                         "npc_id": npc_id,
-                        "model_key": "gemini/gemini-3.8-flash",
+                        "model_key": "gemini/gemini-4-hydrogen",
                         "credential_id": cred_id,
                         "reasoning": "high",
                         "persona": persona,

@@ -27,7 +27,8 @@ ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 ANTHROPIC_API_VERSION = "2023-06-01"
 VERTEX_ANTHROPIC_VERSION = "vertex-2023-10-16"
 
-DEFAULT_MAX_TOKENS = 4096
+# Anthropic Messages API는 max_tokens 필수 파라미터이므로 잘림 방지를 위해 넉넉하게 설정한다.
+DEFAULT_MAX_TOKENS = 8192
 PROBE_MAX_TOKENS = 1024
 
 _CLAUDE_SNAPSHOT_RE = re.compile(r"^(claude-[a-z0-9.-]+?)[-@](\d{8})$", re.IGNORECASE)

@@ -281,14 +281,21 @@ class AiLobbyHooks(NullHooks):
 
     def build_runner(self, **kwargs: Any) -> Any:
         """이 Hook 및 Lobby와 연동된 AiRunner 인스턴스를 생성하고 연결한다."""
+        from ..lobby import BOT_DELAY_S
         from .runner import AiRunner
 
         clock_fn = kwargs.pop("clock", None) or (self.lobby.clock if self.lobby else None)
         rng_obj = kwargs.pop("rng", None) or (self.lobby.rng if self.lobby else None)
-        bot_delay = kwargs.pop(
-            "bot_delay_s",
-            self.lobby.bot_delay if self.lobby else 1.5,
-        )
+        bot_delay_explicit = "bot_delay_s" in kwargs
+        bot_delay = kwargs.pop("bot_delay_s", None)
+        if (
+            not bot_delay_explicit
+            and "bot_delay_min_s" not in kwargs
+            and "bot_delay_max_s" not in kwargs
+            and self.lobby is not None
+            and self.lobby.bot_delay != BOT_DELAY_S
+        ):
+            bot_delay = self.lobby.bot_delay
 
         runner_kwargs: dict[str, Any] = {
             "submit": self._runner_submit_callback,
@@ -296,11 +303,12 @@ class AiLobbyHooks(NullHooks):
             "open_secret": self.open_secret,
             "usage": self.usage,
             "catalog": self.catalog,
-            "bot_delay_s": bot_delay,
             "deadline_s": self.ai_deadline_s,
             "on_status_change": self._on_runner_status_change,
             **kwargs,
         }
+        if bot_delay is not None:
+            runner_kwargs["bot_delay_s"] = bot_delay
         if clock_fn is not None:
             runner_kwargs["clock"] = clock_fn
         if rng_obj is not None:
@@ -1132,7 +1140,7 @@ class AiLobbyHooks(NullHooks):
             elif cred.models:
                 model_key = cred.models[0]
 
-        reasoning = msg.get("reasoning", "medium")
+        reasoning = msg.get("reasoning", "low")
         persona_raw = msg.get("persona", "balanced")
 
         try:

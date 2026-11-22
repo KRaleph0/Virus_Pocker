@@ -271,14 +271,14 @@ public class AiModelParseTest {
         assertEquals("abcd1234", parsedOpen.get("device_key"));
 
         String addSeatMsg = AiProtocolMessages.addAiSeat(
-                "vertex/gemini-4-argon",
+                "vertex/gemini-4-hydrogen",
                 "cred_vertex",
                 AiPersona.DETECTIVE
         );
         Map<String, Object> parsedAdd = AiJson.parseObject(addSeatMsg);
         assertEquals("add_ai_seat", parsedAdd.get("type"));
-        assertEquals("vertex/gemini-4-argon", parsedAdd.get("model_key"));
-        assertEquals("medium", parsedAdd.get("reasoning"));
+        assertEquals("vertex/gemini-4-hydrogen", parsedAdd.get("model_key"));
+        assertEquals("low", parsedAdd.get("reasoning"));
         assertEquals("detective", parsedAdd.get("persona"));
 
         String talkMsg = AiProtocolMessages.talk("DOUBT", "WANNACRY", 2);
@@ -288,11 +288,11 @@ public class AiModelParseTest {
         assertEquals("WANNACRY", parsedTalk.get("claim"));
         assertEquals(2, ((Number) parsedTalk.get("target")).intValue());
 
-        String defaultConnMsg = AiProtocolMessages.setDefaultConnection("cred_1", "gemini/gemini-3.8-flash");
+        String defaultConnMsg = AiProtocolMessages.setDefaultConnection("cred_1", "gemini/gemini-4-hydrogen");
         Map<String, Object> parsedDefaultConn = AiJson.parseObject(defaultConnMsg);
         assertEquals("set_default_connection", parsedDefaultConn.get("type"));
         assertEquals("cred_1", parsedDefaultConn.get("credential_id"));
-        assertEquals("gemini/gemini-3.8-flash", parsedDefaultConn.get("model_key"));
+        assertEquals("gemini/gemini-4-hydrogen", parsedDefaultConn.get("model_key"));
 
         String roomConnMsg = AiProtocolMessages.setRoomAiConnection("cred_vertex", "vertex/deepseek-v4.1-flash-1017");
         Map<String, Object> parsedRoomConn = AiJson.parseObject(roomConnMsg);
@@ -308,8 +308,8 @@ public class AiModelParseTest {
                 + "\"wallet_id\":\"w_block3\","
                 + "\"default_connection\":{\"credential_id\":\"cred_v\",\"model_key\":\"vertex/deepseek-v4.1-flash-1017\"},"
                 + "\"credentials\":["
-                + "  {\"id\":\"cred_g\",\"alias\":\"Gemini 키\",\"provider\":\"gemini\",\"hint\":\"…1111\",\"models\":[\"gemini/gemini-3.8-flash\",\"gemini/gemini-3.8-pro\"],\"status\":\"ok\"},"
-                + "  {\"id\":\"cred_v\",\"alias\":\"Vertex 키\",\"provider\":\"vertex\",\"hint\":\"vp-demo\",\"models\":[\"vertex/gemini-3.8-flash\",\"vertex/deepseek-v4.1-flash-1017\",\"vertex/meta/llama-4-scout-17b-16e-instruct-maas\",\"vertex/gemini-4-argon\"],\"status\":\"ok\"}"
+                + "  {\"id\":\"cred_g\",\"alias\":\"Gemini 키\",\"provider\":\"gemini\",\"hint\":\"…1111\",\"models\":[\"gemini/gemini-4-hydrogen\",\"gemini/gemini-3.8-flash\"],\"status\":\"ok\"},"
+                + "  {\"id\":\"cred_v\",\"alias\":\"Vertex 키\",\"provider\":\"vertex\",\"hint\":\"vp-demo\",\"models\":[\"vertex/gemini-4-hydrogen\",\"vertex/deepseek-v4.1-flash-1017\",\"vertex/meta/muse-ember-1.0\",\"vertex/gemini-4-argon\"],\"status\":\"ok\"}"
                 + "]"
                 + "}";
         CredentialSummary.WalletResponse wallet = CredentialSummary.WalletResponse.fromJson(walletJson);
@@ -317,15 +317,15 @@ public class AiModelParseTest {
         assertEquals("cred_v", wallet.defaultConnection.credentialId);
         assertEquals("vertex/deepseek-v4.1-flash-1017", wallet.defaultConnection.modelKey);
         assertTrue(wallet.isDefaultConnection("cred_v", "vertex/deepseek-v4.1-flash-1017"));
-        assertFalse(wallet.isDefaultConnection("cred_g", "gemini/gemini-3.8-flash"));
+        assertFalse(wallet.isDefaultConnection("cred_g", "gemini/gemini-4-hydrogen"));
 
         List<CredentialSummary.ConnectionOption> active = wallet.activeConnections(null);
         // 노출 6개 모델만 필터링되어야 함 (gemini 1개 + vertex 3개 = 4개)
         assertEquals(4, active.size());
-        assertEquals("gemini/gemini-3.8-flash", active.get(0).modelKey);
-        assertEquals("vertex/gemini-3.8-flash", active.get(1).modelKey);
+        assertEquals("gemini/gemini-4-hydrogen", active.get(0).modelKey);
+        assertEquals("vertex/gemini-4-hydrogen", active.get(1).modelKey);
         assertEquals("vertex/deepseek-v4.1-flash-1017", active.get(2).modelKey);
-        assertEquals("vertex/meta/llama-4-scout-17b-16e-instruct-maas", active.get(3).modelKey);
+        assertEquals("vertex/meta/muse-ember-1.0", active.get(3).modelKey);
         assertEquals("vertex/deepseek-v4.1-flash-1017", wallet.resolveDefaultConnection(null).modelKey);
     }
 

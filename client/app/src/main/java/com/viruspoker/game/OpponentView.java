@@ -259,6 +259,18 @@ public class OpponentView extends LinearLayout {
 
     public void stopProfileAnimation() { profile.stopAnimation(); }
 
+    /** 관전 시점 전환으로 좌석 슬롯을 다른 플레이어에게 재매핑할 때 이전 상태·연출을 즉시 초기화한다. */
+    public void resetForPerspective() {
+        lastPlayer = null;
+        lastActive = false;
+        lastHolding = false;
+        lastThinking = false;
+        lastDotStep = 2;
+        glow.hide();
+        profile.resetForPerspective();
+        tray.snapReset();
+    }
+
     private static void tag(SpannableStringBuilder sb, String text, int color) {
         if (sb.length() > 0) sb.append(" · ");
         int start = sb.length();

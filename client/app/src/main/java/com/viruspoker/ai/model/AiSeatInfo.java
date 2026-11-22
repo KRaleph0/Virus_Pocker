@@ -96,7 +96,7 @@ public final class AiSeatInfo {
         this.supportsReasoning = supportsReasoning;
         this.reasoning = !supportsReasoning
                 ? ReasoningLevel.DEFAULT
-                : (reasoning != null ? reasoning : ReasoningLevel.MEDIUM);
+                : (reasoning != null ? reasoning : ReasoningLevel.LOW);
         this.persona = persona != null ? persona : AiPersona.BALANCED;
         this.personaLabel = personaLabel != null && !personaLabel.isEmpty()
                 ? personaLabel
@@ -172,7 +172,7 @@ public final class AiSeatInfo {
         String modelLabel = AiJson.str(map, "model_label", modelKey);
         String iconKey = AiJson.str(map, "icon_key", "generic");
         boolean supportsReasoning = AiJson.bool(map, "supports_reasoning", true);
-        ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "medium"));
+        ReasoningLevel reasoning = ReasoningLevel.fromWire(AiJson.str(map, "reasoning", "low"));
         AiPersona persona = AiPersona.fromWire(AiJson.str(map, "persona", "balanced"));
         String personaLabel = AiJson.str(map, "persona_label", persona.label);
         String npcId = NpcProfile.resolveId(rawNpcId, nickname);

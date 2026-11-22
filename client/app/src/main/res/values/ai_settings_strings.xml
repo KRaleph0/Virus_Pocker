@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ai_settings_preset_notice">AI Studio는 Gemini 3.8 Flash, Vertex AI는 Gemini 3.8 · DeepSeek V4.1 · Llama 4를 지원합니다.</string>
-    <string name="ai_settings_vertex_supported_note">서비스 계정 1개로 Gemini 3.8 Flash · DeepSeek V4.1 Flash · Llama 4 Scout를 전환해 사용할 수 있습니다.</string>
+    <string name="ai_settings_vertex_supported_note">서비스 계정 1개로 Gemini 4 Hydrogen · DeepSeek V4.1 Flash 1017 · Muse Ember를 전환해 사용할 수 있습니다.</string>
 </resources>

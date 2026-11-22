@@ -52,11 +52,10 @@
             android:textColor="@color/text_dim"
             android:textSize="12sp"
             app:layout_constrainedWidth="true"
-            app:layout_constraintEnd_toStartOf="@id/btnTalk"
+            app:layout_constraintEnd_toStartOf="@id/btnGameSettings"
             app:layout_constraintHorizontal_bias="0"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_goneMarginEnd="48dp" />
+            app:layout_constraintTop_toTopOf="parent" />
 
         <!-- 가운데: 전달 중인 카드 / 방금 공개된 카드 + 내 응답 버튼 -->
         <LinearLayout
@@ -271,17 +270,7 @@
             app:layout_constraintBottom_toTopOf="@id/myProfile"
             app:layout_constraintStart_toStartOf="parent" />
 
-        <!-- 오른쪽 위: 관전 모드 전용 메뉴 버튼 (일반 대국에서는 숨겨 상단 공간을 비운다) -->
-        <Button
-            android:id="@+id/btnTalk"
-            style="@style/ActionButton"
-            android:layout_margin="4dp"
-            android:text="@string/spectator_menu"
-            android:visibility="gone"
-            app:layout_constraintEnd_toStartOf="@id/btnGameSettings"
-            app:layout_constraintTop_toTopOf="parent" />
-
-        <!-- 오른쪽 위: 설정(톱니). 혼자 하기는 여기서 나갈 수 있다 -->
+        <!-- 오른쪽 위: 설정(톱니). 모든 모드에서 [화면 크기]·[항복/나가기]·[닫기] 3버튼을 제공한다 -->
         <ImageButton
             android:id="@+id/btnGameSettings"
             android:layout_width="36dp"

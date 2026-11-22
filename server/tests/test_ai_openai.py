@@ -29,7 +29,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
     def test_payload_assembly_and_min_output_tokens_guard(self) -> None:
         """reasoning.effort 매핑과 max_output_tokens >= 16 하한 보장을 검증한다."""
-        spec = self.catalog.get("openai/gpt-6.1-sol")
+        spec = self.catalog.get("openai/gpt-6-luna")
         self.assertIsNotNone(spec)
         assert spec is not None
 
@@ -41,7 +41,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             timeout_s=30.0,
         )
         payload = build_openai_payload(req, max_output_tokens=4)
-        self.assertEqual(payload["model"], "gpt-6.1-sol")
+        self.assertEqual(payload["model"], "gpt-6-luna")
         self.assertEqual(payload["instructions"], "You are a JSON agent.")
         self.assertEqual(payload["input"], "Return JSON.")
         self.assertEqual(payload["max_output_tokens"], MIN_OPENAI_OUTPUT_TOKENS)
