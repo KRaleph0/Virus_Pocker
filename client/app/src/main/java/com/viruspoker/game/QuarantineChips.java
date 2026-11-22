@@ -73,7 +73,7 @@ public final class QuarantineChips {
             return;
         }
 
-        int gapPx = Math.round(2.5f * density);
+        int gapPx = Math.round(3f * density);  // 칩마다 겹친 카드용 여유 칸(2dp)이 따로 있어 보이는 간격은 이보다 넓다
         if (twoRows && maxRowWidthDp > 0 && viruses.size() > 4) {
             bindTwoRows(row, p, viruses, chipWidthDp, chipHeightDp, maxRowWidthDp, density, gapPx);
             return;
@@ -325,15 +325,15 @@ public final class QuarantineChips {
             }
 
             if (count >= 2) {
-                // 배수는 그림을 가리지 않게 오른쪽 위 모서리에 걸친 작은 배지로
+                // 배수는 칩 안쪽 오른쪽 아래 모서리에 붙인다 (줄 밖으로 튀어나오지 않게)
                 textPaint.setTextScaleX(1f);
                 textPaint.clearShadowLayer();
                 textPaint.setTextSize(Math.max(6f * d, cardW * 0.34f));
                 String mul = "×" + count;
                 float tw = textPaint.measureText(mul);
                 float bh = textPaint.descent() - textPaint.ascent();
-                badge.set(rect.right - tw - 1.6f * d, rect.top - 2.5f * d,
-                        rect.right + 2.5f * d, rect.top - 2.5f * d + bh);
+                badge.set(rect.right - tw - 2.4f * d, rect.bottom - bh,
+                        rect.right, rect.bottom);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(count >= 3 ? DANGER_COLOR : 0xE60A101A);
                 canvas.drawRoundRect(badge, cornerR, cornerR, paint);

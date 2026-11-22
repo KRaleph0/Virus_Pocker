@@ -1623,7 +1623,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         SpannableStringBuilder info = new SpannableStringBuilder((isSpectator() ? "관전 · " : "") + "손패 " + me.handCount);
         FirewallBadge.append(this, info, me, myInfo.getTextSize());
         myInfo.setText(info);
-        QuarantineChips.bind(myQuarantine, me, 20, 28, 84);
+        // 줄 높이(29dp) 안에 위아래 여백이 남게 칩을 18×24로, 4종까지는 겹치지 않는 폭
+        QuarantineChips.bind(myQuarantine, me, 18, 24, 100);
         myDanger.setLevel(DangerMeter.levelOf(me));
 
         // 패배 직전 경고: 같은 종류 3장 / 7종 수집
