@@ -5,7 +5,7 @@
 | 번호 | 022 |
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 (실서버 반영 시 서버 재시작) |
-| 상태 | 요청 |
+| 상태 | 완료 |
 | 기준 문서 | `server/PROTOCOL.md`, `docs/requests/021-block15-final-polish-codex-sound-and-notices.md` |
 
 ---

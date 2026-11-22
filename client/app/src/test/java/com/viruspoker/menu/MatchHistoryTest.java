@@ -1,0 +1,108 @@
+package com.viruspoker.menu;
+
+import com.viruspoker.model.Virus;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class MatchHistoryTest {
+    @Test
+    public void missingRecentMatchesReturnsEmptyListSafely() throws Exception {
+        JSONObject oldServerAccount = new JSONObject("{\"guest\":false,\"nickname\":\"A\",\"games\":3,\"losses\":1}");
+        assertTrue(MatchHistory.parseAccount(oldServerAccount).isEmpty());
+        assertTrue(MatchHistory.parseAccount(null).isEmpty());
+    }
+
+    @Test
+    public void parsesMatchRecordLethalVirusAndBadges() throws Exception {
+        String raw = "{"
+                + "\"guest\":false,"
+                + "\"recent_matches\":[{"
+                + "  \"match_id\":\"m1\","
+                + "  \"played_at\":1795353600,"
+                + "  \"duration_s\":200,"
+                + "  \"room_name\":\"테스트방\","
+                + "  \"num_players\":4,"
+                + "  \"turns\":14,"
+                + "  \"exploits\":true,"
+                + "  \"my_seat\":0,"
+                + "  \"won\":true,"
+                + "  \"loser_seat\":1,"
+                + "  \"loss_reason\":\"SAME_VIRUS\","
+                + "  \"participants\":["
+                + "    {\"seat\":0,\"nickname\":\"나\",\"kind\":\"human\",\"npc_id\":null,\"npc_trait\":null,\"left_bot\":false,\"hand_count\":4,\"quarantine\":{},\"awards\":[]},"
+                + "    {\"seat\":1,\"nickname\":\"바이트\",\"kind\":\"npc\",\"npc_id\":\"byte\",\"npc_trait\":\"허풍쟁이\",\"left_bot\":false,\"hand_count\":2,\"quarantine\":{\"ILOVEYOU\":4,\"UNKNOWN\":2},\"awards\":[\"오늘의 사기꾼\"]}"
+                + "  ]"
+                + "}]}";
+        List<MatchHistory.Record> list = MatchHistory.parseAccount(new JSONObject(raw));
+        assertEquals(1, list.size());
+        MatchHistory.Record r = list.get(0);
+        assertTrue(r.won);
+        assertEquals("NPC 대전 · 4인", r.modeLabel());
+        assertEquals("3분 20초", r.durationLabel());
+        assertEquals(Virus.ILOVEYOU, r.lethalVirus());
+        assertEquals("같은 바이러스 4장 (ILOVEYOU)", r.detailedLossReason());
+        assertEquals("4장", r.shortLossReason());
+
+        MatchHistory.Participant npc = r.loser();
+        assertNotNull(npc);
+        assertTrue(npc.npc);
+        assertEquals("byte", npc.npcId);
+        assertEquals(1, npc.awards.size());
+        assertEquals(Integer.valueOf(4), npc.quarantine.get(Virus.ILOVEYOU));
+        assertEquals(1, npc.quarantine.size());  // UNKNOWN 바이러스는 무시
+
+        List<MatchHistory.Badge> badges = r.casualBadges();
+        assertEquals(2, badges.size());
+        assertEquals("EX", badges.get(0).label);
+        assertEquals("무감염", badges.get(1).label);
+    }
+
+    @Test
+    public void closeCallBadgeAndOnlineModeLabel() throws Exception {
+        String raw = "{"
+                + "\"recent_matches\":[{"
+                + "  \"match_id\":\"m2\","
+                + "  \"played_at\":1795353600,"
+                + "  \"duration_s\":45,"
+                + "  \"num_players\":2,"
+                + "  \"turns\":9,"
+                + "  \"exploits\":false,"
+                + "  \"my_seat\":0,"
+                + "  \"won\":true,"
+                + "  \"loser_seat\":1,"
+                + "  \"loss_reason\":\"SURRENDER\","
+                + "  \"participants\":["
+                + "    {\"seat\":0,\"nickname\":\"A\",\"kind\":\"human\",\"hand_count\":3,\"quarantine\":{\"MEMZ\":3}},"
+                + "    {\"seat\":1,\"nickname\":\"B\",\"kind\":\"human\",\"hand_count\":5,\"quarantine\":{}}"
+                + "  ]"
+                + "}]}";
+        MatchHistory.Record r = MatchHistory.parseAccount(new JSONObject(raw)).get(0);
+        assertEquals("온라인 · 2인", r.modeLabel());
+        assertEquals("45초", r.durationLabel());
+        assertNull(r.lethalVirus());
+        assertFalse(r.exploits);
+        assertEquals("항복", r.shortLossReason());
+        List<MatchHistory.Badge> badges = r.casualBadges();
+        assertEquals(1, badges.size());
+        assertEquals("아슬아슬", badges.get(0).label);
+    }
+
+    @Test
+    public void relativeTimeFormatsKoreanRanges() {
+        long base = 1_800_000_000L;
+        assertEquals("방금 전", MatchHistory.relativeTime(base - 30, base));
+        assertEquals("15분 전", MatchHistory.relativeTime(base - 15 * 60, base));
+        assertEquals("4시간 전", MatchHistory.relativeTime(base - 4 * 3600, base));
+        assertEquals("어제", MatchHistory.relativeTime(base - 25 * 3600, base));
+        assertEquals("3일 전", MatchHistory.relativeTime(base - 3 * 86400, base));
+    }
+}

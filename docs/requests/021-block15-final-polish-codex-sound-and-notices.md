@@ -5,7 +5,7 @@
 | 번호 | 021 |
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 요청 |
+| 상태 | 완료 |
 | 기준 문서 | `docs/requests/019-block14-spectator-settings-thinking-sync-and-pov.md`, `docs/requests/020-codex-npc-tab.md` |
 
 ---

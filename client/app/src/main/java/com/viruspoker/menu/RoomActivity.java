@@ -65,8 +65,10 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private TextView lastResultSummary;
     private TextView lastResultAction;
     private TextView message;
+    private NoticeBanner notice;
     private Button btnPublic;
     private Button btnExploits;
+    private Button btnCodex;
     private Button btnStart;
     private Button btnRole;
     private View spectatorButton;
@@ -79,14 +81,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     private boolean showingSpectators;
     private boolean reopenNpcAfterWallet;
     private RoomInfo room;
-    private String activeFeedback = "";
-    private long feedbackUntilMs;
     private final RoomAiConnectionState roomConnection = new RoomAiConnectionState();
-    private final Runnable clearFeedback = () -> {
-        activeFeedback = "";
-        feedbackUntilMs = 0L;
-        if (room != null) renderHint();
-    };
     private final Runnable connectionTimeout = () -> {
         roomConnection.reset();
         reportConnectionError(getString(R.string.room_npc_check_error));
@@ -134,8 +129,10 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
                 com.viruspoker.ai.result.AiResultActivity.open(this);
         });
         message = findViewById(R.id.message);
+        notice = new NoticeBanner(message);
         btnPublic = findViewById(R.id.btnPublic);
         btnExploits = findViewById(R.id.btnExploits);
+        btnCodex = findViewById(R.id.btnCodex);
         btnStart = findViewById(R.id.btnStart);
         btnRole = findViewById(R.id.btnRole);
         spectatorButton = findViewById(R.id.spectatorButton);
@@ -151,6 +148,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         MenuUi.button(roomCode, PixelUi.Tone.GOLD);
         MenuUi.button(btnPublic, PixelUi.Tone.WHITE);
         MenuUi.button(btnExploits, PixelUi.Tone.PURPLE);
+        MenuUi.button(btnCodex, PixelUi.Tone.TEAL);
         MenuUi.button(btnStart, PixelUi.Tone.BLUE);
         MenuUi.button(btnRole, PixelUi.Tone.WHITE);
         MenuUi.button(findViewById(R.id.btnNpcSettings), PixelUi.Tone.WHITE);
@@ -176,6 +174,8 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         roomCode.setOnClickListener(v -> copyCode());
         btnPublic.setOnClickListener(v -> togglePublic());
         btnExploits.setOnClickListener(v -> toggleExploits());
+        btnCodex.setOnClickListener(v -> startActivity(new Intent(this, CardCodexActivity.class)
+                .putExtra(CardCodexActivity.EXTRA_FROM_ROOM, true)));
         btnStart.setOnClickListener(v -> send(simple("start_game")));
         findViewById(R.id.btnLeave).setOnClickListener(v -> leave());
         findViewById(R.id.btnNpcSettings).setOnClickListener(v -> openNpcSettings());
@@ -223,7 +223,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         if (aiConn != null) aiConn.wallet.removeListener(this);
         conn.removeListener(this);
         handler.removeCallbacks(connectionTimeout);
-        handler.removeCallbacks(clearFeedback);
+        notice.destroy();
         roomConnection.reset();
         handler.removeCallbacks(countdown);
         super.onStop();
@@ -374,21 +374,17 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
         boolean online = conn.state() == ServerConnection.State.CONNECTED;
         boolean host = room.host.equals(conn.myId());
         if (room.playing) {
-            message.setText("게임 진행 중 · 관전자는 좌석을 차지하지 않습니다");
+            notice.showPersistent("게임 진행 중 · 관전자는 좌석을 차지하지 않습니다");
             return;
         }
         if (!online) {
-            message.setText("연결을 복구하면 대기실을 다시 사용할 수 있습니다");
+            notice.showPersistent("연결을 복구하면 대기실을 다시 사용할 수 있습니다");
             return;
         }
-        if (!TextUtils.isEmpty(activeFeedback) && SystemClock.elapsedRealtime() < feedbackUntilMs) {
-            message.setText(activeFeedback);
-            return;
-        }
-        activeFeedback = "";
-        if (!host) message.setText("방장이 게임을 시작하기를 기다리는 중…");
-        else if (aiRoom.playerCount() < 2) message.setText("플레이어와 NPC를 합쳐 2명부터 시작할 수 있습니다");
-        else message.setText("");
+        if (notice.isTransientActive()) return;
+        if (!host) notice.showPersistent("방장이 게임을 시작하기를 기다리는 중…");
+        else if (aiRoom.playerCount() < 2) notice.showPersistent("플레이어와 NPC를 합쳐 2명부터 시작할 수 있습니다");
+        else notice.clear();
     }
 
     private void openNpcSettings() {
@@ -579,16 +575,11 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
     }
 
     private void say(String text) {
-        handler.removeCallbacks(clearFeedback);
         if (TextUtils.isEmpty(text)) {
-            activeFeedback = "";
-            feedbackUntilMs = 0L;
+            notice.clear();
             renderHint();
             return;
         }
-        activeFeedback = text;
-        feedbackUntilMs = SystemClock.elapsedRealtime() + FEEDBACK_DURATION_MS;
-        message.setText(text);
-        handler.postDelayed(clearFeedback, FEEDBACK_DURATION_MS);
+        notice.show(text, FEEDBACK_DURATION_MS, this::renderHint);
     }
 }

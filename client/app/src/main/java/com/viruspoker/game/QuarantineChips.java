@@ -15,7 +15,9 @@ import com.viruspoker.model.GameView;
 import com.viruspoker.model.Virus;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 격리소 카드를 5:7 비율의 미니 바이러스 카드 스택으로 표시한다.
@@ -49,6 +51,17 @@ public final class QuarantineChips {
      */
     public static void bind(LinearLayout row, GameView.PlayerView p,
             int chipWidthDp, int chipHeightDp, int maxRowWidthDp, boolean twoRows) {
+        Map<Virus, Integer> counts = new EnumMap<>(Virus.class);
+        for (Virus v : Virus.values()) {
+            int c = p.countOf(v);
+            if (c > 0) counts.put(v, c);
+        }
+        bindCounts(row, counts, chipWidthDp, chipHeightDp, maxRowWidthDp, twoRows);
+    }
+
+    /** 바이러스 종류별 매수 맵으로 5:7 미니 바이러스 카드 스택을 바인딩한다 (인게임·전적 상세 공용). */
+    public static void bindCounts(LinearLayout row, Map<Virus, Integer> counts,
+            int chipWidthDp, int chipHeightDp, int maxRowWidthDp, boolean twoRows) {
         Context context = row.getContext();
         row.setOrientation(LinearLayout.HORIZONTAL);
         float density = context.getResources().getDisplayMetrics().density;
@@ -64,8 +77,11 @@ public final class QuarantineChips {
         row.setMinimumHeight(slotH);
 
         List<Virus> viruses = new ArrayList<>();
-        for (Virus v : Virus.values()) {
-            if (p.countOf(v) > 0) viruses.add(v);
+        if (counts != null) {
+            for (Virus v : Virus.values()) {
+                Integer c = counts.get(v);
+                if (c != null && c > 0) viruses.add(v);
+            }
         }
 
         if (viruses.isEmpty()) {
@@ -75,7 +91,7 @@ public final class QuarantineChips {
 
         int gapPx = Math.round(3f * density);  // 칩마다 겹친 카드용 여유 칸(2dp)이 따로 있어 보이는 간격은 이보다 넓다
         if (twoRows && maxRowWidthDp > 0 && viruses.size() > 4) {
-            bindTwoRows(row, p, viruses, chipWidthDp, chipHeightDp, maxRowWidthDp, density, gapPx);
+            bindTwoRows(row, counts, viruses, chipWidthDp, chipHeightDp, maxRowWidthDp, density, gapPx);
             return;
         }
         int minVisiblePx = Math.round(6f * density);
@@ -86,7 +102,8 @@ public final class QuarantineChips {
 
         for (int i = 0; i < viruses.size(); i++) {
             Virus v = viruses.get(i);
-            int count = p.countOf(v);
+            Integer c = counts.get(v);
+            int count = c == null ? 0 : c;
             MiniQuarantineCardView card = new MiniQuarantineCardView(
                     context, v, count, slotW, slotH, cardW, cardH, reservePx);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotW, slotH);
@@ -96,7 +113,7 @@ public final class QuarantineChips {
     }
 
     /** 5종 이상: 위 줄에 절반(올림), 아래 줄에 나머지. 한 줄 폭에 겹침 없이 들어가게 카드 크기를 맞춘다. */
-    private static void bindTwoRows(LinearLayout row, GameView.PlayerView p, List<Virus> viruses,
+    private static void bindTwoRows(LinearLayout row, Map<Virus, Integer> counts, List<Virus> viruses,
             int chipWidthDp, int chipHeightDp, int maxRowWidthDp, float density, int gapPx) {
         Context context = row.getContext();
         row.setOrientation(LinearLayout.VERTICAL);
@@ -115,9 +132,10 @@ public final class QuarantineChips {
             line.setClipToPadding(false);
             for (int i = r * cols; i < Math.min(viruses.size(), (r + 1) * cols); i++) {
                 Virus v = viruses.get(i);
+                Integer c = counts.get(v);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotW, slotH);
                 if (i > r * cols) lp.setMargins(gapPx, 0, 0, 0);
-                line.addView(new MiniQuarantineCardView(context, v, p.countOf(v),
+                line.addView(new MiniQuarantineCardView(context, v, c == null ? 0 : c,
                         slotW, slotH, cardW, cardH, reservePx), lp);
             }
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(

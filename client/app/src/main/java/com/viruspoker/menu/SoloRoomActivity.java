@@ -45,6 +45,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
     private GameOverlay overlay;
     private TextView note;
     private TextView message;
+    private NoticeBanner notice;
     private TextView connStatus;
     private int bots = 1;
     private boolean exploits = true;
@@ -64,6 +65,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         ((LinearLayout) findViewById(R.id.infoRow)).setGravity(Gravity.CENTER);
         note.setGravity(Gravity.CENTER);
         message = findViewById(R.id.message);
+        notice = new NoticeBanner(message);
         connStatus = findViewById(R.id.connStatus);
 
         // 화면은 온라인 대기실과 같은 레이아웃을 쓴다. 기기 안에서 도는 판이라 방 코드·공개 설정은 숨긴다.
@@ -75,13 +77,17 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         off(R.id.btnRole, "관전자로 전환", PixelUi.Tone.WHITE);
         findViewById(R.id.spectatorButton).setVisibility(View.GONE);
         ((Button) findViewById(R.id.btnNpcSettings)).setText("NPC와 대전");
+        Button btnCodex = findViewById(R.id.btnCodex);
         MenuUi.button(btnExploits, PixelUi.Tone.PURPLE);
+        MenuUi.button(btnCodex, PixelUi.Tone.TEAL);
         MenuUi.button(btnStart, PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnNpcSettings), PixelUi.Tone.BLUE);
         MenuUi.button(findViewById(R.id.btnLeave), PixelUi.Tone.RED);
 
         findViewById(R.id.btnLeave).setOnClickListener(v -> finish());
         findViewById(R.id.btnNpcSettings).setOnClickListener(v -> confirmAiRoom());
+        btnCodex.setOnClickListener(v -> startActivity(new Intent(this, CardCodexActivity.class)
+                .putExtra(CardCodexActivity.EXTRA_FROM_ROOM, true)));
         btnExploits.setOnClickListener(v -> {
             exploits = !exploits;
             render();
@@ -112,6 +118,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
     @Override
     protected void onStop() {
         handler.removeCallbacks(connectTimeout);
+        notice.destroy();
         conn.removeListener(this);
         super.onStop();
     }
@@ -126,7 +133,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         if ("room".equals(type)) openRoom();
         else if ("error".equals(type)) {
             hideLoading();
-            message.setText(msg.optString("message"));
+            say(msg.optString("message"));
         }
     }
 
@@ -142,7 +149,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
     private void createAiRoom() {
         try {
             if (conn.send(Protocol.simple("create_room"))) showLoading();
-            else message.setText("NPC 대전은 서버 연결이 필요합니다");
+            else say("NPC 대전은 서버 연결이 필요합니다");
         } catch (JSONException ignored) {
             // 문자열 값만 넣으므로 실패하지 않는다.
         }
@@ -163,7 +170,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
 
     private void onConnectTimeout() {
         hideLoading();
-        message.setText("서버 응답이 없습니다. 잠시 후 다시 시도하세요");
+        say("서버 응답이 없습니다. 잠시 후 다시 시도하세요");
     }
 
     private void hideLoading() {
@@ -190,7 +197,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
         btnExploits.setText(exploits ? "익스플로잇 켬" : "익스플로잇 끔");
         btnStart.setEnabled(bots > 0);
         note.setText("좌석 " + (bots + 1) + "/" + MAX_PLAYERS + " · 기기 내 규칙 봇 대전 · 봇을 누르면 제외됩니다");
-        message.setText(bots > 0 ? "" : "봇을 1명 이상 추가하면 시작할 수 있습니다");
+        renderHint();
 
         seatRow.removeAllViews();
         seatRow.addView(MenuUi.seatCard(this, conn.nickname(), "나", "준비됨", 0xFF69F0AE, PixelUi.SeatTone.ACTIVE, 1f));
@@ -210,6 +217,16 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
             });
             seatRow.addView(card);
         }
+    }
+
+    private void say(String text) {
+        notice.show(text, NoticeBanner.SHORT_MS, this::renderHint);
+    }
+
+    private void renderHint() {
+        if (notice.isTransientActive()) return;
+        if (bots <= 0) notice.showPersistent("봇을 1명 이상 추가하면 시작할 수 있습니다");
+        else notice.clear();
     }
 
     private TextView text(String s, float sp, int color) {

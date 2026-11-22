@@ -46,8 +46,8 @@ android {
             val debugUrl = providers.gradleProperty("vpServerUrl").getOrElse("wss://poker.dreamlens.cc/ws")
             if (debugUrl != "wss://poker.dreamlens.cc/ws") {
                 // 로컬 검증 앱은 운영 접속용 앱의 세션·지갑과 저장 공간을 공유하지 않는다.
+                // 화면 표기(app_name)는 운영 앱과 동일하게 "바이러스 포커"를 유지한다.
                 applicationIdSuffix = ".local"
-                resValue("string", "app_name", "바이러스 포커 · 로컬")
             }
             require(debugUrl.matches(Regex("wss?://[A-Za-z0-9.:/_-]+"))) { "올바른 WebSocket 주소가 필요합니다" }
             buildConfigField("String", "SERVER_URL", "\"$debugUrl\"")

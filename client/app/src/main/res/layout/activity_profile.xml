@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 프로필: 아바타·닉네임·계정, 닉네임 변경, 전적, 로그아웃(또는 로그인 안내). 16:9 안전영역 -->
+<!-- 프로필: 좌(아바타·닉네임·누적 전적) + 우(최근 5판 OP.GG 스타일 전적 카드). 16:9 안전영역 · 보통(1.0x) 고정 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -11,7 +11,10 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:background="@color/table"
-        android:padding="14dp"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="16:9"
         app:layout_constraintEnd_toEndOf="parent"
@@ -23,7 +26,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
-            android:padding="6dp"
+            android:paddingStart="6dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp"
             android:text="◀ 로비"
             android:textColor="@color/text_dim"
             android:textSize="14sp"
@@ -36,125 +42,235 @@
             android:layout_height="wrap_content"
             android:text="프로필"
             android:textColor="@color/text"
-            android:textSize="20sp"
+            android:textSize="18sp"
             app:layout_constraintBottom_toBottomOf="@id/btnBack"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="@id/btnBack" />
 
+        <!-- 좌·우 2분할 본문 -->
         <LinearLayout
-            android:id="@+id/panel"
-            style="@style/MenuPanel"
-            android:layout_width="560dp"
+            android:id="@+id/bodyRow"
+            android:layout_width="0dp"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal"
             app:layout_constraintBottom_toTopOf="@id/message"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/btnBack">
 
-            <!-- 아바타 + 닉네임 + 계정 종류 -->
+            <!-- 좌측(40%): 내 프로필 · 닉네임 변경 · 누적 전적 -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:id="@+id/panel"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.40"
+                android:orientation="vertical"
+                android:padding="12dp">
 
-                <TextView
-                    android:id="@+id/avatar"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:gravity="center"
-                    android:textColor="#FF0B1014"
-                    android:textSize="24sp" />
-
+                <!-- 아바타 + 닉네임 + 계정 버튼 -->
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/text"
+                        android:id="@+id/avatar"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:gravity="center"
+                        android:textColor="#FF0B1014"
                         android:textSize="20sp" />
 
-                    <TextView
-                        android:id="@+id/accountType"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp" />
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/text"
+                            android:textSize="16sp" />
+
+                        <TextView
+                            android:id="@+id/accountType"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnAccount"
+                        style="@style/MenuButton"
+                        android:layout_margin="0dp"
+                        android:minWidth="0dp"
+                        android:minHeight="34dp"
+                        android:paddingStart="10dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="4dp"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
-                <Button
-                    android:id="@+id/btnAccount"
-                    style="@style/MenuButton" />
+                <TextView
+                    style="@style/MenuLabel"
+                    android:layout_marginTop="10dp"
+                    android:text="닉네임"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/nickname"
+                        style="@style/MenuInput"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:hint="1~12자"
+                        android:imeOptions="actionDone"
+                        android:inputType="text"
+                        android:maxLength="12"
+                        android:paddingStart="8dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="4dp"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnNickname"
+                        style="@style/MenuButton"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginTop="0dp"
+                        android:layout_marginEnd="0dp"
+                        android:layout_marginBottom="0dp"
+                        android:minWidth="0dp"
+                        android:minHeight="36dp"
+                        android:paddingStart="12dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="4dp"
+                        android:text="변경"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/MenuLabel"
+                    android:layout_marginTop="10dp"
+                    android:text="누적 전적"
+                    android:textSize="11sp" />
+
+                <!-- 판 수 / 승률 / 패배 -->
+                <LinearLayout
+                    android:id="@+id/statsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal" />
+
+                <TextView
+                    android:id="@+id/statsDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <TextView
-                style="@style/MenuLabel"
-                android:layout_marginTop="12dp"
-                android:text="닉네임" />
-
+            <!-- 우측(60%): 최근 5판 전적 카드 목록 -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:id="@+id/historyPanel"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
+                android:layout_weight="0.60"
+                android:orientation="vertical"
+                android:padding="10dp">
 
-                <EditText
-                    android:id="@+id/nickname"
-                    style="@style/MenuInput"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/historyTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:includeFontPadding="false"
+                        android:text="최근 5판 전적"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/historySummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/historyScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="6dp"
                     android:layout_weight="1"
-                    android:hint="1~12자"
-                    android:imeOptions="actionDone"
-                    android:inputType="text"
-                    android:maxLength="12" />
+                    android:fillViewport="true"
+                    android:scrollbars="none">
 
-                <Button
-                    android:id="@+id/btnNickname"
-                    style="@style/MenuButton"
-                    android:text="변경" />
+                    <LinearLayout
+                        android:id="@+id/historyList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="vertical" />
+                </ScrollView>
             </LinearLayout>
-
-            <TextView
-                style="@style/MenuLabel"
-                android:layout_marginTop="12dp"
-                android:text="전적" />
-
-            <!-- 판 수 / 패배 / 패배율 -->
-            <LinearLayout
-                android:id="@+id/statsRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal" />
-
-            <TextView
-                android:id="@+id/statsDetail"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:lineSpacingExtra="3dp"
-                android:textColor="@color/text_dim"
-                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/message"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
-            android:minHeight="20dp"
+            android:minHeight="18dp"
             android:textColor="@color/hint"
-            android:textSize="13sp"
+            android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent" />
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- 경기 상세 모달 오버레이 (16:9 안전 영역 정합) -->
+    <FrameLayout
+        android:id="@+id/detailOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/safeArea"
+        app:layout_constraintEnd_toEndOf="@id/safeArea"
+        app:layout_constraintStart_toStartOf="@id/safeArea"
+        app:layout_constraintTop_toTopOf="@id/safeArea" />
 </androidx.constraintlayout.widget.ConstraintLayout>

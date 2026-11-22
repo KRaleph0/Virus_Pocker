@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Bundle;
 
@@ -52,10 +53,24 @@ public final class Bgm {
         Context app = context.getApplicationContext();
         int res = resOf(name);
         if (res == 0) return;  // 모르는 곡
-        MediaPlayer mp = MediaPlayer.create(app, res, new AudioAttributes.Builder()
+        AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build(), 0);
+                .build();
+        AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        int sessionId = am != null ? am.generateAudioSessionId() : AudioManager.ERROR;
+        MediaPlayer mp = null;
+        if (sessionId != AudioManager.ERROR && sessionId > 0) {
+            try {
+                mp = MediaPlayer.create(app, res, attrs, sessionId);
+            } catch (RuntimeException ignored) {
+                mp = null;
+            }
+        }
+        if (mp == null) {
+            mp = MediaPlayer.create(app, res);
+            if (mp != null) mp.setAudioAttributes(attrs);
+        }
         if (mp == null) return;
         mp.setLooping(true);
         current = name;

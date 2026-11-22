@@ -7,6 +7,10 @@ import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 
+import com.viruspoker.ai.codex.AiCodexActivity;
+import com.viruspoker.ai.codex.NpcCodexActivity;
+import com.viruspoker.ai.result.AiResultActivity;
+import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.game.GameActivity;
 import com.viruspoker.game.GameOverlay;
 import com.viruspoker.game.PixelUi;
@@ -55,9 +59,32 @@ public final class UiScale implements Application.ActivityLifecycleCallbacks {
         return size == Size.LARGE ? GAME_LARGE_FACTOR : size.factor;
     }
 
-    /** Activity 성격(고정 16:9 테이블 여부)에 맞는 실효 배율을 돌려준다. */
+    /** Activity 성격에 맞는 실효 배율을 돌려준다. */
+    public static float factorForClass(Class<?> activityClass, Size size) {
+        Size resolved = size == null ? Size.NORMAL : size;
+        if (activityClass == null) return resolved.factor;
+        // 도감 화면은 가독성을 위해 항상 크게(1.15x) 고정
+        if (CardCodexActivity.class.isAssignableFrom(activityClass)
+                || NpcCodexActivity.class.isAssignableFrom(activityClass)) {
+            return Size.LARGE.factor;
+        }
+        // 톱니바퀴 설정이 없는 고밀도 보조 화면은 비율 유지·잘림 방지를 위해 항상 보통(1.0x) 고정
+        if (ProfileActivity.class.isAssignableFrom(activityClass)
+                || AiSettingsActivity.class.isAssignableFrom(activityClass)
+                || AiCodexActivity.class.isAssignableFrom(activityClass)
+                || AiResultActivity.class.isAssignableFrom(activityClass)
+                || CreditsActivity.class.isAssignableFrom(activityClass)) {
+            return Size.NORMAL.factor;
+        }
+        if (GameActivity.class.isAssignableFrom(activityClass)) {
+            return gameFactorFor(resolved);
+        }
+        return resolved.factor;
+    }
+
+    /** Activity 성격(도감·보조 화면 고정, 고정 16:9 인게임 테이블 여부)에 맞는 실효 배율을 돌려준다. */
     static float effectiveFactor(Activity activity, Size size) {
-        return activity instanceof GameActivity ? gameFactorFor(size) : size.factor;
+        return factorForClass(activity == null ? null : activity.getClass(), size);
     }
 
     /** 메인·인게임 설정 톱니바퀴에서 공용으로 띄우는 화면 크기 선택 창. */

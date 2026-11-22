@@ -41,6 +41,7 @@ public class OnlineActivity extends AppCompatActivity implements ServerConnectio
     private View codeRow;
     private TextView connStatus;
     private TextView message;
+    private NoticeBanner notice;
     private LinearLayout roomList;
     private GameOverlay overlay;
     private boolean openingRoom;  // room 메시지가 연달아 와도 대기실은 한 번만 연다
@@ -65,6 +66,7 @@ public class OnlineActivity extends AppCompatActivity implements ServerConnectio
         codeRow = findViewById(R.id.codeRow);
         connStatus = findViewById(R.id.connStatus);
         message = findViewById(R.id.message);
+        notice = new NoticeBanner(message);
         roomList = findViewById(R.id.roomList);
         overlay = findViewById(R.id.overlay);
 
@@ -100,6 +102,7 @@ public class OnlineActivity extends AppCompatActivity implements ServerConnectio
     protected void onStart() {
         super.onStart();
         openingRoom = false;
+        notice.clear();
         conn.addListener(this);
         MenuUi.showConnection(connStatus, conn);
         if (conn.lastRoom() != null) {
@@ -114,6 +117,7 @@ public class OnlineActivity extends AppCompatActivity implements ServerConnectio
     protected void onStop() {
         conn.removeListener(this);
         handler.removeCallbacks(autoRefresh);
+        notice.destroy();
         super.onStop();
     }
 
@@ -211,7 +215,7 @@ public class OnlineActivity extends AppCompatActivity implements ServerConnectio
     }
 
     private void say(String text) {
-        message.setText(text);
+        notice.show(text, NoticeBanner.SHORT_MS);
     }
 
     // ---- 공개방 목록 ----

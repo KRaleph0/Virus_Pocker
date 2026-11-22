@@ -9,15 +9,17 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 LOSS_REASONS = ("SAME_VIRUS", "HIGHLANDER", "NO_CARDS")
 LOGIN_TOKEN_TTL_S = 30 * 24 * 60 * 60
+RECENT_MATCH_LIMIT = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -39,6 +41,28 @@ CREATE TABLE IF NOT EXISTS stats (
     loss_highlander  INTEGER NOT NULL DEFAULT 0,
     loss_no_cards    INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS matches (
+    id                TEXT PRIMARY KEY,
+    played_at         INTEGER NOT NULL,
+    duration_s        INTEGER NOT NULL DEFAULT 0,
+    room_name         TEXT NOT NULL DEFAULT '',
+    num_players       INTEGER NOT NULL,
+    turns             INTEGER NOT NULL DEFAULT 0,
+    exploits_enabled  INTEGER NOT NULL DEFAULT 1,
+    loser_seat        INTEGER NOT NULL,
+    loss_reason       TEXT NOT NULL,
+    participants_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_matches (
+    account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    match_id    TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    seat        INTEGER NOT NULL,
+    lost        INTEGER NOT NULL,
+    played_at   INTEGER NOT NULL,
+    PRIMARY KEY (account_id, match_id)
+);
+CREATE INDEX IF NOT EXISTS idx_account_matches_recent
+    ON account_matches (account_id, played_at DESC, match_id DESC);
 """
 
 
@@ -49,6 +73,7 @@ class Account:
     games: int = 0
     losses: int = 0
     loss_reasons: dict[str, int] = field(default_factory=dict)
+    recent_matches: list[dict[str, Any]] = field(default_factory=list)
 
     def profile(self) -> dict:
         """클라이언트에 보내는 공개 프로필 (본인에게만)."""
@@ -58,6 +83,7 @@ class Account:
             "games": self.games,
             "losses": self.losses,
             "loss_reasons": dict(self.loss_reasons),
+            "recent_matches": list(self.recent_matches),
         }
 
 
@@ -124,14 +150,21 @@ class AccountStore:
             "FROM accounts a JOIN stats s ON s.account_id = a.id WHERE a.id = ?", (account_id,)).fetchone()
         if row is None:
             return None
-        return Account(row[0], row[1], row[2], row[3], dict(zip(LOSS_REASONS, row[4:7])))
+        return Account(row[0], row[1], row[2], row[3], dict(zip(LOSS_REASONS, row[4:7])),
+                       self._recent_matches(account_id))
 
     def set_nickname(self, account_id: str, nickname: str) -> None:
         self.db.execute("UPDATE accounts SET nickname = ? WHERE id = ?", (nickname, account_id))
         self.db.commit()
 
-    def record_game(self, account_ids: list[str], loser_id: str | None, reason: str | None) -> None:
-        """판 하나의 결과: 참가한 계정 모두 판 수 +1, 진 계정은 패배 +1 (사유별)."""
+    def record_game(
+        self,
+        account_ids: list[str],
+        loser_id: str | None,
+        reason: str | None,
+        match: dict[str, Any] | None = None,
+    ) -> None:
+        """판 하나의 결과: 참가한 계정 모두 판 수 +1, 진 계정은 패배 +1 (사유별), 최근 5판 상세 전적 갱신."""
         for account_id in set(account_ids):
             self.db.execute("UPDATE stats SET games = games + 1 WHERE account_id = ?", (account_id,))
         if loser_id is not None:
@@ -139,7 +172,86 @@ class AccountStore:
                       "NO_CARDS": "loss_no_cards"}.get(reason)
             extra = f", {column} = {column} + 1" if column else ""
             self.db.execute(f"UPDATE stats SET losses = losses + 1{extra} WHERE account_id = ?", (loser_id,))
+        if match is not None:
+            self._save_match(match)
         self.db.commit()
+
+    def _save_match(self, match: dict[str, Any]) -> None:
+        """경기 스냅샷을 저장하고 계정당 최근 RECENT_MATCH_LIMIT(5)판만 남긴다."""
+        seat_accounts: dict[int, str] = match.get("seat_accounts") or {}
+        if not seat_accounts:
+            return
+        played_at = int(self.clock())
+        match_id = secrets.token_hex(8)
+        participants = match.get("participants") or []
+        loser_seat = int(match.get("loser_seat", -1))
+        self.db.execute(
+            "INSERT INTO matches (id, played_at, duration_s, room_name, num_players, turns, "
+            "exploits_enabled, loser_seat, loss_reason, participants_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                match_id,
+                played_at,
+                max(0, int(match.get("duration_s", 0))),
+                str(match.get("room_name", "")),
+                int(match.get("num_players", len(participants))),
+                max(0, int(match.get("turns", 0))),
+                1 if match.get("exploits", True) else 0,
+                loser_seat,
+                str(match.get("loss_reason") or ""),
+                json.dumps(participants, ensure_ascii=False, separators=(",", ":")),
+            ),
+        )
+        seen_accounts: set[str] = set()
+        for seat, account_id in seat_accounts.items():
+            if not account_id or account_id in seen_accounts:
+                continue
+            seen_accounts.add(account_id)
+            self.db.execute(
+                "INSERT INTO account_matches (account_id, match_id, seat, lost, played_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (account_id, match_id, int(seat), 1 if int(seat) == loser_seat else 0, played_at),
+            )
+            self.db.execute(
+                "DELETE FROM account_matches WHERE account_id = ? AND rowid NOT IN ("
+                "SELECT rowid FROM account_matches WHERE account_id = ? "
+                "ORDER BY played_at DESC, rowid DESC LIMIT ?)",
+                (account_id, account_id, RECENT_MATCH_LIMIT),
+            )
+        self.db.execute(
+            "DELETE FROM matches WHERE id NOT IN (SELECT DISTINCT match_id FROM account_matches)"
+        )
+
+    def _recent_matches(self, account_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT m.id, m.played_at, m.duration_s, m.room_name, m.num_players, m.turns, "
+            "m.exploits_enabled, m.loser_seat, m.loss_reason, m.participants_json, am.seat, am.lost "
+            "FROM account_matches am JOIN matches m ON m.id = am.match_id "
+            "WHERE am.account_id = ? "
+            "ORDER BY am.played_at DESC, am.rowid DESC LIMIT ?",
+            (account_id, RECENT_MATCH_LIMIT),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                participants = json.loads(r[9])
+            except (TypeError, ValueError):
+                participants = []
+            out.append({
+                "match_id": r[0],
+                "played_at": r[1],
+                "duration_s": r[2],
+                "room_name": r[3],
+                "num_players": r[4],
+                "turns": r[5],
+                "exploits": bool(r[6]),
+                "my_seat": r[10],
+                "won": not bool(r[11]),
+                "loser_seat": r[7],
+                "loss_reason": r[8],
+                "participants": participants if isinstance(participants, list) else [],
+            })
+        return out
 
 
 def guest_profile(nickname: str) -> dict:

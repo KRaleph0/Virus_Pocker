@@ -1,7 +1,7 @@
 package com.viruspoker.menu;
 
-import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -16,35 +16,36 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.viruspoker.R;
-import com.viruspoker.ai.codex.NpcCodexActivity;
+import com.viruspoker.ai.codex.NpcCodexPanel;
 import com.viruspoker.game.CardView;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.model.Card;
 import com.viruspoker.model.Exploit;
 import com.viruspoker.model.Virus;
+import com.viruspoker.net.ServerConnection;
+
+import org.json.JSONObject;
 
 /**
- * 카드 · NPC 도감의 카드 쪽. 바이러스 8종과 익스플로잇 6종을 카드 모양으로 늘어놓고,
- * 고른 카드의 원래 이야기(테마 배경)와 게임 속 쓰임을 오른쪽에 보여 준다.
- * NPC 탭은 NPC 도감 화면을 같은 탭 머리줄로 열어 한 도감처럼 오간다 (CodexTabs).
+ * 카드 · NPC 통합 도감.
+ * [바이러스] · [익스플로잇] · [NPC] 세 탭을 단일 화면 안에서 0ms로 즉시 전환하며,
+ * 대기실에서 열었을 때({@link #EXTRA_FROM_ROOM})는 "◀ 대기실"로 복귀하고 게임 시작 시 자동으로 닫힌다.
  */
-public final class CardCodexActivity extends AppCompatActivity {
+public final class CardCodexActivity extends AppCompatActivity implements ServerConnection.Listener {
+    /** 대기실(온라인·혼자 하기)에서 도감을 열었을 때 true. */
+    public static final String EXTRA_FROM_ROOM = "from_room";
 
-    private boolean exploitTab;
-    private int selected;
+    private boolean fromRoom;
+    private ServerConnection conn;
+
+    private int currentTab = -1;
+    private int virusSelected;
+    private int exploitSelected;
+    private int lastGridWidthPx;
 
     private CodexTabs tabs;
-    /** NPC 탭: NPC 도감을 열고, 거기서 카드 탭을 고르면 그 탭으로, 로비를 고르면 같이 닫는다. */
-    private final androidx.activity.result.ActivityResultLauncher<Intent> npcLauncher = registerForActivityResult(
-            new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == CodexTabs.RESULT_LOBBY) {
-                    finish();
-                    return;
-                }
-                int tab = r.getData() != null ? r.getData().getIntExtra(CodexTabs.EXTRA_TAB, -1) : -1;
-                if (tab == CodexTabs.VIRUS || tab == CodexTabs.EXPLOIT) showTab(tab == CodexTabs.EXPLOIT);
-                else tabs.select(exploitTab ? CodexTabs.EXPLOIT : CodexTabs.VIRUS);
-            });
+    private LinearLayout cardBody;
+    private NpcCodexPanel npcPanel;
     private LinearLayout grid;
     private CardView[] gridCards = new CardView[0];
 
@@ -65,27 +66,78 @@ public final class CardCodexActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_npc_codex);  // 같은 16:9 안전 영역 틀을 쓴다
         MenuUi.fullscreen(this);
+
+        fromRoom = getIntent() != null && getIntent().getBooleanExtra(EXTRA_FROM_ROOM, false);
+        if (fromRoom) conn = ServerConnection.get(this);
+
         LinearLayout safeArea = findViewById(R.id.safeArea);
+        safeArea.setClipChildren(false);
+        safeArea.setClipToPadding(false);
+
         safeArea.addView(buildHeader(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        bodyLp.topMargin = dp(8);
-        safeArea.addView(body, bodyLp);
+        FrameLayout bodyHost = new FrameLayout(this);
+        bodyHost.setClipChildren(false);
+        bodyHost.setClipToPadding(false);
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        hostLp.topMargin = dp(6);
+        safeArea.addView(bodyHost, hostLp);
+
+        cardBody = new LinearLayout(this);
+        cardBody.setOrientation(LinearLayout.HORIZONTAL);
+        cardBody.setClipChildren(false);
+        cardBody.setClipToPadding(false);
 
         grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setGravity(Gravity.CENTER);
-        body.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+        grid.setPadding(dp(4), dp(12), dp(4), dp(8));
+        grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int w = r - l;
+            if (w > 0 && w != lastGridWidthPx && currentTab != CodexTabs.NPC) {
+                lastGridWidthPx = w;
+                buildGrid();
+                renderCards(false);
+            }
+        });
+        cardBody.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
 
         View detail = buildDetail();
         LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.54f);
         detailLp.leftMargin = dp(8);
-        body.addView(detail, detailLp);
+        cardBody.addView(detail, detailLp);
 
-        showTab(false);
+        bodyHost.addView(cardBody, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        npcPanel = new NpcCodexPanel(this);
+        npcPanel.setVisibility(View.GONE);
+        bodyHost.addView(npcPanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        showTab(CodexTabs.VIRUS);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (fromRoom && conn != null) {
+            conn.addListener(this);
+            JSONObject last = conn.lastRoom();
+            if (last != null && "PLAYING".equals(last.optString("state"))) {
+                finish();
+            }
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (fromRoom && conn != null) conn.removeListener(this);
+        super.onStop();
     }
 
     @Override
@@ -100,88 +152,131 @@ public final class CardCodexActivity extends AppCompatActivity {
         if (hasFocus) MenuUi.fullscreen(this);
     }
 
-    // ---- 머리줄: ◀ 로비 · 제목 · [바이러스][익스플로잇][NPC] ----
+    @Override
+    public void onMessage(String type, JSONObject msg) {
+        if (!fromRoom) return;
+        if ("left_room".equals(type) || ("room".equals(type) && "PLAYING".equals(msg.optString("state")))) {
+            finish();
+        }
+    }
+
+    // ---- 머리줄: ◀ 로비(또는 ◀ 대기실) · 제목 · [바이러스][익스플로잇][NPC] ----
 
     private View buildHeader() {
-        FrameLayout header = new FrameLayout(this);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         header.setMinimumHeight(dp(34));
 
         TextView back = new TextView(this);
-        back.setText("◀ 로비");
+        back.setText(fromRoom ? "◀ 대기실" : "◀ 로비");
         back.setTextColor(ContextCompat.getColor(this, R.color.text_dim));
         back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         back.setPadding(dp(6), dp(4), dp(8), dp(4));
+        TypedValue ripple = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+            back.setBackgroundResource(ripple.resourceId);
+        }
+        back.setClickable(true);
+        back.setFocusable(true);
         back.setOnClickListener(v -> finish());
-        header.addView(back, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
+        header.addView(back, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView title = new TextView(this);
         title.setText(R.string.main_menu_card_codex);
         title.setTextColor(ContextCompat.getColor(this, R.color.text));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setGravity(Gravity.CENTER);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         title.setIncludeFontPadding(false);
         PixelUi.boldText(title);
-        header.addView(title, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.leftMargin = dp(6);
+        titleLp.rightMargin = dp(6);
+        header.addView(title, titleLp);
 
-        tabs = new CodexTabs(this, CodexTabs.VIRUS, tab -> {
-            if (tab == CodexTabs.NPC) {
-                tabs.select(CodexTabs.NPC);
-                npcLauncher.launch(new Intent(this, NpcCodexActivity.class));
-                overridePendingTransition(0, 0);  // 탭을 바꾸는 것처럼 바로 넘어간다
-            } else {
-                showTab(tab == CodexTabs.EXPLOIT);
-            }
-        });
-        header.addView(tabs, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
+        tabs = new CodexTabs(this, CodexTabs.VIRUS, this::showTab);
+        header.addView(tabs, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return header;
     }
 
-    private void showTab(boolean exploits) {
-        exploitTab = exploits;
-        selected = 0;
-        tabs.select(exploits ? CodexTabs.EXPLOIT : CodexTabs.VIRUS);
+    private void showTab(int tab) {
+        if (tab == currentTab) return;  // 이미 고른 탭을 다시 눌러도 선택 카드가 초기화되지 않게 한다
+        currentTab = tab;
+        tabs.select(tab);
+        if (tab == CodexTabs.NPC) {
+            cardBody.setVisibility(View.GONE);
+            npcPanel.setVisibility(View.VISIBLE);
+            return;
+        }
+        npcPanel.setVisibility(View.GONE);
+        cardBody.setVisibility(View.VISIBLE);
         buildGrid();
-        render(true);
+        renderCards(true);
+    }
+
+    private boolean isExploitTab() {
+        return currentTab == CodexTabs.EXPLOIT;
+    }
+
+    private int currentSelected() {
+        return isExploitTab() ? exploitSelected : virusSelected;
     }
 
     // ---- 왼쪽: 카드 목록 ----
 
     private void buildGrid() {
         grid.removeAllViews();
-        int n = exploitTab ? Exploit.values().length : Virus.values().length;
+        boolean exploits = isExploitTab();
+        int n = exploits ? Exploit.values().length : Virus.values().length;
         gridCards = new CardView[n];
-        int columns = exploitTab ? 3 : 4;  // 익스플로잇 6장은 3장씩 두 줄로 고르게
+        int columns = exploits ? 3 : 4;  // 익스플로잇 6장은 3장씩 두 줄로 고르게
+
+        int marginH = dp(4);
+        int cardW = dp(60);
+        int availW = grid.getWidth() - grid.getPaddingLeft() - grid.getPaddingRight();
+        if (availW > 0) {
+            int maxCardW = (availW - dp(6) - columns * marginH * 2) / columns;
+            if (maxCardW > dp(36)) cardW = Math.min(cardW, maxCardW);
+        }
+        int cardH = Math.round(cardW * 1.4f);
+
         LinearLayout row = null;
         for (int i = 0; i < n; i++) {
             if (i % columns == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER);
+                row.setClipChildren(false);
+                row.setClipToPadding(false);
                 LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) rowLp.topMargin = dp(10);
+                if (i > 0) rowLp.topMargin = dp(14);
                 grid.addView(row, rowLp);
             }
             CardView c = new CardView(this);
-            if (exploitTab) c.showExploit(Exploit.values()[i]);
+            if (exploits) c.showExploit(Exploit.values()[i]);
             else c.showFront(new Card(-1 - i, Virus.values()[i]));
             final int index = i;
-            c.setOnClickListener(v -> select(index));
-            c.setContentDescription(exploitTab ? Exploit.values()[i].displayName : Virus.values()[i].displayName);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(84));
-            lp.leftMargin = dp(5);
-            lp.rightMargin = dp(5);
+            c.setOnClickListener(v -> selectCard(index));
+            c.setContentDescription(exploits ? Exploit.values()[i].displayName : Virus.values()[i].displayName);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
+            lp.leftMargin = marginH;
+            lp.rightMargin = marginH;
             row.addView(c, lp);
             gridCards[i] = c;
         }
     }
 
-    private void select(int index) {
-        if (index == selected) return;
-        selected = index;
-        render(true);
+    private void selectCard(int index) {
+        if (index == currentSelected()) return;
+        if (isExploitTab()) exploitSelected = index;
+        else virusSelected = index;
+        renderCards(true);
     }
 
     // ---- 오른쪽: 고른 카드 설명 ----
@@ -258,16 +353,25 @@ public final class CardCodexActivity extends AppCompatActivity {
         return t;
     }
 
-    private void render(boolean animate) {
+    private void renderCards(boolean animate) {
+        int sel = currentSelected();
+        boolean exploits = isExploitTab();
         for (int i = 0; i < gridCards.length; i++) {
-            boolean on = i == selected;
+            boolean on = i == sel;
             gridCards[i].setCardSelected(on);
             // 익스플로잇 카드는 선택 테두리가 잘 안 보여서, 고른 카드를 살짝 띄운다
-            gridCards[i].animate().translationY(on ? -dp(8) : 0f).scaleX(on ? 1.06f : 1f).scaleY(on ? 1.06f : 1f)
-                    .setDuration(160).start();
+            if (animate && CardView.isAnimated(this)) {
+                gridCards[i].animate().translationY(on ? -dp(8) : 0f).scaleX(on ? 1.06f : 1f).scaleY(on ? 1.06f : 1f)
+                        .setDuration(160).start();
+            } else {
+                gridCards[i].animate().cancel();
+                gridCards[i].setTranslationY(on ? -dp(8) : 0f);
+                gridCards[i].setScaleX(on ? 1.06f : 1f);
+                gridCards[i].setScaleY(on ? 1.06f : 1f);
+            }
         }
-        if (exploitTab) {
-            Exploit e = Exploit.values()[selected];
+        if (exploits) {
+            Exploit e = Exploit.values()[sel];
             bigCard.showExploit(e);
             nameView.setText(e.displayName);
             nameView.setTextColor(e.color);
@@ -279,7 +383,7 @@ public final class CardCodexActivity extends AppCompatActivity {
             extraTitle.setText("◆ 사용 조건");
             extraView.setText(CardLore.exploitNote(e));
         } else {
-            Virus v = Virus.values()[selected];
+            Virus v = Virus.values()[sel];
             bigCard.showFront(new Card(-100, v));
             nameView.setText(v.displayName);
             nameView.setTextColor(v == Virus.NO_ESCAPE ? 0xFFB0BEC5 : v.color);
@@ -292,7 +396,7 @@ public final class CardCodexActivity extends AppCompatActivity {
             extraView.setText(CardLore.virusRule());
         }
         detailScroll.scrollTo(0, 0);
-        if (animate) {
+        if (animate && CardView.isAnimated(this)) {
             bigCard.animate().cancel();
             bigCard.setScaleX(0.85f);
             bigCard.setScaleY(0.85f);

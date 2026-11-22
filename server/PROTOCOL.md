@@ -237,8 +237,10 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
   - 오프라인 로그아웃은 앱에서 계정·자리 복귀 토큰과 화면 캐시를 즉시 비운다. 폐기할 로그인 토큰만 암호화하여 다음 `hello.logout_token`에 싣고 `logout_ack: true` 확인 후 삭제한다. 네트워크 단절 중에는 서버에 즉시 전달할 수 없으므로 연결 복구 시 처리한다.
   - `ai_requires_account: true`인 서버에서는 게스트의 AI 지갑 열기를 거부한다. 게스트 게임·관전·공개 모델 목록은 유지한다. 같은 서버의 같은 계정은 여러 기기에서 지갑 목록을 공유한다.
   - 서버에 `VP_GOOGLE_CLIENT_ID`가 없으면 구글 로그인은 `error`로 거부된다 (게스트는 그대로 가능).
-- **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}}`
-- **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별). 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 기록하지 않는다.
+- **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}, "recent_matches": [...]}`
+  - `recent_matches` *(최신순 최대 5건, 구버전 서버에서는 생략 가능)*: 각 원소는 `{"match_id", "played_at", "duration_s", "room_name", "num_players", "turns", "exploits", "my_seat", "won", "loser_seat", "loss_reason", "participants"}`.
+  - `participants`: 각 좌석의 `{"seat", "nickname", "kind" ("human"|"npc"), "npc_id", "npc_trait", "left_bot", "hand_count", "quarantine": {<Virus>: 장수}, "awards": [<칭호 제목>]}` 스냅샷 (이메일·계정 ID 미포함).
+- **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별), 그리고 참가한 로그인 계정마다 최근 5판 상세 전적을 저장한다. 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 계정 전적으로 기록하지 않는다.
 
 | 서버 환경 변수 | 설명 |
 |---|---|

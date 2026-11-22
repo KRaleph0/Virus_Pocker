@@ -36,6 +36,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     private TextView profileName;
     private TextView profileSub;
     private TextView message;
+    private NoticeBanner notice;
+    private boolean keepNoticeOnNextStart;
     private GameOverlay overlay;
 
     @Override
@@ -43,6 +45,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         MenuUi.fullscreen(this);
+        Sfx.preload(this);  // 게임 진입 전 설정에서 효과음 슬라이더를 처음 조절해도 즉시 미리듣기가 재생되도록 선로딩
         conn = ServerConnection.get(this);
 
         connStatus = findViewById(R.id.connStatus);
@@ -50,6 +53,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         profileName = findViewById(R.id.profileName);
         profileSub = findViewById(R.id.profileSub);
         message = findViewById(R.id.message);
+        notice = new NoticeBanner(message);
         overlay = findViewById(R.id.overlay);
 
         PixelUi.boldText(findViewById(R.id.title));
@@ -74,6 +78,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
         });
 
         if (getIntent().getBooleanExtra(TitleActivity.EXTRA_NEW_ACCOUNT, false)) {
+            getIntent().removeExtra(TitleActivity.EXTRA_NEW_ACCOUNT);  // 화면 재생성(화면 크기 변경 등) 시 재등장 방지
+            keepNoticeOnNextStart = true;
             say("구글 계정을 만들었습니다. 오른쪽 위 프로필에서 닉네임을 변경할 수 있습니다");
         }
         conn.connect();
@@ -82,6 +88,8 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     @Override
     protected void onStart() {
         super.onStart();
+        if (keepNoticeOnNextStart) keepNoticeOnNextStart = false;
+        else notice.clear();  // 프로필·다른 화면을 다녀온 뒤 남은 일시 알림 정리
         conn.addListener(this);
         MenuUi.showConnection(connStatus, conn);
         renderProfile();
@@ -91,6 +99,7 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     @Override
     protected void onStop() {
         conn.removeListener(this);
+        notice.destroy();
         super.onStop();
     }
 
@@ -200,6 +209,6 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
     }
 
     private void say(String text) {
-        message.setText(text);
+        notice.show(text, NoticeBanner.LONG_MS);
     }
 }

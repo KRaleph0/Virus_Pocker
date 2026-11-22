@@ -52,12 +52,18 @@ public final class MenuUi {
 
     /** 이니셜 아바타: 닉네임 첫 글자, 닉네임마다 고정된 색. 구글 계정이면 초록 테두리. */
     static void avatar(TextView v, String nickname, boolean google) {
+        avatar(v, nickname, google, 6f);
+    }
+
+    /** 크기·모서리 반경 지정 이니셜 아바타 (프로필·전적 카드·상세 창 공용). */
+    static void avatar(TextView v, String nickname, boolean google, float cornerRadiusDp) {
         String nick = nickname == null ? "" : nickname.trim();
         v.setText(nick.isEmpty() ? "?" : new String(Character.toChars(nick.codePointAt(0))).toUpperCase());
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(AVATAR_COLORS[Math.floorMod(nick.hashCode(), AVATAR_COLORS.length)]);
-        bg.setCornerRadius(v.getResources().getDisplayMetrics().density * 6);
-        if (google) bg.setStroke((int) (v.getResources().getDisplayMetrics().density * 2), 0xFF00AA83);
+        float d = v.getResources().getDisplayMetrics().density;
+        bg.setCornerRadius(d * cornerRadiusDp);
+        if (google) bg.setStroke(Math.max(1, (int) (d * 2)), 0xFF00AA83);
         v.setBackground(bg);
     }
 

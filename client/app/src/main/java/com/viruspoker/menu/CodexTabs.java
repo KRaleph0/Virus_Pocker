@@ -42,8 +42,8 @@ public final class CodexTabs extends LinearLayout {
             t.setTextColor(0xFFFFFFFF);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(dp(10), dp(5), dp(10), dp(6));
-            t.setMinWidth(dp(64));
+            t.setPadding(dp(8), dp(5), dp(8), dp(6));
+            t.setMinWidth(dp(54));
             PixelUi.boldText(t);
             final int index = i;
             t.setOnClickListener(v -> onPick.accept(index));

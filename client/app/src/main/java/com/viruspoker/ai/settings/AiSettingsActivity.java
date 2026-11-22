@@ -41,6 +41,7 @@ import com.viruspoker.ai.model.ModelInfo;
 import com.viruspoker.ai.wallet.AiWalletManager;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.ai.session.AiConnection;
+import com.viruspoker.menu.NoticeBanner;
 import com.viruspoker.net.ServerConnection;
 import org.json.JSONObject;
 
@@ -87,6 +88,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     private AiSettingsController controller;
 
     private TextView statusBannerView;
+    private NoticeBanner statusNotice;
     private TextView keyLossNoticeView;
     private TextView accountNoticeView;
     private TextView defaultConnBannerView;
@@ -181,6 +183,9 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
 
     @Override
     protected void onDestroy() {
+        if (statusNotice != null) {
+            statusNotice.destroy();
+        }
         if (controller != null) {
             controller.detachView();
         }
@@ -205,6 +210,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         // 2. 상태/오류 배너 및 키 유실 복구 배너
         statusBannerView = makeText("", 12, COLOR_HINT, false);
         statusBannerView.setVisibility(View.GONE);
+        statusNotice = new NoticeBanner(statusBannerView, true);
         statusBannerView.setPadding(dp(10), dp(5), dp(10), dp(5));
         statusBannerView.setBackground(roundedBox(0xFF1E2D38, COLOR_HINT, dp(6)));
         LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
@@ -916,20 +922,18 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     @Override
     public void showStatusMessage(String message) {
         runOnUiThread(() -> {
-            statusBannerView.setText(message);
             statusBannerView.setTextColor(COLOR_GOOD);
             statusBannerView.setBackground(roundedBox(0xFF142820, COLOR_GOOD, dp(6)));
-            statusBannerView.setVisibility(View.VISIBLE);
+            statusNotice.show(message, NoticeBanner.DEFAULT_MS);
         });
     }
 
     @Override
     public void showError(String errorMessage) {
         runOnUiThread(() -> {
-            statusBannerView.setText("오류: " + errorMessage);
             statusBannerView.setTextColor(COLOR_DANGER);
             statusBannerView.setBackground(roundedBox(0xFF2C1518, COLOR_DANGER, dp(6)));
-            statusBannerView.setVisibility(View.VISIBLE);
+            statusNotice.show("오류: " + errorMessage, NoticeBanner.ERROR_MS);
         });
     }
 

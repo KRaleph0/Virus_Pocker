@@ -47,6 +47,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     private ServerConnection conn;
     private TextView accountStatus;
     private TextView message;
+    private NoticeBanner notice;
     private View buttonRow;
     private View guestRow;
     private View btnGoogle;
@@ -70,6 +71,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
 
         accountStatus = findViewById(R.id.accountStatus);
         message = findViewById(R.id.message);
+        notice = new NoticeBanner(message);
         buttonRow = findViewById(R.id.buttonRow);
         guestRow = findViewById(R.id.guestRow);
         btnGoogle = findViewById(R.id.btnGoogle);
@@ -113,6 +115,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     protected void onStart() {
         super.onStart();
         visible = true;
+        notice.clearTransient();
         conn.addListener(this);
         if (conn.isLoggedIn()) conn.connect();  // 자동 로그인 — 프로필(전적)을 받아 보여 준다
         for (ObjectAnimator a : floating) a.start();
@@ -123,6 +126,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     protected void onStop() {
         conn.removeListener(this);
         visible = false;
+        notice.destroy();
         for (ObjectAnimator a : floating) a.cancel();
         blink.cancel();
         super.onStop();
@@ -197,9 +201,9 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
         if (show) {
             nickname.setText(conn.nickname());
             nickname.requestFocus();
-            say("게스트는 전적이 저장되지 않습니다");
+            notice.showPersistent("게스트는 전적이 저장되지 않습니다");
         } else {
-            say("");
+            notice.clear();
         }
     }
 
@@ -264,7 +268,7 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
             String nick = conn.nickname();
             waitingLogin = true;
             conn.loginWithGoogle(idToken, nick.isEmpty() ? "플레이어" : nick);
-            say("구글 계정을 확인하는 중…");
+            notice.showPersistent("구글 계정을 확인하는 중…");
             render();
         }, error -> {
             if (error != null) say(error);
@@ -291,13 +295,21 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
     /** 시작 화면으로. 연결은 시작 화면에서도 유지된다 (같은 ServerConnection). */
     private void start(boolean newAccount) {
         conn.connect();
-        say("");
+        notice.clear();
         showGuest(false);
         startActivity(new Intent(this, MainActivity.class).putExtra(EXTRA_NEW_ACCOUNT, newAccount));
     }
 
     private void say(String text) {
-        message.setText(text);
+        if (text == null || text.isEmpty()) {
+            notice.clear();
+            return;
+        }
+        notice.show(text, NoticeBanner.DEFAULT_MS, () -> {
+            if (guestRow.getVisibility() == View.VISIBLE) {
+                notice.showPersistent("게스트는 전적이 저장되지 않습니다");
+            }
+        });
     }
 
     private int dp(float v) {
