@@ -192,7 +192,7 @@ class AiSeatStats:
 
 
 def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """판 종료 시 좌석별 통계를 비교해 AI 하이라이트 칭호 배지를 산출하고 각 항목의 awards에도 기록한다."""
+    """판 종료 시 전 좌석(사람·NPC 동등) 통계를 비교해 칭호 배지를 산출하고 각 항목의 awards에도 기록한다."""
     for entry in seat_stats:
         entry.setdefault("awards", [])
 
@@ -207,7 +207,8 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         awards_out.append(
             {
                 "seat": entry.get("seat"),
-                "ai_id": entry.get("ai_id"),
+                "kind": entry.get("kind") or ("npc" if entry.get("ai_id") else "human"),
+                "ai_id": entry.get("ai_id") or "",
                 "nickname": entry.get("nickname"),
                 "code": code,
                 "title": title,
@@ -249,6 +250,14 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         succ = int(entry.get("bluff_successes", 0))
         if att >= 2 and succ == att:
             _grant(entry, "POKER_FACE", "무결점 포커페이스", f"블러핑 {succ}전 전승")
+
+    # 4. 철벽 방어 (IRON_DEFENSE): 판에서 격리된 카드가 1장 이상 나온 뒤, 패배하지 않고 격리소 0장 완주
+    if any(int(e.get("quarantine_count", 0)) > 0 for e in seat_stats):
+        for entry in seat_stats:
+            if "quarantine_count" not in entry:
+                continue
+            if int(entry.get("quarantine_count", 0)) == 0 and not bool(entry.get("loser", False)):
+                _grant(entry, "IRON_DEFENSE", "철벽 방어", "격리소 0장 무감염 생존")
 
     return awards_out
 
