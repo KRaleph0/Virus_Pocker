@@ -29,7 +29,6 @@ import com.viruspoker.model.Virus;
  * NPC 탭은 기존 NPC 도감 화면을 연다.
  */
 public final class CardCodexActivity extends AppCompatActivity {
-    private static final int COLUMNS = 4;
 
     private boolean exploitTab;
     private int selected;
@@ -46,7 +45,9 @@ public final class CardCodexActivity extends AppCompatActivity {
     private TextView storyView;
     private TextView ruleTitle;
     private TextView ruleView;
-    private TextView noteView;
+    /** 셋째 칸: 익스플로잇은 사용 조건, 바이러스는 게임 속 쓰임. */
+    private TextView extraTitle;
+    private TextView extraView;
     private ScrollView detailScroll;
 
     @Override
@@ -162,9 +163,10 @@ public final class CardCodexActivity extends AppCompatActivity {
         grid.removeAllViews();
         int n = exploitTab ? Exploit.values().length : Virus.values().length;
         gridCards = new CardView[n];
+        int columns = exploitTab ? 3 : 4;  // 익스플로잇 6장은 3장씩 두 줄로 고르게
         LinearLayout row = null;
         for (int i = 0; i < n; i++) {
-            if (i % COLUMNS == 0) {
+            if (i % columns == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER);
@@ -234,8 +236,8 @@ public final class CardCodexActivity extends AppCompatActivity {
         storyView = body(col, 0xFFDCE4EC);
         ruleTitle = sectionTitle(col, 0xFFFFD54F);
         ruleView = body(col, 0xFFFFFFFF);
-        noteView = body(col, 0xFF90A4AE);
-        noteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        extraTitle = sectionTitle(col, 0xFFB388FF);
+        extraView = body(col, 0xFFCFD8DC);
 
         detailScroll.addView(col);
         panel.addView(detailScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -285,8 +287,8 @@ public final class CardCodexActivity extends AppCompatActivity {
             storyView.setText(CardLore.story(e));
             ruleTitle.setText("◆ 효과");
             ruleView.setText(e.description.replace("\n", " "));
-            noteView.setText(CardLore.exploitNote(e));
-            noteView.setVisibility(View.VISIBLE);
+            extraTitle.setText("◆ 사용 조건");
+            extraView.setText(CardLore.exploitNote(e));
         } else {
             Virus v = Virus.values()[selected];
             bigCard.showFront(new Card(-100, v));
@@ -295,9 +297,10 @@ public final class CardCodexActivity extends AppCompatActivity {
             codeView.setText("바이러스 · " + v.code);
             storyTitle.setText("◆ 원래 이야기");
             storyView.setText(CardLore.story(v));
-            ruleTitle.setText("◆ 게임에서");
-            ruleView.setText(CardLore.virusRule());
-            noteView.setVisibility(View.GONE);
+            ruleTitle.setText("◆ 특징");
+            ruleView.setText(CardLore.trait(v));
+            extraTitle.setText("◆ 게임에서");
+            extraView.setText(CardLore.virusRule());
         }
         detailScroll.scrollTo(0, 0);
         if (animate) {

@@ -35,7 +35,7 @@ public final class LocalGame {
     public static final class Rules {
         public boolean exploitsEnabled = true;
         /** 격리소에 카드가 N장 쌓일 때마다 익스플로잇 1장 드로우. */
-        public int exploitDrawEvery = 2;
+        public int exploitDrawEvery = com.viruspoker.model.Exploit.DRAW_EVERY;
         public int exploitCopies = 3;
         /** 로테이션: 판 시작 시 빼는 종류 수 (최소~최대). */
         public int exploitBansMin = 1;

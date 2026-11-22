@@ -1,5 +1,6 @@
 package com.viruspoker.menu;
 
+import com.viruspoker.engine.LocalGame;
 import com.viruspoker.model.Exploit;
 import com.viruspoker.model.Virus;
 
@@ -48,12 +49,34 @@ final class CardLore {
         }
     }
 
-    /** 바이러스 카드는 모두 효과 없는 기본 카드라 쓰임이 같다. */
+    /** 카드마다 다른 한두 줄: 별명, 피해 규모, 눈에 띄는 특징. */
+    static String trait(Virus v) {
+        switch (v) {
+            case ILOVEYOU:
+                return "· 하루 만에 약 4,500만 대 감염\n· 피해액 수십억 달러 규모로 추정";
+            case MEMZ:
+                return "· 별명: 냥캣 바이러스\n· 마지막엔 부팅 화면에 냥캣만 남는다";
+            case BEN_DROWNED:
+                return "· 별명: BEN Drowned\n· 영상·게임으로 2차 창작이 쏟아진 괴담";
+            case YOU_ARE_AN_IDIOT:
+                return "· 파괴력 0, 짜증 100\n· 끄려 할수록 창이 늘어나는 팝업의 원조";
+            case WANNACRY:
+                return "· 피해액 최대 약 40억 달러 추정\n· 숨겨진 '킬 스위치' 주소가 발견돼 확산이 멈췄다";
+            case BONZI_BUDDY:
+                return "· 별명: 보라 고릴라\n· 어린이 정보 수집 문제로 벌금을 물었다";
+            case CIH:
+                return "· 별명: 체르노빌\n· BIOS까지 지운 바이러스로 악명";
+            case NO_ESCAPE:
+                return "· 이름 그대로 '탈출 불가'를 연출\n· 화면을 기괴한 이미지로 뒤덮는다";
+            default:
+                return "";
+        }
+    }
+
+    /** 바이러스 카드는 모두 효과 없는 기본 카드라 쓰임이 같다 — 한 줄로만. */
     static String virusRule() {
-        return "효과 없는 기본 카드 · 종류마다 8장, 모두 64장.\n"
-                + "주장과 함께 상대에게 넘기고, 받은 사람은 진짜/가짜를 맞힌다.\n"
-                + "내 격리소에 같은 종류가 4장 쌓이면 패배.\n"
-                + "8종류를 1장씩 모두 모아도 패배 (하이랜더).";
+        return "효과 없는 기본 카드 · 같은 종류 " + LocalGame.SAME_VIRUS_LIMIT
+                + "장, 또는 8종을 1장씩 다 모으면 패배";
     }
 
     /** 익스플로잇 이름에 담긴 보안·컴퓨터 용어 이야기. */
@@ -82,16 +105,18 @@ final class CardLore {
         }
     }
 
-    /** 익스플로잇 효과 아래에 붙는 사용 조건. */
+    /** 익스플로잇 사용 조건: 짧은 줄 여러 개. 카드별 조건이 먼저, 공통 조건이 뒤. */
     static String exploitNote(Exploit e) {
-        String common = "판마다 6종류 중 몇 종류만 골라 나온다.\n격리소에 카드가 2장 쌓일 때마다 1장 얻는다 (최대 1장 보유).\n내 턴에 1장까지 쓸 수 있다.";
+        String common = "· 격리소 " + Exploit.DRAW_EVERY + "장마다 1장 획득 (최대 " + Exploit.MAX_HELD + "장)\n"
+                + "· 내 턴에 1장까지 사용\n"
+                + "· 판마다 몇 종류만 등장";
         switch (e) {
             case FORCE_QUIT:
-                return "턴 시작 때 손패가 0장이면 쓰기 전에 패배한다.\n" + common;
+                return "· 턴 시작 때 손패 0장이면 쓰기 전에 패배\n" + common;
             case CAPTCHA:
-                return "받은 사람은 넘기기 없이 진짜/가짜 중 하나를 골라야 한다.\n" + common;
+                return "· 받은 사람은 넘기기 불가, 진짜/가짜만 선택\n" + common;
             case FIREWALL:
-                return "1번 발동하면 사라진다. 2인 판에서는 나오지 않는다.\n" + common;
+                return "· 1번 발동하면 소멸\n· 2인 판에서는 안 나옴\n" + common;
             default:
                 return common;
         }

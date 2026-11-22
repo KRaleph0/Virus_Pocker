@@ -1711,7 +1711,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         String round = rotationText(view.exploits);
         if (mine == null) {
             overlay.show(GameOverlay.Banner.NONE, null, "익스플로잇 없음",
-                    "격리소에 카드가 2장 쌓일 때마다 1장 받습니다 (최대 1장 보유)\n\n" + round, true,
+                    Exploit.gainRule() + "\n\n" + round, true,
                     new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
             return;
         }
@@ -1793,7 +1793,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     /** 혼자 하기 판 시작 안내: 이번 판에 쓰는 익스플로잇과 로테이션으로 빠진 종류. */
     private void showRotation(GameView.ExploitState ex) {
         overlay.show(GameOverlay.Banner.GREEN, "이번 판 익스플로잇", null,
-                rotationText(ex) + "\n\n격리소에 카드가 2장 쌓일 때마다 1장 (최대 1장 보유)\n자기 턴에 1장까지 쓸 수 있습니다",
+                rotationText(ex) + "\n\n" + Exploit.gainRule() + "\n자기 턴에 1장까지 쓸 수 있습니다",
                 true, new GameOverlay.Choice("확인", PixelUi.Tone.BLUE, null));
     }
 
