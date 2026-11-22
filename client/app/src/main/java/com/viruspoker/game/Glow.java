@@ -2,6 +2,7 @@ package com.viruspoker.game;
 
 import android.animation.ValueAnimator;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.util.TypedValue;
 import android.view.View;
 
@@ -18,12 +19,22 @@ final class Glow {
     private boolean blinking;
 
     Glow(View target, float strokeDp, float cornerDp) {
+        this(target, strokeDp, cornerDp, 0);
+    }
+
+    /**
+     * @param bottomInsetPx 아래쪽 그림자 여백(px). 명패처럼 바닥에 그림자를 깔고 있는 뷰는
+     *                      그림자 위 본체 테두리에만 빛이 딱 맞도록 안쪽으로 들여 그린다.
+     */
+    Glow(View target, float strokeDp, float cornerDp, int bottomInsetPx) {
         this.target = target;
         stroke = dp(strokeDp);
         ring.setColor(0x00000000);
         ring.setCornerRadius(dp(cornerDp));
         ring.setStroke(stroke, 0x00000000);
-        target.setForeground(ring);
+        target.setForeground(bottomInsetPx > 0
+                ? new InsetDrawable(ring, 0, 0, 0, bottomInsetPx)
+                : ring);
         target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
@@ -46,6 +57,15 @@ final class Glow {
         stopBlink();
         ring.setAlpha(255);
         if (blinking && target.isAttachedToWindow()) startBlink();
+        target.invalidate();
+    }
+
+    /** 외부 숨쉬기 애니메이션과 빛 테두리의 밝기를 맞춘다 (자체 깜빡임 중에는 무시). */
+    void setPulseAlpha(int alpha) {
+        if (color == 0 || blinking) return;
+        int clamped = Math.max(0, Math.min(255, alpha));
+        if (clamped == ring.getAlpha()) return;
+        ring.setAlpha(clamped);
         target.invalidate();
     }
 

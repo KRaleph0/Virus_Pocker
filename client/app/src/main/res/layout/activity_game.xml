@@ -168,14 +168,22 @@
             android:id="@+id/logText"
             android:layout_width="130dp"
             android:layout_height="wrap_content"
-            android:layout_margin="8dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="11dp"
             android:background="@color/panel"
             android:ellipsize="end"
             android:foreground="?attr/selectableItemBackground"
-            android:padding="6dp"
+            android:gravity="center_vertical"
+            android:includeFontPadding="false"
+            android:minHeight="36dp"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp"
             android:singleLine="true"
             android:textColor="@color/text_dim"
-            android:textSize="10sp"
+            android:textSize="10.5sp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
 
@@ -226,49 +234,59 @@
             app:layout_constraintEnd_toEndOf="@id/exploitSlot"
             app:layout_constraintStart_toStartOf="@id/exploitSlot" />
 
-        <!-- 아래: 내 정보 + 대사 버튼 + 격리소 + 손패 -->
-        <com.viruspoker.ai.game.SeatProfileView
-            android:id="@+id/myProfile"
+        <!-- 아래 왼쪽: 내 차례 헤더 + 내 명패 통합 유닛 (배경·빛 테두리·눌림·연출을 한 몸처럼 공유) -->
+        <LinearLayout
+            android:id="@+id/mySeatUnit"
             android:layout_width="148dp"
             android:layout_height="wrap_content"
-            android:layout_margin="8dp"
-            android:background="@drawable/bg_my_profile_plate"
-            android:paddingStart="6dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="6dp"
-            android:paddingBottom="2dp"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent" />
+            android:layout_marginStart="8dp"
+            android:layout_marginBottom="8dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent">
 
-        <!-- 온라인 플레이어 대사 아이콘 버튼: 내 명패 바로 오른쪽 -->
+            <!-- 내 차례 / 응답할 차례 헤더 바 (내 차례가 아니면 숨김) -->
+            <TextView
+                android:id="@+id/myTurnBadge"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:textColor="#FF0B1014"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+
+            <com.viruspoker.ai.game.SeatProfileView
+                android:id="@+id/myProfile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="7dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="3dp" />
+        </LinearLayout>
+
+        <!-- 온라인 플레이어 대사 아이콘 버튼: 내 명패 본체 바로 오른쪽 (차례 헤더 출현 시에도 하단 고정) -->
         <ImageButton
             android:id="@+id/btnPlayerTalk"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
+            android:layout_marginBottom="3dp"
             android:contentDescription="@string/ai_table_talk"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_pixel_talk"
             android:visibility="gone"
-            app:layout_constraintBottom_toBottomOf="@id/myProfile"
-            app:layout_constraintStart_toEndOf="@id/myProfile"
-            app:layout_constraintTop_toTopOf="@id/myProfile" />
-
-        <!-- 내 프로필 위: 내 차례 / 응답할 차례 표시 (내 차례가 아니면 숨김) -->
-        <TextView
-            android:id="@+id/myTurnBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:paddingStart="8dp"
-            android:paddingTop="1dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
-            android:textColor="#FF0B1014"
-            android:textSize="13sp"
-            android:visibility="gone"
-            app:layout_constraintBottom_toTopOf="@id/myProfile"
-            app:layout_constraintStart_toStartOf="parent" />
+            app:layout_constraintBottom_toBottomOf="@id/mySeatUnit"
+            app:layout_constraintStart_toEndOf="@id/mySeatUnit" />
 
         <!-- 오른쪽 위: 설정(톱니). 모든 모드에서 [화면 크기]·[항복/나가기]·[닫기] 3버튼을 제공한다 -->
         <ImageButton

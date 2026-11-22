@@ -1,6 +1,6 @@
 package com.viruspoker.game;
 
-import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -118,11 +118,13 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private ConstraintLayout safeArea;
     private TableMatDrawable tableMat;
-    /** 내 프로필 위 "내 차례" 표시: 내 차례면 금색, 받은 카드에 응답할 차례면 주황. 천천히 숨 쉬듯 깜빡인다. */
+    /** 내 차례 헤더 + 내 명패 통합 유닛 (배경·빛 테두리·눌림·연출을 한 몸처럼 공유). */
+    private View mySeatUnit;
+    /** 통합 명패 상단 "내 차례" 헤더: 내 차례면 금색, 받은 카드에 응답할 차례면 주황. 외곽 빛과 함께 숨 쉰다. */
     private TextView myTurnBadge;
     private final GradientDrawable myTurnBg = new GradientDrawable();
-    private ObjectAnimator myTurnPulse;
-    /** 내 명패 차례 테두리 — 상대 명패와 같은 방식으로 내 차례·응답할 차례를 표시한다. */
+    private ValueAnimator myTurnPulse;
+    /** 통합 명패 외곽 차례 빛 테두리 — 상대 명패와 같은 방식으로 내 차례·응답할 차례를 표시한다. */
     private Glow myGlow;
     private TextView statusText;
     /** 익스플로잇 칸 위 내 차례 시계 (마작식 "기본 + 예비"). */
@@ -257,17 +259,20 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         tableMat = new TableMatDrawable(this, getColor(R.color.table));
         // 테이블은 16:9 안전영역 바깥(좌우 여백)까지 화면 전체에 깐다
         findViewById(R.id.gameRoot).setBackground(tableMat);
-        // 내 명패도 상대 좌석과 같은 나무 명패로
-        View myPlate = findViewById(R.id.myProfile);
+        // 내 차례 헤더와 내 명패를 하나의 나무 명패 유닛으로 결합
+        mySeatUnit = findViewById(R.id.mySeatUnit);
         SeatPlateDrawable myPlateBg = new SeatPlateDrawable(getResources().getDisplayMetrics().density);
-        myPlate.setBackground(myPlateBg);
-        myPlate.setPadding((int) dp(9), (int) dp(4), (int) dp(9), (int) dp(4) + myPlateBg.shadowPx());
-        myGlow = new Glow(myPlate, 2.5f, 6);
+        int myFramePad = Math.round(dp(2.5f));
+        mySeatUnit.setBackground(myPlateBg);
+        mySeatUnit.setPadding(myFramePad, myFramePad, myFramePad, myFramePad + myPlateBg.shadowPx());
+        myGlow = new Glow(mySeatUnit, 2.5f, 7f, myPlateBg.shadowPx());
         myTurnBadge = findViewById(R.id.myTurnBadge);
-        myTurnBg.setCornerRadius(dp(3));
+        float topR = dp(4.5f);
+        myTurnBg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        myTurnBg.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
         myTurnBadge.setBackground(myTurnBg);
         PixelUi.boldText(myTurnBadge);
-        myTurnBadge.setOnTouchListener(this::onTurnBadgeTouch);
+        bindMySeatTouch(myTurnBadge, this::nudgeHand);
         statusText = findViewById(R.id.statusText);
         turnClock = findViewById(R.id.turnClock);
         // 박스 없이 글자만: 테이블 위에서도 읽히게 진한 그림자를 깐다
@@ -309,7 +314,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         PixelUi.apply(btnPlayerTalk, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnPlayerTalk.setPadding((int) dp(7), (int) dp(7), (int) dp(7), (int) dp(7));
         btnPlayerTalk.setOnClickListener(v -> showTalk());
-        myProfile.setOnClickListener(v -> { if (view != null) showPlayerDetail(view.you); });
+        bindMySeatTouch(myProfile, () -> { if (view != null) showPlayerDetail(view.you); });
         View btnSettings = findViewById(R.id.btnGameSettings);
         PixelUi.apply(btnSettings, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnSettings.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
@@ -384,6 +389,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         handView.setHand(java.util.Collections.emptyList(), null, false);
         hintText.setText(""); myWarning.setText(""); myInfo.setText("");
         myQuarantine.removeAllViews(); myDanger.setLevel(0); myProfile.stopAnimation();
+        showTurnBadge(null, 0);
+        if (mySeatUnit != null) mySeatUnit.setTranslationZ(0f);
         myProfile.setTranslationZ(0f);
         myProfile.bind("관전", null, "", "", false);
         for (OpponentView seat : seats.values()) { seat.stopProfileAnimation(); safeArea.removeView(seat); }
@@ -446,7 +453,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         final float orbitArcRad = (float) Math.toRadians(Math.min(48f, Math.abs(targetYawDeg) * 0.5f));
         final float cameraDist = 4200f * getResources().getDisplayMetrics().density;
         if (myAreaView != null) myAreaView.setCameraDistance(cameraDist);
-        if (myProfile != null) myProfile.setCameraDistance(cameraDist);
+        if (mySeatUnit != null) mySeatUnit.setCameraDistance(cameraDist);
         if (exploitSlot != null) exploitSlot.setCameraDistance(cameraDist);
 
         povSlots.clear();
@@ -507,7 +514,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             float fgAlpha = Math.max(0f, 1f - 1.15f * phase);
             float fgScale = 1f - 0.06f * phase;
             applyForegroundTransform(myAreaView, fgTx, fgRotY, fgScale, fgAlpha);
-            applyForegroundTransform(myProfile, fgTx * 0.85f, fgRotY * 0.7f, fgScale, fgAlpha);
+            applyForegroundTransform(mySeatUnit, fgTx * 0.85f, fgRotY * 0.7f, fgScale, fgAlpha);
             applyForegroundTransform(exploitSlot, fgTx * 0.85f, fgRotY * 0.7f, fgScale, fgAlpha);
 
             if (centerPanel != null) {
@@ -573,7 +580,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         povBaseTy = null;
         View myAreaView = findViewById(R.id.myArea);
         applyForegroundTransform(myAreaView, 0f, 0f, 1f, 1f);
-        applyForegroundTransform(myProfile, 0f, 0f, 1f, 1f);
+        applyForegroundTransform(mySeatUnit, 0f, 0f, 1f, 1f);
         applyForegroundTransform(exploitSlot, 0f, 0f, 1f, 1f);
         if (centerPanel != null) {
             centerPanel.setScaleX(1f);
@@ -832,6 +839,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (online && seatInfos != null) {
             presentation.setSeats(seatInfos);
         }
+        if (myTurnBadge != null && myTurnBadge.getVisibility() == View.VISIBLE) {
+            startTurnBreath();
+        }
     }
 
     @Override protected void onStop() {
@@ -843,6 +853,15 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         handler.removeCallbacks(timerTick);
         presentation.clearTransient();
         if (talkDialog != null) talkDialog.dismiss();
+        if (myTurnPulse != null) {
+            myTurnPulse.cancel();
+            myTurnPulse = null;
+        }
+        if (mySeatUnit != null) {
+            mySeatUnit.animate().cancel();
+            mySeatUnit.setScaleX(1f);
+            mySeatUnit.setScaleY(1f);
+        }
         myProfile.stopAnimation();
         for (OpponentView seat : seats.values()) seat.stopProfileAnimation();
         super.onStop();
@@ -878,8 +897,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         PixelUi.apply(findViewById(R.id.btnDoubt), PixelUi.button(getResources(), PixelUi.Tone.RED));
         PixelUi.apply(btnPass, PixelUi.button(getResources(), PixelUi.Tone.PURPLE));
         if (PixelUi.apply(logText, PixelUi.panel(getResources(), PixelUi.PanelTone.BLACK))) {
-            int pad = (int) dp(7);
-            logText.setPadding(pad, (int) dp(4), pad, (int) dp(4));
+            logText.setPadding((int) dp(10), (int) dp(6), (int) dp(10), (int) dp(6));
         }
     }
 
@@ -1015,6 +1033,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         for (OpponentView seat : seats.values()) safeArea.removeView(seat);
         seats.clear();
         seatAngles.clear();
+        showTurnBadge(null, 0);
+        if (mySeatUnit != null) mySeatUnit.setTranslationZ(0f);
         if (myProfile != null) myProfile.setTranslationZ(0f);
     }
 
@@ -1436,7 +1456,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         String mySpeech = speechVisible ? presentation.speech(view.you, now) : "";
         boolean myThinking = isSpectator() && isThinkingNpc(view.you, actor, live);
         String myHint = myThinking ? presentation.hint(view.you) : "";
-        myProfile.setTranslationZ(!mySpeech.isEmpty() ? dp(10) : 0f);
+        float myZ = !mySpeech.isEmpty() ? dp(10) : 0f;
+        if (mySeatUnit != null) mySeatUnit.setTranslationZ(myZ);
+        myProfile.setTranslationZ(myZ);
         syncMyBubbleClearance();
         myProfile.bind(isSpectator() ? nameOf(view.you) + " · 관전" : mine == null ? "나" : mine.nickname + " · 나", mine,
                 mySpeech, myHint, myThinking);
@@ -1450,9 +1472,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     private void syncMyBubbleClearance() {
         if (myProfile == null || myTurnBadge == null) return;
+        int topFrame = mySeatUnit != null ? mySeatUnit.getPaddingTop() : Math.round(dp(3));
         int clearance = myTurnBadge.getVisibility() == View.VISIBLE
-                ? (myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : Math.round(dp(26))) + Math.round(dp(6))
-                : Math.round(dp(4));
+                ? (myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : Math.round(dp(22))) + topFrame + Math.round(dp(4))
+                : topFrame + Math.round(dp(4));
         myProfile.setBubbleBottomClearancePx(clearance);
     }
 
@@ -1542,73 +1565,101 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         centerPanel.setPadding((int) dp(6), (int) dp(2), (int) dp(6), (int) dp(2));
     }
 
-    /** text가 null이면 숨긴다. 나타날 때 튀어 오르고, 떠 있는 동안 천천히 숨 쉰다. */
+    /** text가 null이면 숨긴다. 통합 명패 유닛이 한 몸처럼 반응하고, 차례 헤더와 외곽 빛이 함께 숨 쉰다. */
     private void showTurnBadge(String text, int color) {
         if (text == null) {
             if (myTurnPulse != null) myTurnPulse.cancel();
             myTurnPulse = null;
             myTurnBadge.animate().cancel();
+            myTurnBadge.setAlpha(1f);
             myTurnBadge.setVisibility(View.GONE);
+            if (mySeatUnit != null) {
+                mySeatUnit.animate().cancel();
+                mySeatUnit.setScaleX(1f);
+                mySeatUnit.setScaleY(1f);
+            }
             if (myGlow != null) myGlow.hide();
             syncMyBubbleClearance();
             return;
         }
         boolean changed = !text.contentEquals(myTurnBadge.getText()) || myTurnBadge.getVisibility() != View.VISIBLE;
         myTurnBadge.setText(text);
-        myTurnBg.setColor(color);
+        myTurnBg.setColors(new int[]{GameColors.lighter(color, 0.16f), color});
         if (myGlow != null) myGlow.show(color, false);
         if (changed) {
             myTurnBadge.setVisibility(View.VISIBLE);
             if (myTurnPulse != null) myTurnPulse.cancel();
             myTurnBadge.animate().cancel();
-            myTurnBadge.setPivotX(0f);
-            myTurnBadge.setPivotY(myTurnBadge.getHeight() > 0 ? myTurnBadge.getHeight() : dp(22));
-            myTurnBadge.setAlpha(0f);
-            myTurnBadge.setScaleX(0.6f);
-            myTurnBadge.setScaleY(0.6f);
-            myTurnBadge.setTranslationY(dp(8));
-            myTurnBadge.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(260).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f))
+            myTurnBadge.setAlpha(0.25f);
+            myTurnBadge.animate().alpha(1f).setDuration(160)
                     .withEndAction(this::startTurnBreath).start();
+            if (mySeatUnit != null) {
+                mySeatUnit.animate().cancel();
+                mySeatUnit.setPivotX(mySeatUnit.getWidth() > 0 ? mySeatUnit.getWidth() * 0.5f : dp(74));
+                mySeatUnit.setPivotY(mySeatUnit.getHeight() > 0 ? mySeatUnit.getHeight() * 0.5f : dp(28));
+                mySeatUnit.setScaleX(0.94f);
+                mySeatUnit.setScaleY(0.94f);
+                mySeatUnit.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.3f)).start();
+            }
         }
         syncMyBubbleClearance();
     }
 
-    /** 떠 있는 동안 은은하게 숨 쉬기 (예전처럼 크게 깜빡이지 않는다). */
+    /** 내 차례 헤더와 통합 명패 외곽 빛이 같은 박자로 은은하게 숨 쉰다. */
     private void startTurnBreath() {
         if (myTurnBadge.getVisibility() != View.VISIBLE) return;
         if (myTurnPulse != null) myTurnPulse.cancel();
         // 밝기를 4단계로 끊어서 바꾼다: 단계가 바뀔 때만 다시 그려 내 차례 내내 화면을 60fps로 그리지 않게
-        // (setAlpha는 같은 값이면 다시 그리지 않는다)
-        myTurnPulse = ObjectAnimator.ofFloat(myTurnBadge, View.ALPHA, 1f, 0.78f);
+        myTurnPulse = ValueAnimator.ofFloat(0f, 1f);
         myTurnPulse.setDuration(900);
-        myTurnPulse.setRepeatMode(ObjectAnimator.REVERSE);
-        myTurnPulse.setRepeatCount(ObjectAnimator.INFINITE);
-        myTurnPulse.setEvaluator((android.animation.TypeEvaluator<Float>) (t, from, to) -> {
-            float stepped = Math.round(t * 4f) / 4f;
-            return from + (to - from) * stepped;
+        myTurnPulse.setRepeatMode(ValueAnimator.REVERSE);
+        myTurnPulse.setRepeatCount(ValueAnimator.INFINITE);
+        final int[] lastStep = {-1};
+        myTurnPulse.addUpdateListener(a -> {
+            int step = Math.round((float) a.getAnimatedValue() * 4f);
+            if (step == lastStep[0]) return;
+            lastStep[0] = step;
+            float ratio = step / 4f;
+            myTurnBadge.setAlpha(1f - 0.16f * ratio);
+            if (myGlow != null) myGlow.setPulseAlpha(Math.round(255f - 65f * ratio));
         });
         myTurnPulse.start();
     }
 
-    /** 차례 표시를 누르면 눌림 반응을 주고, 낼 수 있는 손패를 살짝 튀겨 어디를 눌러야 하는지 알려 준다. */
-    private boolean onTurnBadgeTouch(View b, android.view.MotionEvent e) {
-        switch (e.getActionMasked()) {
-            case android.view.MotionEvent.ACTION_DOWN:
-                b.animate().cancel();
-                b.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
-                return true;
-            case android.view.MotionEvent.ACTION_UP:
-                b.animate().scaleX(1f).scaleY(1f).setDuration(220)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
-                nudgeHand();
-                return true;
-            case android.view.MotionEvent.ACTION_CANCEL:
-                b.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
-                return true;
-            default:
-                return true;
-        }
+    /** 차례 헤더·내 명패 어느 쪽을 눌러도 통합 유닛 전체가 함께 눌렸다 튀어 오르는 일체형 터치 반응. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void bindMySeatTouch(View trigger, Runnable onTap) {
+        trigger.setOnClickListener(v -> onTap.run());
+        trigger.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    if (mySeatUnit != null) {
+                        mySeatUnit.setPivotX(mySeatUnit.getWidth() * 0.5f);
+                        mySeatUnit.setPivotY(mySeatUnit.getHeight() * 0.5f);
+                        mySeatUnit.animate().cancel();
+                        mySeatUnit.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).start();
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    if (mySeatUnit != null) {
+                        mySeatUnit.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start();
+                    }
+                    if (e.getX() >= 0f && e.getX() <= v.getWidth()
+                            && e.getY() >= 0f && e.getY() <= v.getHeight()) {
+                        v.performClick();
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (mySeatUnit != null) {
+                        mySeatUnit.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
     }
 
     private void nudgeHand() {
@@ -1901,9 +1952,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         return -1;
     }
 
-    /** 플레이어 자리 (나는 왼쪽 아래 프로필, 상대는 명패 — 아래 격리소 판은 빼고 강조한다). */
+    /** 플레이어 자리 (나는 왼쪽 아래 통합 명패 유닛, 상대는 명패 — 아래 격리소 판은 빼고 강조한다). */
     private View seatView(int id) {
-        if (view != null && id == view.you) return myProfile;
+        if (view != null && id == view.you) return mySeatUnit != null ? mySeatUnit : myProfile;
         OpponentView seat = seats.get(id);
         return seat != null ? seat.plateView() : null;
     }
