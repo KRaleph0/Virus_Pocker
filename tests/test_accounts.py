@@ -126,12 +126,80 @@ class AccountStoreTest(unittest.TestCase):
         import tempfile, os
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "sub", "accounts.db")
-            store = AccountStore(path)
+            store = AccountStore(path, clock=lambda: 1_800_000_000.0)
             acc, _, token = store.login_google("sub-1", "철수")
+            store.record_game(
+                [acc.id],
+                None,
+                "SAME_VIRUS",
+                match={
+                    "seat_accounts": {0: acc.id},
+                    "duration_s": 95,
+                    "room_name": "테스트 방",
+                    "num_players": 2,
+                    "turns": 11,
+                    "exploits": True,
+                    "loser_seat": 1,
+                    "loss_reason": "SAME_VIRUS",
+                    "participants": [
+                        {"seat": 0, "nickname": "철수", "kind": "human", "npc_id": None,
+                         "npc_trait": None, "left_bot": False, "hand_count": 5,
+                         "quarantine": {"WANNACRY": 1}, "awards": []},
+                        {"seat": 1, "nickname": "바이트", "kind": "npc", "npc_id": "byte",
+                         "npc_trait": "허풍쟁이", "left_bot": False, "hand_count": 3,
+                         "quarantine": {"ILOVEYOU": 4}, "awards": ["오늘의 사기꾼"]},
+                    ],
+                },
+            )
             store.db.close()
-            again = AccountStore(path)
-            self.assertEqual(again.by_login_token(token).id, acc.id)
+            again = AccountStore(path, clock=lambda: 1_800_000_100.0)
+            loaded = again.by_login_token(token)
+            self.assertEqual(loaded.id, acc.id)
+            self.assertEqual(len(loaded.recent_matches), 1)
+            self.assertEqual(loaded.recent_matches[0]["room_name"], "테스트 방")
+            self.assertTrue(loaded.recent_matches[0]["won"])
+            self.assertEqual(loaded.recent_matches[0]["participants"][1]["npc_id"], "byte")
             again.db.close()
+
+    def test_recent_matches_keeps_latest_five_and_cleans_orphans(self):
+        now = [1_800_000_000.0]
+        store = AccountStore(":memory:", clock=lambda: now[0])
+        a, _, _ = store.login_google("g-a", "A")
+        b, _, _ = store.login_google("g-b", "B")
+        for i in range(7):
+            now[0] += 60.0
+            loser_seat = 0 if i % 2 == 0 else 1
+            store.record_game(
+                [a.id, b.id],
+                a.id if loser_seat == 0 else b.id,
+                "SAME_VIRUS",
+                match={
+                    "seat_accounts": {0: a.id, 1: b.id},
+                    "duration_s": 30 + i,
+                    "room_name": f"방 {i}",
+                    "num_players": 2,
+                    "turns": 5 + i,
+                    "exploits": i % 2 == 1,
+                    "loser_seat": loser_seat,
+                    "loss_reason": "SAME_VIRUS",
+                    "participants": [
+                        {"seat": 0, "nickname": "A", "kind": "human", "npc_id": None,
+                         "npc_trait": None, "left_bot": False, "hand_count": 4, "quarantine": {}, "awards": []},
+                        {"seat": 1, "nickname": "B", "kind": "human", "npc_id": None,
+                         "npc_trait": None, "left_bot": False, "hand_count": 4, "quarantine": {}, "awards": []},
+                    ],
+                },
+            )
+        pa = store.get(a.id).profile()
+        pb = store.get(b.id).profile()
+        self.assertEqual([m["room_name"] for m in pa["recent_matches"]], ["방 6", "방 5", "방 4", "방 3", "방 2"])
+        self.assertEqual([m["room_name"] for m in pb["recent_matches"]], ["방 6", "방 5", "방 4", "방 3", "방 2"])
+        # 같은 경기에서 A(좌석 0, 패배)와 B(좌석 1, 승리)가 각자 시점으로 기록된다.
+        self.assertEqual((pa["recent_matches"][0]["my_seat"], pa["recent_matches"][0]["won"]), (0, False))
+        self.assertEqual((pb["recent_matches"][0]["my_seat"], pb["recent_matches"][0]["won"]), (1, True))
+        # 고아 matches 행도 정리되어 DB에는 5건만 남는다.
+        total_matches = store.db.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
+        self.assertEqual(total_matches, 5)
 
 
 class LobbyAccountTest(unittest.TestCase):
@@ -198,8 +266,16 @@ class LobbyAccountTest(unittest.TestCase):
         acc = self.store.get(self.lobby.sessions[a].account_id)
         self.assertEqual(acc.games, 1)
         self.assertEqual(acc.losses, 1 if game.loser == seat_a else 0)
+        self.assertEqual(len(acc.recent_matches), 1)
+        rec = acc.recent_matches[0]
+        self.assertEqual(rec["num_players"], 2)
+        self.assertEqual(rec["my_seat"], seat_a)
+        self.assertEqual(rec["won"], game.loser != seat_a)
+        self.assertEqual(rec["loss_reason"], game.loss_reason)
+        self.assertEqual(len(rec["participants"]), 2)
         profiles = [(to, m) for to, m in out if m["type"] == "profile"]
         self.assertEqual([to for to, _ in profiles], [a])  # 게스트에게는 보내지 않는다
+        self.assertEqual(len(profiles[0][1]["recent_matches"]), 1)
 
     def _play_until_over(self, room):
         rng = random.Random(3)

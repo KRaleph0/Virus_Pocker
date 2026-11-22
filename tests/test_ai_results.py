@@ -102,3 +102,65 @@ class TestAiResults(AiLobbyTestBase):
         tracker.ai_reasons[seat] = "대리 이전 AI 판단"
         self.lobby._act(room, seat, action)
         self.assertNotIn(seat, tracker.ai_reasons)
+
+    def test_two_humans_four_npcs_surrender_records_recent_match_and_ai_result(self):
+        """로그인 사람 2명 + NPC 4명 대국 중 1명 항복 시 결산·최근 전적이 모두 정상 기록된다."""
+        import tempfile
+        from pathlib import Path
+        from virus_poker.accounts import AccountStore
+        from virus_poker.ai.credentials import JsonFileCredentialStore
+        from virus_poker.ai.hooks import AiLobbyHooks
+        from virus_poker.lobby import Lobby
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = AccountStore(":memory:", clock=lambda: 1_800_000_000.0)
+            clock_now = [100.0]
+            hooks = AiLobbyHooks(
+                catalog=self.hooks.catalog,
+                credential_store=JsonFileCredentialStore(master_key=b"\x01" * 32, path=Path(tmp) / "wallets.json"),
+                provider_for=self.hooks._custom_provider_for,
+                registry=self.hooks.registry,
+            )
+            lobby = Lobby(hooks=hooks, accounts=store, clock=lambda: clock_now[0])
+            hooks.build_runner()
+
+            p1, _ = lobby.hello("호스트", google_sub="g-host")
+            p2, _ = lobby.hello("팀원", google_sub="g-peer")
+            lobby.handle(p1, {"type": "ai_wallet_open"})
+            cred_out = lobby.handle(
+                p1,
+                {"type": "add_credential", "provider": "auto", "secret": self.SECRET_GEMINI, "alias": "키1"},
+            )
+            cred_id = last(cred_out, p1, "ai_wallet")["added_credential_id"]
+            code = next(m for _, m in lobby.handle(p1, {"type": "create_room", "exploits": True}) if m["type"] == "room")["code"]
+            lobby.handle(p2, {"type": "join_room", "code": code})
+            for _ in range(4):
+                lobby.handle(p1, {"type": "add_ai_seat", "credential_id": cred_id, "model_key": "gemini/gemini-4-hydrogen"})
+            lobby.handle(p1, {"type": "start_game"})
+            room = lobby.rooms[code]
+            self.assertEqual(len(room.seats), 6)
+
+            # 시간 경과 후 두 번째 사람이 항복
+            clock_now[0] = 245.0
+            final = lobby.handle(p2, {"type": "surrender"})
+            self.assertIsNone(room.game)
+
+            room_msg = last(final, p1, "room")
+            self.assertEqual(room_msg["last_result"]["reason"], "SURRENDER")
+            self.assertEqual(room_msg["last_result"]["nickname"], "팀원")
+            self.assertEqual(len(room_msg["last_result"]["ai_stats"]), 4)
+            self.assertTrue(last(final, p1, "ai_usage"))
+
+            # 두 사람 모두 최근 5판 전적에 6인(사람 2 + NPC 4) 항복 경기가 각자 승/패 시점으로 기록된다.
+            acc1 = store.get(lobby.sessions[p1].account_id)
+            acc2 = store.get(lobby.sessions[p2].account_id)
+            self.assertEqual((len(acc1.recent_matches), len(acc2.recent_matches)), (1, 1))
+            m1, m2 = acc1.recent_matches[0], acc2.recent_matches[0]
+            self.assertTrue(m1["won"])
+            self.assertFalse(m2["won"])
+            self.assertEqual(m1["loss_reason"], "SURRENDER")
+            self.assertEqual(m1["duration_s"], 145)
+            self.assertEqual(m1["num_players"], 6)
+            self.assertEqual(sum(1 for p in m1["participants"] if p["kind"] == "npc"), 4)
+            self.assertEqual(sum(1 for p in m1["participants"] if p["kind"] == "human"), 2)
+            self.assertTrue(all(p["npc_id"] for p in m1["participants"] if p["kind"] == "npc"))
