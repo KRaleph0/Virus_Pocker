@@ -1753,6 +1753,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
                     View at = centered ? transferCard : seatView(p);
                     int color = ok ? HIT_COLOR : BAD_COLOR;
                     pre.add(TableFx.together(fx.sprite(at, ok ? FxSprite.HIT : FxSprite.MISS, 140, false, centered),
+                            Sfx.step(this, ok ? Sfx.Sound.HIT : Sfx.Sound.MISS),
                             fx.floatText(at, ok ? "적중!" : "빗나감!", color, 60), fx.pulse(seatView(p), color)));
                     break;
                 }

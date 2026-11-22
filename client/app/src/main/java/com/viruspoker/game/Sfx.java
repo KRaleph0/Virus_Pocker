@@ -36,7 +36,11 @@ public final class Sfx {
         /** P2P공유: 모든 손패를 가운데로 모음. */
         GATHER(R.raw.sfx_paper_move, 1f),
         /** 익스플로잇을 받음. */
-        DRAW(R.raw.sfx_card_draw, 0.8f);
+        DRAW(R.raw.sfx_card_draw, 0.8f),
+        /** 검역 판정: 선언 적중 (적중 이펙트와 함께). */
+        HIT(R.raw.sfx_coin, 0.55f),
+        /** 검역 판정: 선언 빗나감 (빗나감 이펙트와 함께). */
+        MISS(R.raw.sfx_hurt, 0.55f);
 
         final int res;
         final float volume;
