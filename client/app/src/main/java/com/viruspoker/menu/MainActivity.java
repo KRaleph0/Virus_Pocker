@@ -14,7 +14,9 @@ import com.viruspoker.ai.settings.AiSettingsActivity;
 import com.viruspoker.game.CardView;
 import com.viruspoker.game.GameActivity;
 import com.viruspoker.game.GameOverlay;
+import com.viruspoker.game.SettingSlider;
 import com.viruspoker.game.SettingToggle;
+import com.viruspoker.game.Bgm;
 import com.viruspoker.game.Sfx;
 import com.viruspoker.game.PixelUi;
 import com.viruspoker.net.ServerConnection;
@@ -184,7 +186,9 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                 new GameOverlay.Choice("크레딧", PixelUi.Tone.BLUE,
                         () -> startActivity(new Intent(this, CreditsActivity.class))),
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
-        overlay.addRow(new SettingToggle(this, "효과음", Sfx.isOn(this), on -> Sfx.setOn(this, on)));
+        // 메인 화면에는 아직 배경음이 없어 배경음 크기는 다음 게임부터 적용된다
+        overlay.addRow(new SettingSlider(this, "배경음", Bgm.level(this), v -> Bgm.setLevel(this, v, null)));
+        overlay.addRow(new SettingSlider(this, "효과음", Sfx.level(this), v -> Sfx.setLevel(this, v)));
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this),
                 on -> CardView.setAnimated(this, on)));
     }

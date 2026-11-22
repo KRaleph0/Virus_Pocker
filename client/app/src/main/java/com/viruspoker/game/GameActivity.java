@@ -721,7 +721,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         options.add(new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
-        overlay.addRow(new SettingToggle(this, "효과음", Sfx.isOn(this), on -> Sfx.setOn(this, on)));
+        overlay.addRow(new SettingSlider(this, "배경음", Bgm.level(this), v -> Bgm.setLevel(this, v, Bgm.INGAME)));
+        overlay.addRow(new SettingSlider(this, "효과음", Sfx.level(this), v -> Sfx.setLevel(this, v)));
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this), on -> {
             CardView.setAnimated(this, on);
             redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게
@@ -823,6 +824,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     @Override protected void onStart() {
         super.onStart();
         foreground = true;
+        Bgm.start(this, Bgm.INGAME);  // 곡 파일이 아직 없으면 아무것도 안 한다
         if (isSpectator() && client != null) client.start();
         handler.removeCallbacks(timerTick);
         handler.post(timerTick);
@@ -833,6 +835,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override protected void onStop() {
         foreground = false;
+        Bgm.stop();
         cancelPovRotation(false);
         dismissRotationBanner();
         if (isSpectator()) client.close();

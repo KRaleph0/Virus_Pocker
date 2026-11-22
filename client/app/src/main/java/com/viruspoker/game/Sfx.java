@@ -48,12 +48,14 @@ public final class Sfx {
     }
 
     private static final String PREFS = "ui";
-    private static final String KEY_ON = "sfx_on";
+    private static final String KEY_LEVEL = "sfx_level";
+    private static final float DEFAULT_LEVEL = 0.8f;
 
     private static SoundPool pool;
     private static final Map<Sound, Integer> ids = new EnumMap<>(Sound.class);
     private static final Set<Integer> loaded = new HashSet<>();
-    private static Boolean on;
+    /** 설정 음량 0~1 (0이면 끔). */
+    private static Float level;
 
     private Sfx() {
     }
@@ -89,7 +91,7 @@ public final class Sfx {
         if (pool == null) preload(context);
         Integer id = ids.get(sound);
         if (id == null || !loaded.contains(id)) return;
-        float v = Math.max(0f, Math.min(1f, sound.volume * scale));
+        float v = Math.max(0f, Math.min(1f, sound.volume * scale * level(context)));
         pool.play(id, v, v, 1, 0, 1f);
     }
 
@@ -103,14 +105,20 @@ public final class Sfx {
     }
 
     public static boolean isOn(Context context) {
-        if (on == null) {
-            on = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON, true);
-        }
-        return on;
+        return level(context) > 0f;
     }
 
-    public static void setOn(Context context, boolean value) {
-        on = value;
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ON, value).apply();
+    public static float level(Context context) {
+        if (level == null) {
+            level = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_LEVEL, DEFAULT_LEVEL);
+        }
+        return level;
+    }
+
+    /** 설정 슬라이더. 바꾼 크기를 바로 들려주려고 짧은 소리를 한 번 낸다. */
+    public static void setLevel(Context context, float value) {
+        level = value;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putFloat(KEY_LEVEL, value).apply();
+        play(context, Sound.GIVE);
     }
 }
