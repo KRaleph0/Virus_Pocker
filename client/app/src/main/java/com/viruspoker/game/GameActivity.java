@@ -722,7 +722,9 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         overlay.show(GameOverlay.Banner.NONE, null, "설정", "진동 설정은 준비 중입니다", true,
                 options.toArray(new GameOverlay.Choice[0]));
         overlay.addRow(new SettingSlider(this, "배경음", Bgm.level(this), v -> Bgm.setLevel(this, v, Bgm.INGAME)));
-        overlay.addRow(new SettingSlider(this, "효과음", Sfx.level(this), v -> Sfx.setLevel(this, v)));
+        SettingSlider sfxRow = new SettingSlider(this, "효과음", Sfx.level(this), v -> Sfx.setLevel(this, v));
+        sfxRow.setOnRelease(() -> Sfx.preview(this));
+        overlay.addRow(sfxRow);
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this), on -> {
             CardView.setAnimated(this, on);
             redrawAll(safeArea);  // 깜빡이던 카드가 바로 멈추거나 다시 깜빡이게

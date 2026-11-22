@@ -115,10 +115,14 @@ public final class Sfx {
         return level;
     }
 
-    /** 설정 슬라이더. 바꾼 크기를 바로 들려주려고 짧은 소리를 한 번 낸다. */
+    /** 설정 슬라이더. */
     public static void setLevel(Context context, float value) {
         level = value;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putFloat(KEY_LEVEL, value).apply();
+    }
+
+    /** 슬라이더에서 손을 뗐을 때 바뀐 크기를 짧게 들려준다. */
+    public static void preview(Context context) {
         play(context, Sound.GIVE);
     }
 }

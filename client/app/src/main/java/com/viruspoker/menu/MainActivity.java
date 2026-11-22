@@ -188,7 +188,9 @@ public class MainActivity extends AppCompatActivity implements ServerConnection.
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
         // 메인 화면에는 아직 배경음이 없어 배경음 크기는 다음 게임부터 적용된다
         overlay.addRow(new SettingSlider(this, "배경음", Bgm.level(this), v -> Bgm.setLevel(this, v, null)));
-        overlay.addRow(new SettingSlider(this, "효과음", Sfx.level(this), v -> Sfx.setLevel(this, v)));
+        SettingSlider sfxRow = new SettingSlider(this, "효과음", Sfx.level(this), v -> Sfx.setLevel(this, v));
+        sfxRow.setOnRelease(() -> Sfx.preview(this));
+        overlay.addRow(sfxRow);
         overlay.addRow(new SettingToggle(this, "카드 애니메이션", CardView.isAnimated(this),
                 on -> CardView.setAnimated(this, on)));
     }
