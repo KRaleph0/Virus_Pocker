@@ -23,6 +23,8 @@ public class CreditsActivity extends AppCompatActivity {
             {"갈무리(Galmuri) 폰트", "quiple", "SIL Open Font License 1.1"},
             {"Lobe Icons", "LobeHub", "MIT License"},
             {"Simple Icons", "Simple Icons 기여자", "CC0 1.0"},
+            {"Adventure Music Collection Pack 1 (배경음)", "ansimuz", "개인·상업 사용 및 수정 허용"},
+            {"400+ Sounds Pack (효과음)", "Chequered Ink", "CC0 1.0"},
     };
 
     @Override

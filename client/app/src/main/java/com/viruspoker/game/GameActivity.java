@@ -826,7 +826,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
     @Override protected void onStart() {
         super.onStart();
         foreground = true;
-        Bgm.start(this, Bgm.INGAME);  // 곡 파일이 아직 없으면 아무것도 안 한다
         if (isSpectator() && client != null) client.start();
         handler.removeCallbacks(timerTick);
         handler.post(timerTick);
@@ -837,7 +836,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
 
     @Override protected void onStop() {
         foreground = false;
-        Bgm.stop();
         cancelPovRotation(false);
         dismissRotationBanner();
         if (isSpectator()) client.close();

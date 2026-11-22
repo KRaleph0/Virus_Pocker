@@ -1,18 +1,23 @@
 package com.viruspoker.game;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.os.Bundle;
 
 /**
- * 배경음 (한 번에 한 곡, 반복 재생). 곡 파일은 res/raw에 이름으로 찾는다.
- * 파일이 아직 없으면 조용히 아무것도 하지 않으므로, 음악은 나중에 파일만 넣으면 된다.
+ * 배경음 (한 번에 한 곡, 반복 재생). 곡 파일은 res/raw에 이름으로 찾고, 없으면 조용히 건너뛴다.
  *
- * 쓰는 곳: 화면의 onStart에서 start(이름), onStop에서 stop().
+ * 어느 곡을 틀지는 앱 전체에서 한 곳(Lifecycle)이 정한다: 게임 화면이면 인게임 곡, 그 밖의 화면은 로비 곡.
+ * 메뉴 화면끼리 오가도 로비 곡은 끊기지 않고, 앱이 화면에서 사라지면 멈췄다가 돌아오면 다시 튼다.
  */
 public final class Bgm {
-    /** 인게임 루프. res/raw/bgm_ingame.ogg (또는 .mp3/.wav)를 넣으면 재생된다. */
+    /** 인게임 루프 (res/raw/bgm_ingame). */
     public static final String INGAME = "bgm_ingame";
+    /** 로비·메뉴 루프 (res/raw/bgm_lobby). */
+    public static final String LOBBY = "bgm_lobby";
 
     /** 설정 100%일 때의 실제 음량: 효과음보다 한참 작게 깔아 둔다. */
     private static final float MAX_VOLUME = 0.55f;
@@ -26,6 +31,14 @@ public final class Bgm {
     private static Float level;
 
     private Bgm() {
+    }
+
+    /**
+     * 곡마다 원본 음량이 달라 맞춰 주는 값. 원본 평균 음량: 인게임 -22dB, 로비 -15dB
+     * → 로비 곡을 약 7dB 줄여 두 곡이 비슷하게 들리게 한다.
+     */
+    private static float gain(String name) {
+        return LOBBY.equals(name) ? 0.42f : 1f;
     }
 
     /** name 곡을 반복 재생한다. 이미 그 곡이 나오고 있으면 그대로 둔다. */
@@ -45,16 +58,21 @@ public final class Bgm {
                 .build(), 0);
         if (mp == null) return;
         mp.setLooping(true);
-        float v = level(context) * MAX_VOLUME;
-        mp.setVolume(v, v);
-        mp.start();
-        player = mp;
         current = name;
+        player = mp;
+        applyVolume(context);
+        mp.start();
     }
 
-    /** 화면을 벗어날 때 멈추고 자원을 놓는다. */
+    /** 멈추고 자원을 놓는다. */
     public static synchronized void stop() {
         release();
+    }
+
+    private static void applyVolume(Context context) {
+        if (player == null) return;
+        float v = level(context) * MAX_VOLUME * gain(current);
+        player.setVolume(v, v);
     }
 
     private static void release() {
@@ -81,17 +99,42 @@ public final class Bgm {
         return level;
     }
 
-    /** 설정 슬라이더: 0이면 바로 멈추고, 올리면 지금 곡 음량을 바로 바꾼다. name이 있으면 꺼져 있던 곡도 다시 튼다. */
+    /** 설정 슬라이더: 0이면 바로 멈추고, 올리면 지금 곡 음량을 바로 바꾼다. 꺼져 있었으면 name 곡을 다시 튼다. */
     public static synchronized void setLevel(Context context, float value, String name) {
         level = value;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putFloat(KEY_LEVEL, value).apply();
         if (value <= 0f) {
             stop();
         } else if (player != null) {
-            float v = value * MAX_VOLUME;
-            player.setVolume(v, v);
+            applyVolume(context);
         } else if (name != null) {
             start(context, name);
         }
+    }
+
+    /**
+     * 앱 전체 화면 전환에 맞춰 곡을 고른다. VirusPokerApp에서 한 번 등록한다.
+     * 화면이 하나라도 보이면 그 화면에 맞는 곡, 모두 사라지면(홈 버튼 등) 멈춤.
+     */
+    public static final class Lifecycle implements Application.ActivityLifecycleCallbacks {
+        private int started;
+
+        @Override
+        public void onActivityStarted(Activity a) {
+            started++;
+            start(a, a instanceof GameActivity ? INGAME : LOBBY);
+        }
+
+        @Override
+        public void onActivityStopped(Activity a) {
+            started = Math.max(0, started - 1);
+            if (started == 0) stop();
+        }
+
+        @Override public void onActivityCreated(Activity a, Bundle b) { }
+        @Override public void onActivityResumed(Activity a) { }
+        @Override public void onActivityPaused(Activity a) { }
+        @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+        @Override public void onActivityDestroyed(Activity a) { }
     }
 }
