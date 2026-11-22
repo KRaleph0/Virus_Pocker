@@ -54,7 +54,7 @@ class DuplicateCredentialError(CredentialError):
     """동일 지갑 내 중복된 비밀 값 등록 시도 예외."""
 
 
-class CredentialNotFoundError(KeyError):
+class CredentialNotFoundError(CredentialError, KeyError):
     """요청한 인증 정보가 존재하지 않거나 권한이 없을 때 발생하는 예외."""
 
 
@@ -246,7 +246,7 @@ def validate_and_extract_meta(
     if provider not in VALID_PROVIDERS:
         raise CredentialError(f"지원하지 않는 공급자입니다: {provider}")
     if not isinstance(secret, str) or not secret.strip():
-        raise CredentialError("인증 비밀 값을 입력해 주세요.")
+        raise CredentialError("API 키 또는 서비스 계정 JSON을 입력하세요.")
 
     trimmed = secret.strip()
     meta: dict[str, Any] = {}
@@ -272,6 +272,13 @@ def validate_and_extract_meta(
         meta["client_email"] = sa_data["client_email"].strip()
         if not meta.get("location"):
             meta["location"] = "global"
+        from .providers.vertex_auth import parse_vertex_credentials
+        from .errors import AiError
+        try:
+            checked = parse_vertex_credentials(trimmed, meta)
+            meta["location"] = checked.location
+        except AiError as exc:
+            raise CredentialError(str(exc)) from None
     else:
         if len(trimmed) < 8:
             raise CredentialError("API 키 길이가 너무 짧습니다.")
@@ -331,7 +338,6 @@ class CredentialSummary:
     provider: str
     public_meta: dict[str, Any]
     models: list[Any] = field(default_factory=list)
-    limits: dict[str, Any] = field(default_factory=dict)
     created_at: float = 0.0
     last_used_at: float | None = None
     last_status: str = "ok"
@@ -344,7 +350,6 @@ class CredentialSummary:
             "provider": self.provider,
             "public_meta": dict(self.public_meta),
             "models": list(self.models),
-            "limits": dict(self.limits),
             "created_at": self.created_at,
             "last_used_at": self.last_used_at,
             "last_status": self.last_status,
@@ -361,7 +366,6 @@ class StoredCredential:
     key_fingerprint: str
     public_meta: dict[str, Any]
     models: list[Any]
-    limits: dict[str, Any]
     ciphertext: str  # base64 encoded
     nonce: str       # base64 encoded
     key_version: int = CURRENT_KEY_VERSION
@@ -377,7 +381,6 @@ class StoredCredential:
             provider=self.provider,
             public_meta=dict(self.public_meta),
             models=list(self.models),
-            limits=dict(self.limits),
             created_at=self.created_at,
             last_used_at=self.last_used_at,
             last_status=self.last_status,
@@ -392,7 +395,6 @@ class StoredCredential:
             "key_fingerprint": self.key_fingerprint,
             "public_meta": self.public_meta,
             "models": self.models,
-            "limits": self.limits,
             "ciphertext": self.ciphertext,
             "nonce": self.nonce,
             "key_version": self.key_version,
@@ -403,6 +405,7 @@ class StoredCredential:
 
     @classmethod
     def from_storage_dict(cls, data: dict[str, Any]) -> StoredCredential:
+        # 이전 버전 레코드의 호출 한도(limits) 항목은 더 이상 쓰지 않으므로 읽지 않는다.
         return cls(
             id=str(data["id"]),
             wallet_id=str(data["wallet_id"]),
@@ -411,7 +414,6 @@ class StoredCredential:
             key_fingerprint=str(data["key_fingerprint"]),
             public_meta=dict(data.get("public_meta") or {}),
             models=list(data.get("models") or []),
-            limits=dict(data.get("limits") or {}),
             ciphertext=str(data["ciphertext"]),
             nonce=str(data["nonce"]),
             key_version=int(data.get("key_version", CURRENT_KEY_VERSION)),
@@ -442,7 +444,6 @@ class CredentialStore(Protocol):
         secret: str,
         public_meta: dict[str, Any] | None,
         models: list[Any],
-        limits: dict[str, Any],
     ) -> CredentialSummary:
         ...
 
@@ -457,7 +458,6 @@ class CredentialStore(Protocol):
         wallet: OpenWallet,
         credential_id: str,
         alias: str | None = None,
-        limits: dict[str, Any] | None = None,
         models: list[Any] | None = None,
         last_status: str | None = None,
     ) -> CredentialSummary:
@@ -468,6 +468,40 @@ class CredentialStore(Protocol):
 
     def open_secret(self, wallet: OpenWallet, credential_id: str) -> str:
         ...
+
+    def get_default_connection(self, wallet: OpenWallet) -> dict[str, str] | None:
+        """지갑의 기본 실행 연결 {"credential_id", "model_key"}를 반환한다. 없으면 None."""
+        ...
+
+    def set_default_connection(
+        self,
+        wallet: OpenWallet,
+        credential_id: str | None,
+        model_key: str | None = None,
+    ) -> dict[str, str] | None:
+        """기본 실행 연결을 저장한다. credential_id가 None이면 지정을 해제한다."""
+        ...
+
+
+def _normalize_default_connection(raw: Any) -> dict[str, str] | None:
+    """저장된 기본 연결 값을 {"credential_id", "model_key"} 형태로 정규화한다. 형식이 틀리면 None."""
+    if not isinstance(raw, dict):
+        return None
+    cid = raw.get("credential_id")
+    model_key = raw.get("model_key")
+    if not isinstance(cid, str) or not cid or not isinstance(model_key, str) or not model_key:
+        return None
+    return {"credential_id": cid, "model_key": model_key}
+
+
+def _new_default_connection(credential_id: str | None, model_key: str | None) -> dict[str, str] | None:
+    """기본 연결 지정 요청 값을 검증한다. credential_id가 None이면 해제(None)를 뜻한다."""
+    if credential_id is None:
+        return None
+    conn = _normalize_default_connection({"credential_id": credential_id, "model_key": model_key})
+    if conn is None:
+        raise CredentialError("기본 연결에는 credential_id와 model_key가 모두 필요합니다.")
+    return conn
 
 
 class JsonFileCredentialStore:
@@ -486,9 +520,15 @@ class JsonFileCredentialStore:
             path = Path(__file__).resolve().parents[2] / "data" / "ai_wallets.json"
         self.path: Path = Path(path)
         self._clock = clock
-        # 구조: {wallet_id: {"verifier": str, "created_at": float, "credentials": {cred_id: StoredCredential}}}
+        # 구조: {wallet_id: {"verifier": str, "created_at": float, "credentials": {cred_id: StoredCredential},
+        #        "default_connection": {"credential_id": str, "model_key": str} | None}}
         self._wallets: dict[str, dict[str, Any]] = {}
         self._load()
+
+    def for_accounts(self):
+        """로그인 서버에서 사용할 계정 저장소와 구형 지갑 이전 경로를 연결한다."""
+        from .account_credentials import AccountCredentialStore
+        return AccountCredentialStore(self._master_key, self.path.with_suffix(".db"), self, self._clock)
 
     def _load(self) -> None:
         if not self.path.exists():
@@ -510,6 +550,7 @@ class JsonFileCredentialStore:
                 "verifier": str(wdata.get("verifier", "")),
                 "created_at": float(wdata.get("created_at", 0.0)),
                 "credentials": creds,
+                "default_connection": _normalize_default_connection(wdata.get("default_connection")),
             }
         self._wallets = loaded
 
@@ -525,6 +566,7 @@ class JsonFileCredentialStore:
                 "verifier": wdata["verifier"],
                 "created_at": wdata["created_at"],
                 "credentials": creds_dict,
+                "default_connection": wdata.get("default_connection"),
             }
         payload = json.dumps({"version": 1, "wallets": out_wallets}, ensure_ascii=False, indent=2)
         tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
@@ -552,6 +594,7 @@ class JsonFileCredentialStore:
                 "verifier": verifier,
                 "created_at": now,
                 "credentials": {},
+                "default_connection": None,
             }
             self._save()
         else:
@@ -568,12 +611,15 @@ class JsonFileCredentialStore:
         return OpenWallet(wallet_id=wallet_id, wallet_key=wallet_key, opened_at=now)
 
     def _require_wallet_Bucket(self, wallet: OpenWallet) -> dict[str, StoredCredential]:
+        return self._wallet_bucket(wallet)["credentials"]
+
+    def _wallet_bucket(self, wallet: OpenWallet) -> dict[str, Any]:
         if not isinstance(wallet, OpenWallet) or wallet.is_closed:
             raise CredentialCryptoError("유효한 열린 지갑이 필요합니다.")
         bucket = self._wallets.get(wallet.wallet_id)
         if bucket is None:
             raise CredentialNotFoundError("존재하지 않는 지갑입니다.")
-        return bucket["credentials"]
+        return bucket
 
     def add(
         self,
@@ -583,12 +629,11 @@ class JsonFileCredentialStore:
         secret: str,
         public_meta: dict[str, Any] | None,
         models: list[Any],
-        limits: dict[str, Any],
     ) -> CredentialSummary:
         creds = self._require_wallet_Bucket(wallet)
         clean_alias = (alias or "").strip()[:ALIAS_MAX_LEN]
         if not clean_alias:
-            raise CredentialError("인증 정보 별칭을 입력해 주세요.")
+            raise CredentialError("AI 키 별칭을 입력하세요.")
 
         safe_meta = validate_and_extract_meta(provider, secret, public_meta)
         fp = compute_key_fingerprint(self._master_key, secret)
@@ -615,7 +660,6 @@ class JsonFileCredentialStore:
             key_fingerprint=fp,
             public_meta=safe_meta,
             models=list(models or []),
-            limits=dict(limits or {}),
             ciphertext=base64.b64encode(ciphertext_bytes).decode("ascii"),
             nonce=base64.b64encode(nonce_bytes).decode("ascii"),
             key_version=CURRENT_KEY_VERSION,
@@ -641,7 +685,6 @@ class JsonFileCredentialStore:
         wallet: OpenWallet,
         credential_id: str,
         alias: str | None = None,
-        limits: dict[str, Any] | None = None,
         models: list[Any] | None = None,
         last_status: str | None = None,
     ) -> CredentialSummary:
@@ -655,8 +698,6 @@ class JsonFileCredentialStore:
             if not clean_alias:
                 raise CredentialError("인증 정보 별칭은 비워 둘 수 없습니다.")
             record.alias = clean_alias
-        if limits is not None:
-            record.limits = dict(limits)
         if models is not None:
             record.models = list(models)
         if last_status is not None:
@@ -666,12 +707,35 @@ class JsonFileCredentialStore:
         return record.to_summary()
 
     def remove(self, wallet: OpenWallet, credential_id: str) -> None:
-        creds = self._require_wallet_Bucket(wallet)
+        bucket = self._wallet_bucket(wallet)
+        creds = bucket["credentials"]
         record = creds.get(credential_id)
         if record is None or record.wallet_id != wallet.wallet_id:
             raise CredentialNotFoundError("해당 인증 정보를 찾을 수 없습니다.")
         del creds[credential_id]
+        # 삭제한 인증 정보를 가리키던 기본 연결은 함께 해제한다.
+        default = bucket.get("default_connection")
+        if isinstance(default, dict) and default.get("credential_id") == credential_id:
+            bucket["default_connection"] = None
         self._save()
+
+    def get_default_connection(self, wallet: OpenWallet) -> dict[str, str] | None:
+        conn = self._wallet_bucket(wallet).get("default_connection")
+        return dict(conn) if isinstance(conn, dict) else None
+
+    def set_default_connection(
+        self,
+        wallet: OpenWallet,
+        credential_id: str | None,
+        model_key: str | None = None,
+    ) -> dict[str, str] | None:
+        bucket = self._wallet_bucket(wallet)
+        conn = _new_default_connection(credential_id, model_key)
+        if conn is not None and conn["credential_id"] not in bucket["credentials"]:
+            raise CredentialNotFoundError("해당 인증 정보를 찾을 수 없습니다.")
+        bucket["default_connection"] = conn
+        self._save()
+        return dict(conn) if conn is not None else None
 
     def open_secret(self, wallet: OpenWallet, credential_id: str) -> str:
         """호출 직전에만 암호문을 메모리에서 복호화하여 평문을 반환한다."""
@@ -719,8 +783,8 @@ def detect_provider_from_secret(raw_secret: str | None) -> str | None:
         except Exception:
             pass
 
-    # 2. Google AI Studio (Gemini API Key: AIza...)
-    if text.startswith("AIza"):
+    # 2. Google AI Studio (Gemini API Key: AIza... 또는 최신 AQ....)
+    if text.startswith("AIza") or text.startswith("AQ."):
         return "gemini"
 
     # 3. Anthropic (Claude API Key: sk-ant-...)

@@ -1,18 +1,20 @@
 """AiRunner 비동기 실행 엔진 단위 테스트."""
 import asyncio
 import json
+import os
 from pathlib import Path
 import random
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from virus_poker.ai.catalog import load_catalog, synthesize_dynamic_model
 from virus_poker.ai.errors import AiError, AiErrorKind
 from virus_poker.ai.levels import ReasoningLevel
-from virus_poker.ai.limits import LimitConfig, UsageLimiter
 from virus_poker.ai.providers.fake import FakeProvider
 from virus_poker.ai.runner import AiActionNotice, AiRunner
 from virus_poker.ai.seat import AiSeat, AiSeatStatus
+from virus_poker.ai.usage import UsageTracker
 from virus_poker.cards import Virus
 from virus_poker.game import Game, Rules
 
@@ -33,15 +35,9 @@ class FakeRunnerClock:
 
 class TestAiRunner(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmpdir.cleanup)
         self.clock = FakeRunnerClock(initial=1000.0)
         self.catalog = load_catalog()
-        self.limiter = UsageLimiter(
-            storage_path=Path(self.tmpdir.name) / "ai_usage.json",
-            clock=self.clock,
-            sleep=self.clock.sleep,
-        )
+        self.usage = UsageTracker()
         self.provider = FakeProvider()
         self.submissions: list[tuple[str, int, dict, AiActionNotice | None]] = []
 
@@ -57,7 +53,7 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             submit=on_submit,
             provider_for=lambda _ep: self.provider,
             open_secret=lambda _wallet, _cred: "fake-secret-key-1234",
-            limiter=self.limiter,
+            usage=self.usage,
             catalog=self.catalog,
             clock=self.clock,
             sleep=self.clock.sleep,
@@ -70,23 +66,22 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             ai_id="a0",
             owner_sid="s_owner",
             owner_wallet="w_owner",
-            model_key="gemini/gemini-3.8-flash",
+            model_key="gemini/gemini-4-hydrogen",
             credential_id="cred_1",
-            reasoning=ReasoningLevel.MEDIUM,
-            nickname="Riki",
+            npc_id="cipher",
+            reasoning=ReasoningLevel.LOW,
         )
         self.seat1 = AiSeat(
             ai_id="a1",
             owner_sid="s_owner",
             owner_wallet="w_owner",
-            model_key="gemini/gemini-3.8-flash",
+            model_key="gemini/gemini-4-hydrogen",
             credential_id="cred_1",
-            reasoning=ReasoningLevel.MEDIUM,
-            nickname="Nova",
+            npc_id="raven",
+            reasoning=ReasoningLevel.LOW,
         )
-        self.limits = LimitConfig(preset="custom", rpm=60, rpd=500, per_game=100)
-        self.runner.register_seat(self.seat0, game_id="g1", limits=self.limits)
-        self.runner.register_seat(self.seat1, game_id="g1", limits=self.limits)
+        self.runner.register_seat(self.seat0, game_id="g1")
+        self.runner.register_seat(self.seat1, game_id="g1")
 
         self.game = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(10))
 
@@ -97,9 +92,9 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             "view": self.game.view(pid),
             "timer": {"seconds_left": seconds_left, "total_seconds": 75.0},
             "seats": [
-                {"seat": 0, "nickname": "Riki"},
-                {"seat": 1, "nickname": "Nova"},
-                {"seat": 2, "nickname": "Byte"},
+                {"seat": 0, "nickname": "사이퍼"},
+                {"seat": 1, "nickname": "레이븐"},
+                {"seat": 2, "nickname": "바이트"},
             ],
         }
 
@@ -108,7 +103,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         active = self.game.active
         seat = self.seat0 if active == 0 else self.seat1
         if active == 2:
-            # active가 0 또는 1이 되도록 1수 진행
             c = self.game.players[2].hand[0]
             self.game.play(2, c.id, 0, Virus.MEMZ)
             active = 0
@@ -146,7 +140,7 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(notice)
         if notice is not None:
             self.assertEqual(notice.ai_reason, "상대 반응 떠보기")
-            self.assertEqual(notice.preset_id, "CLAIM_TRUTH")
+            self.assertEqual(notice.preset_id, "CLAIM")
             self.assertIn("MEMZ", notice.emote_text or "")
 
     async def test_duplicate_seq_game_state_ignored(self) -> None:
@@ -161,13 +155,11 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
 
         msg = self._make_state_msg(0, seq=5)
         task1 = self.runner.feed("ai:a0", msg)
-        # 진행 중 동일 seq 재전송 -> 기존 태스크 유지, 중복 호출 없음
         task2 = self.runner.feed("ai:a0", msg)
         self.assertIs(task1, task2)
         if task1 is not None:
             await task1
 
-        # 완료 후에도 동일 seq 재전송 -> 무시
         task3 = self.runner.feed("ai:a0", msg)
         self.assertIsNone(task3)
 
@@ -179,7 +171,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         c = self.game.players[self.game.active].hand[0]
         self.game.play(self.game.active, c.id, 0, Virus.WANNACRY)
 
-        # JSON이 아닌 잘못된 응답
         self.provider.add_response("저는 카드를 믿겠습니다!")
         task = self.runner.feed("ai:a0", self._make_state_msg(0, seq=10))
         self.assertIsNotNone(task)
@@ -204,10 +195,10 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             owner_wallet="w_owner",
             model_key=dyn_spec.key,
             credential_id="cred_1",
+            npc_id="luke",
             reasoning=ReasoningLevel.HIGH,
-            nickname="Cipher",
         )
-        self.runner.register_seat(dyn_seat, game_id="g1", limits=self.limits, model_spec=dyn_spec)
+        self.runner.register_seat(dyn_seat, game_id="g1", model_spec=dyn_spec)
 
         c = self.game.players[self.game.active].hand[0]
         self.game.play(self.game.active, c.id, 0, Virus.ILOVEYOU)
@@ -222,7 +213,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(dyn_spec.supports_reasoning)
         self.assertEqual(len(self.provider.complete_calls), 1)
 
-        # 좌석 상태를 다시 READY로 복원하여 추론 파라미터 비호환 400 테스트
         dyn_seat.status = AiSeatStatus.READY
         self.provider.complete_calls.clear()
         self.submissions.clear()
@@ -244,7 +234,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.provider.complete_calls), 2)
         self.assertEqual(self.provider.complete_calls[0][0].reasoning, ReasoningLevel.HIGH)
         self.assertEqual(self.provider.complete_calls[1][0].reasoning, "none")
-        # 재시도가 200 OK로 성공했으므로 supports_reasoning=False가 런타임 캐싱되어야 함
         self.assertFalse(dyn_spec.supports_reasoning)
         self.assertFalse(dyn_seat.supports_reasoning)
         self.assertEqual(len(self.submissions), 1)
@@ -271,9 +260,7 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         task = self.runner.feed("ai:a0", self._make_state_msg(0, seq=30))
         self.assertIsNotNone(task)
 
-        # 응답이 끝나기 전에 seq=31(다른 사람 차례인 상태)이 도착
         self.game.declare(0, True)
-        # 이제 차례가 바뀜 -> seq=31 전달
         self.runner.feed("ai:a0", self._make_state_msg(0, seq=31))
 
         if task is not None:
@@ -282,7 +269,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             except asyncio.CancelledError:
                 pass
 
-        # seq=30의 응답은 절대 제출되지 않아야 함
         self.assertEqual(len(self.submissions), 0)
 
     async def test_two_step_bypass_peek_then_pass(self) -> None:
@@ -297,12 +283,12 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             ai_id="a_recv",
             owner_sid="s_owner",
             owner_wallet="w_owner",
-            model_key="gemini/gemini-3.8-flash",
+            model_key="gemini/gemini-4-hydrogen",
             credential_id="cred_1",
+            npc_id="byte",
             reasoning=ReasoningLevel.LOW,
-            nickname="Kira",
         )
-        self.runner.register_seat(seat, game_id="g1", limits=self.limits)
+        self.runner.register_seat(seat, game_id="g1")
 
         # 1단계: peek 응답
         self.provider.add_response('{"action": "peek", "reason": "카드를 먼저 확인"}')
@@ -313,7 +299,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.submissions), 1)
         self.assertEqual(self.submissions[0][2], {"type": "peek"})
 
-        # 서버(Game)가 peek을 적용하면 receiver의 view에 실제 카드가 보이게 됨
         self.game.peek(receiver)
 
         # 2단계: 새 seq(41)의 game_state 전달 -> 두 번째 LLM 호출 -> pass 제출
@@ -334,7 +319,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
             self.submissions[1][2],
             {"type": "pass", "target": third_player, "claim": "WANNACRY"},
         )
-        # 두 번째 호출 프롬프트에는 실제 확인한 카드의 바이러스 정보가 포함되어 있어야 함
         second_req = self.provider.complete_calls[1][0]
         self.assertIn(card.virus.value, second_req.user)
 
@@ -347,14 +331,11 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         self.provider.add_response('{"action": "declare", "says_true": true}', delay_s=0.02)
         self.provider.add_response('{"action": "declare", "says_true": false}')
 
-        # 1번째 호출 시작 (스냅샷: LOW)
         t1 = self.runner.feed("ai:a0", self._make_state_msg(0, seq=50))
-        # 호출 진행 도중에 추론 수준을 HIGH로 변경
         self.runner.update_reasoning("ai:a0", ReasoningLevel.HIGH)
         if t1 is not None:
             await t1
 
-        # 2번째 호출 시작 (새 수준: HIGH)
         t2 = self.runner.feed("ai:a0", self._make_state_msg(0, seq=51))
         if t2 is not None:
             await t2
@@ -368,7 +349,6 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         c = self.game.players[self.game.active].hand[0]
         self.game.play(self.game.active, c.id, 0, Virus.MEMZ)
 
-        # 3회 연속 잘못된 JSON 응답
         self.provider.add_response("잘못된 응답 1")
         self.provider.add_response("잘못된 응답 2")
         self.provider.add_response("잘못된 응답 3")
@@ -383,16 +363,166 @@ class TestAiRunner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.provider.complete_calls), 3)
         self.assertTrue(self.submissions[-1][3].permanent_bot)
 
-        # 4번째 턴(seq=63): provider.complete를 전혀 부르지 않고 bot_delay_s 간격으로 규칙 봇 행동 제출
         t_before = self.clock.now
         task4 = self.runner.feed("ai:a0", self._make_state_msg(0, seq=63))
         if task4 is not None:
             await task4
 
         self.assertGreaterEqual(self.clock.now - t_before, 1.5)
-        self.assertEqual(len(self.provider.complete_calls), 3)  # 여전히 3회 (추가 호출 없음)
+        self.assertEqual(len(self.provider.complete_calls), 3)
         self.assertEqual(len(self.submissions), 4)
         self.assertEqual(self.submissions[3][1], 63)
+
+    async def test_default_random_jitter_pacing_and_jsonl_telemetry(self) -> None:
+        """블록 13: 기본 3.0~4.0초 랜덤 지터, CHOOSE_EXPLOIT 1.5초, JSONL 텔레메트리(비밀값 비포함) 검증."""
+        from virus_poker.cards import Exploit, ExploitCard
+        from virus_poker.game import Phase
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "npc_turns.jsonl"
+            clock = FakeRunnerClock(initial=5000.0)
+            provider = FakeProvider()
+            subs: list[tuple[str, int, dict, AiActionNotice | None]] = []
+
+            runner = AiRunner(
+                submit=lambda sid, seq, act, n: subs.append((sid, seq, act, n)),
+                provider_for=lambda _ep: provider,
+                open_secret=lambda _w, _c: "SUPER_SECRET_SHOULD_NOT_LOG",
+                usage=UsageTracker(),
+                catalog=self.catalog,
+                clock=clock,
+                sleep=clock.sleep,
+                rng=random.Random(2026),
+                turn_log_path=str(log_path),
+            )
+            seat = AiSeat(
+                ai_id="jitter",
+                owner_sid="s_owner",
+                owner_wallet="w_owner",
+                model_key="vertex/deepseek-v4.1-flash-1017",
+                credential_id="cred_1",
+                npc_id="cipher",
+            )
+            runner.register_seat(seat, game_id="g_jitter")
+
+            game = Game(num_players=3, rules=Rules(exploits_enabled=True), rng=random.Random(3))
+            c = game.players[game.active].hand[0]
+            receiver = (game.active + 1) % 3
+            game.play(game.active, c.id, receiver, Virus.MEMZ)
+
+            # 1) 일반 RESPOND 턴 3회 — 모두 [3.0, 4.0] 구간이며 매 턴 값이 미세하게 달라진다.
+            delays: list[float] = []
+            for seq in (10, 11, 12):
+                provider.add_response('{"action": "declare", "says_true": true, "reason": "의심 테스트"}')
+                t0 = clock.now
+                with patch.dict(os.environ, {"VP_DEEPSEEK_REASONING": "low"}):
+                    task = runner.feed(
+                        seat.session_id,
+                        {"type": "game_state", "seq": seq, "view": game.view(receiver), "timer": {"seconds_left": 45.0}},
+                    )
+                    assert task is not None
+                    await task
+                elapsed = clock.now - t0
+                self.assertGreaterEqual(elapsed, 3.0)
+                self.assertLessEqual(elapsed, 4.0)
+                delays.append(round(elapsed, 4))
+            self.assertGreater(len(set(delays)), 1)
+
+            # 2) CHOOSE_EXPLOIT 내부 선택 — 1.5초 고정 대기
+            game.players[receiver].exploit = ExploitCard(id=10, kind=Exploit.P2P_SHARE)
+            game.pending_exploit = (receiver, ExploitCard(id=11, kind=Exploit.SYSTEM_RESTORE))
+            game.phase = Phase.CHOOSE_EXPLOIT
+            t_exp = clock.now
+            task_exp = runner.feed(
+                seat.session_id,
+                {"type": "game_state", "seq": 13, "view": game.view(receiver), "timer": {"seconds_left": 45.0}},
+            )
+            assert task_exp is not None
+            await task_exp
+            self.assertAlmostEqual(clock.now - t_exp, 1.5, places=3)
+
+            # 3) JSONL 로그에 구조화 계측이 기록되며 비밀값/프롬프트는 절대 포함되지 않는다.
+            raw = log_path.read_text(encoding="utf-8")
+            self.assertNotIn("SUPER_SECRET_SHOULD_NOT_LOG", raw)
+            records = [json.loads(line) for line in raw.splitlines() if line.strip()]
+            self.assertEqual(len(records), 4)
+            self.assertEqual(records[0]["model_id"], "deepseek-ai/deepseek-v4.1-flash-1017-maas")
+            self.assertEqual(records[0]["reasoning"], "low")
+            self.assertEqual(records[0]["deepseek_override"], "low")
+            self.assertEqual(records[0]["outcome"], "llm_ok")
+            self.assertEqual(records[3]["outcome"], "exploit_choice")
+
+    async def test_thinking_status_persists_until_jitter_delay_finishes(self) -> None:
+        """블록 14: 빠른 모델 응답 뒤 지터 대기 중에도 THINKING이 유지되고, 제출 직전에만 READY가 방출된다."""
+        clock = FakeRunnerClock(initial=6000.0)
+        provider = FakeProvider()
+        status_events: list[dict[str, Any]] = []
+        observed_during_sleep: list[tuple[AiSeatStatus, str]] = []
+        submissions: list[tuple[str, int, dict[str, Any], AiActionNotice | None]] = []
+
+        seat = AiSeat(
+            ai_id="think_sync",
+            owner_sid="s_owner",
+            owner_wallet="w_owner",
+            model_key="vertex/deepseek-v4.1-flash-1017",
+            credential_id="cred_1",
+            npc_id="cipher",
+        )
+
+        async def spy_sleep(dt: float) -> None:
+            last_status = status_events[-1]["status"] if status_events else ""
+            observed_during_sleep.append((seat.status, last_status))
+            await clock.sleep(dt)
+
+        runner = AiRunner(
+            submit=lambda sid, seq, act, notice: submissions.append((sid, seq, act, notice)),
+            provider_for=lambda _ep: provider,
+            open_secret=lambda _w, _c: "secret",
+            usage=UsageTracker(),
+            catalog=self.catalog,
+            clock=clock,
+            sleep=spy_sleep,
+            bot_delay_s=3.5,
+            on_status_change=lambda _sid, hint: status_events.append(hint),
+        )
+        runner.register_seat(seat, game_id="g_think")
+
+        game = Game(num_players=3, rules=Rules(exploits_enabled=False), rng=random.Random(11))
+        c = game.players[game.active].hand[0]
+        receiver = (game.active + 1) % 3
+        game.play(game.active, c.id, receiver, Virus.MEMZ)
+
+        # 1) 정상 LLM 응답 (0초에 즉시 응답하더라도 3.5초 대기 동안 THINKING 유지)
+        provider.add_response('{"action": "declare", "says_true": true, "reason": "진위 판단"}')
+        task = runner.feed(
+            seat.session_id,
+            {"type": "game_state", "seq": 1, "view": game.view(receiver), "timer": {"seconds_left": 45.0}},
+        )
+        assert task is not None
+        await task
+
+        self.assertEqual(len(observed_during_sleep), 1)
+        self.assertEqual(observed_during_sleep[0], (AiSeatStatus.THINKING, "THINKING"))
+        self.assertEqual(seat.status, AiSeatStatus.READY)
+        self.assertEqual(status_events[-1]["status"], "READY")
+        self.assertEqual(status_events[-1]["hint_code"], "READY")
+
+        # 2) 영구 FALLBACK 좌석도 대기 중에는 THINKING 힌트를 유지하고 제출 직전에 FALLBACK 유휴 상태로 전환
+        observed_during_sleep.clear()
+        status_events.clear()
+        seat.status = AiSeatStatus.FALLBACK
+        task2 = runner.feed(
+            seat.session_id,
+            {"type": "game_state", "seq": 2, "view": game.view(receiver), "timer": {"seconds_left": 45.0}},
+        )
+        assert task2 is not None
+        await task2
+
+        self.assertEqual(len(observed_during_sleep), 1)
+        self.assertEqual(observed_during_sleep[0], (AiSeatStatus.FALLBACK, "THINKING"))
+        self.assertEqual(seat.status, AiSeatStatus.FALLBACK)
+        self.assertEqual(status_events[-1]["status"], "FALLBACK")
+        self.assertEqual(status_events[-1]["hint_code"], "READY")
 
 
 if __name__ == "__main__":

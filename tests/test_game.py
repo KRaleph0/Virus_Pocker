@@ -265,11 +265,14 @@ class ExploitTest(unittest.TestCase):
         g = make(hands=[[V.CIH] * 2, [V.MEMZ] * 2, [V.MEMZ] * 2], exploits=True)
         give_exploit(g, 0, Exploit.FIREWALL)
         g.use_exploit(0)  # 1턴에 설치
-        for _ in range(3):  # 2, 3, 4턴
+        self.assertEqual(g.view(1)["players"][0]["firewall_turns"], 3)
+        for left in (3, 2, 1):  # 2, 3, 4턴
             g._start_turn(1)
             self.assertIsNotNone(g.players[0].firewall_until)
+            self.assertEqual(g.view(1)["players"][0]["firewall_turns"], left)
         g._start_turn(1)  # 5턴
         self.assertIsNone(g.players[0].firewall_until)
+        self.assertEqual(g.view(1)["players"][0]["firewall_turns"], 0)
 
     def test_hotfix_moves_quarantine_card(self):
         g = make(hands=[[V.CIH] * 2, [V.MEMZ], [V.MEMZ]], exploits=True)
@@ -306,6 +309,14 @@ class ExploitTest(unittest.TestCase):
         g.use_exploit(g.active)
         self.assertEqual([len(p.hand) for p in g.players], before_sizes)
         self.assertEqual(sorted(c.id for p in g.players for c in p.hand), before_cards)
+
+    def test_surrender_ends_game_immediately_even_off_turn(self):
+        g = make(hands=[[V.CIH] * 2, [V.MEMZ] * 2, [V.BEN_DROWNED] * 2], exploits=False)
+        events = g.surrender(2)  # 0번 차례여도 2번이 즉시 항복 가능
+        self.assertEqual((g.phase, g.loser, g.loss_reason), (Phase.GAME_OVER, 2, "SURRENDER"))
+        self.assertEqual([(e.kind, e.data) for e in events], [("GAME_OVER", {"loser": 2, "reason": "SURRENDER"})])
+        with self.assertRaises(IllegalAction):
+            g.surrender(1)
 
 
 class BotTest(unittest.TestCase):

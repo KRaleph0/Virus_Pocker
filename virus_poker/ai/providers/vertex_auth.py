@@ -14,6 +14,7 @@ import base64
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 import time
 from typing import Any, Callable
 
@@ -27,6 +28,23 @@ GCP_CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token"
 DEFAULT_REFRESH_MARGIN_S = 120.0
 JWT_LIFETIME_S = 3600
+
+
+def validate_vertex_location(location: str) -> str:
+    """리전은 호스트의 한 구성 요소만 허용한다. 실제 가용성은 공급자가 판단한다."""
+    if not isinstance(location, str):
+        raise AiError(AiErrorKind.AUTH, "Vertex AI 리전 형식이 올바르지 않습니다.")
+    loc = location.strip().lower()
+    if len(loc) > 64 or not re.fullmatch(r"global|[a-z]+(?:-[a-z]+)*[0-9]+", loc):
+        raise AiError(AiErrorKind.AUTH, "Vertex AI 리전 형식이 올바르지 않습니다.")
+    return loc
+
+
+def validate_vertex_model(model_id: str) -> None:
+    """모델 식별자와 선택적인 게시자 접두사만 허용하며 URL 제어 문자는 차단한다."""
+    if (not isinstance(model_id, str) or len(model_id) > 256 or ".." in model_id
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]*(?:/[A-Za-z0-9][A-Za-z0-9_.@-]*)?", model_id)):
+        raise AiError(AiErrorKind.MODEL, "Vertex AI 모델 ID 형식이 올바르지 않습니다.")
 
 
 @dataclass(frozen=True)
@@ -91,6 +109,11 @@ def parse_vertex_credentials(
             "서비스 계정 JSON에 필수 필드(project_id, client_email, private_key, token_uri)가 누락되었습니다.",
         )
 
+    if token_uri != DEFAULT_TOKEN_URI:
+        raise AiError(AiErrorKind.AUTH, "Google 공식 OAuth 인증 주소만 사용할 수 있습니다.")
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}[a-z0-9]|[a-z]", project_id):
+        raise AiError(AiErrorKind.AUTH, "Vertex AI 프로젝트 ID 형식이 올바르지 않습니다.")
+
     location = "global"
     if isinstance(meta, dict) and isinstance(meta.get("location"), str) and meta["location"].strip():
         location = meta["location"].strip()
@@ -103,7 +126,7 @@ def parse_vertex_credentials(
         private_key=private_key,
         private_key_id=private_key_id,
         token_uri=token_uri,
-        location=location,
+        location=validate_vertex_location(location),
     )
 
 
@@ -155,7 +178,7 @@ def _build_signed_jwt_sync(info: VertexCredentialsInfo, now_epoch: int) -> str:
 
 def vertex_base_url(location: str) -> str:
     """리전(location)에 맞는 Vertex AI 엔드포인트 기본 URL을 반환한다."""
-    loc = (location or "global").strip().lower()
+    loc = validate_vertex_location(location)
     if loc == "global":
         return "https://aiplatform.googleapis.com"
     return f"https://{loc}-aiplatform.googleapis.com"
@@ -237,6 +260,8 @@ class VertexAuthManager:
         assertion: str,
         timeout_s: float,
     ) -> tuple[str, int]:
+        if token_uri != DEFAULT_TOKEN_URI:
+            raise AiError(AiErrorKind.AUTH, "Google 공식 OAuth 인증 주소만 사용할 수 있습니다.")
         form_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
             "assertion": assertion,
@@ -247,10 +272,11 @@ class VertexAuthManager:
                     token_uri,
                     data=form_data,
                     timeout=timeout_s,
+                    follow_redirects=False,
                 )
             else:
                 async with httpx.AsyncClient(timeout=timeout_s) as client:
-                    resp = await client.post(token_uri, data=form_data)
+                    resp = await client.post(token_uri, data=form_data, follow_redirects=False)
         except httpx.TimeoutException as exc:
             raise AiError(
                 AiErrorKind.TEMPORARY,
@@ -265,7 +291,7 @@ class VertexAuthManager:
         if resp.status_code in (400, 401, 403):
             raise AiError(
                 AiErrorKind.AUTH,
-                "Vertex AI 서비스 계정 인증이 거부되었습니다. 키와 권한을 확인해 주세요.",
+                "Vertex AI 서비스 계정 인증이 거부되었습니다. 키와 권한을 확인하세요.",
             )
         if resp.status_code == 429:
             raise AiError(

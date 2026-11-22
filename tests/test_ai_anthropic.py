@@ -50,7 +50,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
 
     def test_thinking_payload_omits_temperature_and_enforces_max_tokens_over_budget(self) -> None:
         """thinking 활성화 시 temperature 제외 및 max_tokens > budget_tokens 보장을 검증한다."""
-        spec_adaptive = self.catalog.get("anthropic/claude-sonnet-5-5")
+        spec_adaptive = self.catalog.get("anthropic/claude-haiku-5-5")
         self.assertIsNotNone(spec_adaptive)
         assert spec_adaptive is not None
 
@@ -62,7 +62,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
             timeout_s=30.0,
         )
         payload = build_anthropic_payload(req, is_vertex=False)
-        self.assertEqual(payload["model"], "claude-sonnet-5-5")
+        self.assertEqual(payload["model"], "claude-haiku-5-5")
         self.assertEqual(payload["thinking"], {"type": "adaptive"})
         self.assertEqual(payload["output_config"], {"effort": "high"})
         self.assertNotIn("temperature", payload)
@@ -72,7 +72,7 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
             key="anthropic/claude-budget-test",
             provider="anthropic",
             endpoint="anthropic",
-            model_id="claude-sonnet-5-5",
+            model_id="claude-haiku-5-5",
             label="Claude Budget Test",
             icon_key="claude",
             reasoning={
@@ -130,11 +130,11 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
         provider = AnthropicProvider(http_client=client)
 
         # 1) Anthropic 직접 API 호출
-        spec_direct = self.catalog.get("anthropic/claude-sonnet-5-5")
+        spec_direct = self.catalog.get("anthropic/claude-haiku-5-5")
         assert spec_direct is not None
         req_direct = ProviderRequest(
             model=spec_direct,
-            reasoning=ReasoningLevel.MEDIUM,
+            reasoning=ReasoningLevel.LOW,
             system="S",
             user="U",
             timeout_s=20.0,
@@ -148,9 +148,8 @@ class AnthropicProviderTests(unittest.IsolatedAsyncioTestCase):
         body_direct = json.loads(captured_requests[0].content.decode("utf-8"))
         self.assertIn("model", body_direct)
 
-        # 2) Vertex AI 파트너 모델 Claude (rawPredict) 호출
-        spec_vertex = self.catalog.get("vertex/claude-opus-5-5")
-        assert spec_vertex is not None
+        # 2) Vertex AI 파트너 모델 Claude (rawPredict) 동적 호출
+        spec_vertex = synthesize_dynamic_model("claude-opus-5-5", provider="vertex")
         req_vertex = ProviderRequest(
             model=spec_vertex,
             reasoning=ReasoningLevel.LOW,

@@ -11,7 +11,13 @@ from .levels import ReasoningLevel
 
 VALID_PROVIDERS = {"openai", "anthropic", "gemini", "vertex"}
 VALID_ENDPOINTS = {"openai", "anthropic", "gemini", "vertex"}
-VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "deepseek", "generic"}
+VALID_ICON_KEYS = {"gemini", "claude", "gpt", "grok", "deepseek", "glm", "llama", "generic"}
+VALID_API_STYLES = {
+    "gemini_generate_content",
+    "openai_chat_completions",
+    "openai_responses",
+    "anthropic_messages",
+}
 REQUIRED_REASONING_LEVELS = {level.value for level in ReasoningLevel}
 
 
@@ -30,6 +36,10 @@ class ModelSpec:
     doc_url: str | None = None
     supports_reasoning: bool = True
     is_dynamic: bool = False
+    api_style: str = "gemini_generate_content"
+    default_location: str | None = None
+    reasoning_note: str = ""
+    availability_note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -40,6 +50,8 @@ class ModelSpec:
             "supports_reasoning": self.supports_reasoning,
             "is_dynamic": self.is_dynamic,
             "tier": self.tier,
+            "reasoning_note": self.reasoning_note,
+            "availability_note": self.availability_note,
         }
 
 
@@ -105,6 +117,26 @@ def load_catalog(path: str | Path | None = None) -> ModelCatalog:
         if not isinstance(reasoning, dict) or not REQUIRED_REASONING_LEVELS.issubset(reasoning.keys()):
             raise ValueError(f"모델 {key}에 필수 추론 단계({REQUIRED_REASONING_LEVELS})가 모두 정의되어야 합니다")
 
+        api_style = item.get("api_style")
+        if not api_style:
+            mid = item.get("model_id", key).lower()
+            if endpoint == "anthropic" or provider == "anthropic":
+                api_style = "anthropic_messages"
+            elif endpoint == "openai" or provider == "openai":
+                api_style = "openai_chat_completions"
+            elif endpoint == "vertex":
+                if "claude" in mid:
+                    api_style = "anthropic_messages"
+                elif icon_key in ("grok", "deepseek", "gpt") or any(k in mid for k in ("grok", "deepseek", "llama", "gpt-oss", "glm")):
+                    api_style = "openai_chat_completions"
+                else:
+                    api_style = "gemini_generate_content"
+            else:
+                api_style = "gemini_generate_content"
+
+        if api_style not in VALID_API_STYLES:
+            raise ValueError(f"유효하지 않은 api_style: {api_style}")
+
         specs.append(
             ModelSpec(
                 key=key,
@@ -120,6 +152,10 @@ def load_catalog(path: str | Path | None = None) -> ModelCatalog:
                 doc_url=item.get("doc_url"),
                 supports_reasoning=item.get("supports_reasoning", True),
                 is_dynamic=False,
+                api_style=api_style,
+                default_location=item.get("default_location"),
+                reasoning_note=item.get("reasoning_note", ""),
+                availability_note=item.get("availability_note", ""),
             )
         )
 
@@ -133,6 +169,14 @@ def clean_model_label(model_id: str) -> str:
         name = name[4:]
     elif name.lower().startswith("deepseek-ai/"):
         name = name[len("deepseek-ai/"):]
+    elif name.lower().startswith("meta/"):
+        name = name[len("meta/"):]
+    elif name.lower().startswith("openai/"):
+        name = name[len("openai/"):]
+    elif name.lower().startswith("z-ai/"):
+        name = name[len("z-ai/"):]
+    elif name.lower().startswith("zai-org/"):
+        name = name[len("zai-org/"):]
     if name.lower().endswith("-maas"):
         name = name[:-5]
 
@@ -142,10 +186,6 @@ def clean_model_label(model_id: str) -> str:
     # 하이픈으로 구분된 버전 숫자(예: 3-7, 2-5, 4-5)를 점 표기(3.7, 2.5, 4.5)로 변환
     name = re.sub(r"(\d+)-(\d+)", r"\1.\2", name)
 
-    # 접두사/공급자별 전형적인 형식 정제
-    # gemini-4.0-argon-preview -> Gemini 4.0 Argon
-    # claude-sonnet-5-5 -> Claude Sonnet 5.5
-    # gpt-6-astra -> GPT 6 Astra
     parts = name.replace("_", "-").split("-")
     cleaned_parts: list[str] = []
     for p in parts:
@@ -155,8 +195,14 @@ def clean_model_label(model_id: str) -> str:
             continue
         if p.lower() == "gpt":
             cleaned_parts.append("GPT")
+        elif p.lower() == "oss":
+            cleaned_parts.append("OSS")
         elif p.lower() == "deepseek":
             cleaned_parts.append("DeepSeek")
+        elif p.lower() == "llama":
+            cleaned_parts.append("Llama")
+        elif p.lower() == "glm":
+            cleaned_parts.append("GLM")
         elif re.match(r"^o[1-9]", p.lower()):
             cleaned_parts.append(p.upper() if len(p) <= 2 else p[0].upper() + p[1:])
         elif p.lower() in ("ai", "llm", "api"):
@@ -175,7 +221,11 @@ def determine_icon_key(model_id: str, provider: str) -> str:
         return "grok"
     if "deepseek" in mid or mid.startswith("deepseek-ai/"):
         return "deepseek"
-    if "gemini" in mid or p == "gemini":
+    if "glm" in mid or mid.startswith("zai-org/"):
+        return "glm"
+    if "llama" in mid or "muse" in mid or "ember" in mid or mid.startswith("meta/"):
+        return "llama"
+    if "gemini" in mid or (p == "gemini" and "gpt" not in mid):
         return "gemini"
     if "claude" in mid or p == "anthropic":
         return "claude"
@@ -193,32 +243,54 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
     label = display_name if (display_name and display_name.strip()) else clean_model_label(model_id)
     icon_key = determine_icon_key(model_id, provider)
 
-    reasoning: dict[str, Any] = {}
+    api_style = "gemini_generate_content"
+    if provider == "anthropic":
+        api_style = "anthropic_messages"
+    elif provider == "openai":
+        api_style = "openai_chat_completions"
+    elif provider == "vertex":
+        mid = model_id.lower()
+        if "claude" in mid:
+            api_style = "anthropic_messages"
+        elif "gemini" in mid:
+            api_style = "gemini_generate_content"
+        elif "muse" in mid or "ember" in mid:
+            api_style = "openai_responses"
+        else:
+            api_style = "openai_chat_completions"
 
-    if icon_key == "gemini":
+    reasoning: dict[str, Any] = {}
+    if api_style == "gemini_generate_content":
         reasoning = {
             "low": {"thinking_config": {"thinking_level": "low"}},
             "medium": {"thinking_config": {"thinking_level": "medium"}},
             "high": {"thinking_config": {"thinking_level": "high"}},
         }
-    elif icon_key == "claude":
+    elif api_style == "anthropic_messages":
         reasoning = {
             "low": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
             "medium": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"}},
             "high": {"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}},
         }
-    elif icon_key == "gpt":
+    elif api_style == "openai_responses":
         reasoning = {
             "low": {"reasoning": {"effort": "low"}},
             "medium": {"reasoning": {"effort": "medium"}},
-            "high": {"reasoning": {"effort": "high"}}
+            "high": {"reasoning": {"effort": "high"}},
         }
-    elif icon_key in ("grok", "deepseek"):
-        reasoning = {
-            "low": {"reasoning_effort": "low"},
-            "medium": {"reasoning_effort": "medium"},
-            "high": {"reasoning_effort": "high"},
-        }
+    elif api_style == "openai_chat_completions":
+        if provider == "vertex":
+            reasoning = {
+                "low": {"reasoning_effort": "low"},
+                "medium": {"reasoning_effort": "medium"},
+                "high": {"reasoning_effort": "high"},
+            }
+        else:
+            reasoning = {
+                "low": {"reasoning": {"effort": "low"}},
+                "medium": {"reasoning": {"effort": "medium"}},
+                "high": {"reasoning": {"effort": "high"}},
+            }
     else:
         reasoning = {
             "low": {},
@@ -238,4 +310,5 @@ def synthesize_dynamic_model(model_id: str, provider: str, display_name: str | N
         timeout_s={"low": 25, "medium": 35, "high": 40},
         supports_reasoning=True,
         is_dynamic=True,
+        api_style=api_style,
     )

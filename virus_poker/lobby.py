@@ -64,6 +64,7 @@ class Session:
     deadline: float | None = None  # 끊긴 채 이 시각(clock 기준)이 지나면 만료. 게임 중에는 None (판 끝까지 유지)
     disconnected_at: float = 0.0   # 마지막으로 끊긴 시각 — 끊긴 사람 대리 행동 대기 시작점
     account_id: str | None = None  # 구글 로그인 계정. 게스트면 None (전적이 남지 않음)
+    login_token_hash: str | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -73,7 +74,7 @@ class Room:
     host: str
     public: bool = False
     max_players: int = MAX_PLAYERS
-    exploits: bool = False
+    exploits: bool = True
     members: list[str] = field(default_factory=list)  # 입장 순서
     state: RoomState = RoomState.WAITING
     game: Game | None = None
@@ -86,7 +87,7 @@ class Room:
     last_result: dict | None = None
 
 
-GAME_ACTIONS = {"play", "declare", "peek", "pass", "use_exploit", "choose_exploit"}
+GAME_ACTIONS = {"play", "declare", "peek", "pass", "use_exploit", "choose_exploit", "surrender"}
 
 
 class Lobby:
@@ -125,19 +126,40 @@ class Lobby:
     # ---- 연결 ----
 
     def hello(self, nickname: Any, token: Any = None, account_token: Any = None,
-              google_sub: str | None = None) -> tuple[str, Outbox]:
+              google_sub: str | None = None, logout_token: Any = None) -> tuple[str, Outbox]:
         """접속 첫 메시지. 유효한 token이면 기존 세션으로 재접속 (게임 중이면 자리 복귀).
 
         새 세션이면 계정을 붙인다: google_sub(전송 계층이 구글 ID 토큰을 검증한 결과)가 있으면 그 계정으로
         로그인(처음이면 nickname으로 계정 생성, 로그인 유지 토큰 발급), 아니면 account_token으로 이전 로그인 복원.
         둘 다 없으면 게스트.
         """
+        revoked: Outbox = []
+        ack = {}
+        if isinstance(logout_token, str) and logout_token and self.accounts is not None:
+            token_hash = self.accounts.token_hash(logout_token)
+            self.accounts.revoke_hash(token_hash)
+            for old in list(self.sessions.values()):
+                if old.login_token_hash == token_hash:
+                    revoked += self._clear_account(old)
+            ack = {"logout_ack": True}
+
         sid = self.tokens.get(token) if isinstance(token, str) else None
+        if sid is not None:
+            old = self.sessions[sid]
+            if google_sub is not None:
+                sid = None  # 명시적인 구글 로그인은 새 세션으로 처리한다.
+            elif old.account_id is not None:
+                restored = self.accounts.by_login_token(account_token) if (
+                    self.accounts and isinstance(account_token, str)
+                ) else None
+                if (restored is None or restored.id != old.account_id
+                        or self.accounts.token_hash(account_token) != old.login_token_hash):
+                    sid = None  # 자리 복귀 토큰만으로 계정 권한을 복원하지 않는다.
         if sid is not None:
             s = self.sessions[sid]
             s.connected = True
             s.deadline = None
-            out: Outbox = [(s.id, self._welcome(s))]
+            out: Outbox = revoked + [(s.id, self._welcome(s) | ack)]
             room = self.rooms.get(s.room) if s.room else None
             if room:
                 out += self._room_update(room)
@@ -145,7 +167,7 @@ class Lobby:
                     out += self._states(room)  # 다른 사람 화면의 좌석 연결 표시도 갱신
             return s.id, out
 
-        account, extra = None, {}
+        account, extra, login_token = None, {}, None
         if google_sub is not None:
             if self.accounts is None:
                 raise ProtocolError("이 서버는 계정 기능을 쓰지 않습니다")
@@ -153,17 +175,19 @@ class Lobby:
             extra = {"account_token": login_token, "new_account": created}
         elif isinstance(account_token, str) and self.accounts is not None:
             account = self.accounts.by_login_token(account_token)
+            login_token = account_token
             if account is None:
                 extra = {"account_expired": True}  # 로그아웃됐거나 지워진 토큰 — 앱은 보관한 토큰을 버린다
 
         s = Session(secrets.token_hex(4), secrets.token_urlsafe(16),
                     account.nickname if account else _nickname(nickname))
         s.account_id = account.id if account else None
+        s.login_token_hash = self.accounts.token_hash(login_token) if account else None
         while s.id in self.sessions:
             s.id = secrets.token_hex(4)
         self.sessions[s.id] = s
         self.tokens[s.token] = s.id
-        return s.id, [(s.id, self._welcome(s) | extra)]
+        return s.id, revoked + [(s.id, self._welcome(s) | extra | ack)]
 
     def disconnect(self, sid: str) -> Outbox:
         """연결 끊김. 바로 내보내지 않는다 — 게임 중이면 판 끝까지, 아니면 유예 시간 동안 자리를 지킨다."""
@@ -182,6 +206,9 @@ class Lobby:
         """주기적으로(1초 미만 간격) 호출: 대기 시간이 지난 AI 대리 행동, 재접속 유예가 끝난 세션 정리."""
         now = self.clock()
         out: Outbox = []
+        for s in list(self.sessions.values()):
+            if self._account_expired(s):
+                out += self._clear_account(s, expired=True)
         for room in list(self.rooms.values()):
             if room.game is not None:
                 out += self._auto_play(room, now)
@@ -194,6 +221,10 @@ class Lobby:
         """클라이언트 메시지 1건 처리. 규칙 위반은 요청한 사람에게 error로 돌려준다."""
         s = self.sessions[sid]
         kind = msg.get("type")
+        if self._account_expired(s):
+            return self._clear_account(s, expired=True) + [
+                (sid, {"type": "error", "request": kind, "message": "로그인이 만료되었습니다. 다시 로그인하세요."})
+            ]
         try:
             handler = self._handlers.get(kind)
             if handler is None:
@@ -211,7 +242,7 @@ class Lobby:
     def _set_nickname(self, s: Session, msg: Message) -> Outbox:
         room = self._room_of(s, required=False)
         if room and room.state is RoomState.PLAYING:
-            raise ProtocolError("게임 중에는 닉네임을 바꿀 수 없습니다")
+            raise ProtocolError("게임 중에는 닉네임을 변경할 수 없습니다")
         s.nickname = _nickname(msg.get("nickname"))
         if s.account_id is not None and self.accounts is not None:
             self.accounts.set_nickname(s.account_id, s.nickname)
@@ -219,11 +250,28 @@ class Lobby:
         return out + (self._room_update(room) if room else [])
 
     def _logout(self, s: Session, msg: Message) -> Outbox:
-        """이 기기의 로그인 유지 토큰을 지우고 이 세션을 게스트로 바꾼다 (닉네임은 그대로)."""
-        if self.accounts is not None and isinstance(msg.get("account_token"), str):
-            self.accounts.revoke(msg["account_token"])
+        """현재 세션에 묶인 토큰만 폐기한다. 요청 본문의 다른 계정 토큰은 사용하지 않는다."""
+        if self.accounts is not None and s.login_token_hash:
+            self.accounts.revoke_hash(s.login_token_hash)
+        return self._clear_account(s)
+
+    def _account_expired(self, s: Session) -> bool:
+        return bool(s.account_id is not None and self.accounts is not None
+                    and (not s.login_token_hash or self.accounts.by_token_hash(s.login_token_hash) is None))
+
+    def _clear_account(self, s: Session, expired: bool = False) -> Outbox:
+        """방 이탈 정책으로 AI 호출을 중지하고 이전 재접속 토큰도 폐기한다."""
+        out = self._leave(s) if s.room in self.rooms else []
+        self.hooks.on_session_expire(s)
         s.account_id = None
-        return [(s.id, self._welcome(s))]
+        s.login_token_hash = None
+        if not s.connected:
+            s.deadline = self.clock() + self.room_grace
+        self.tokens.pop(s.token, None)
+        s.token = secrets.token_urlsafe(16)
+        self.tokens[s.token] = s.id
+        out.append((s.id, self._welcome(s) | {"account_expired": expired, "identity_reset": True}))
+        return out
 
     def _get_profile(self, s: Session, msg: Message) -> Outbox:
         return [(s.id, {"type": "profile", **self._profile(s)})]
@@ -358,6 +406,8 @@ class Lobby:
             return game.use_exploit(seat, _int(msg, "target", optional=True), _int(msg, "card_id", optional=True))
         if kind == "choose_exploit":
             return game.choose_exploit(seat, _int(msg, "keep_id"))
+        if kind == "surrender":
+            return game.surrender(seat)
         raise ProtocolError(f"알 수 없는 행동: {kind}")
 
     def _ai_due(self, room: Room, seat: int) -> tuple[str, float]:
@@ -388,7 +438,7 @@ class Lobby:
         else:
             notice = Event("AUTO_PLAYED", {"player": seat, "reason": reason})
         try:
-            return self._act(room, seat, bot.decide(room.game.view(seat), self.rng), notice)
+            return self._act(room, seat, self.hooks.decide_auto_play(room, seat), notice)
         except (ProtocolError, IllegalAction):
             # AI 버그로 판이 멈추지 않게 — 다음 tick에 다시 시도 (상태는 바뀌지 않았다)
             room.acted_at = now
@@ -468,7 +518,8 @@ class Lobby:
 
     def _welcome(self, s: Session) -> Message:
         return {"type": "welcome", "id": s.id, "nickname": s.nickname, "token": s.token,
-                "account": self._profile(s)}
+                "account": self._profile(s), "ai_requires_account": self.accounts is not None,
+                "ai_wallet_scope": self.hooks.wallet_scope()}
 
     def _member(self, mid: str) -> Message:
         m = self.sessions[mid]
@@ -602,7 +653,7 @@ def _text(value: Any, limit: int) -> str:
 def _nickname(value: Any) -> str:
     nick = _text(value, NICKNAME_MAX)
     if not nick:
-        raise ProtocolError("닉네임을 입력해 주세요")
+        raise ProtocolError("닉네임을 입력하세요")
     return nick
 
 

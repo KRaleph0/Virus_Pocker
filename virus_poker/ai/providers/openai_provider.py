@@ -77,18 +77,14 @@ def build_openai_payload(
     max_output_tokens: int | None = None,
 ) -> dict[str, Any]:
     """ProviderRequest를 OpenAI Responses API JSON 페이로드로 변환한다."""
-    target_max = (
-        max_output_tokens
-        if max_output_tokens is not None
-        else (PROBE_MAX_OUTPUT_TOKENS if is_probe else DEFAULT_MAX_OUTPUT_TOKENS)
-    )
-    safe_max_tokens = max(MIN_OPENAI_OUTPUT_TOKENS, int(target_max))
-
     payload: dict[str, Any] = {
         "model": req.model.model_id,
         "input": req.user,
-        "max_output_tokens": safe_max_tokens,
     }
+    if max_output_tokens is not None:
+        payload["max_output_tokens"] = max(MIN_OPENAI_OUTPUT_TOKENS, int(max_output_tokens))
+    elif is_probe:
+        payload["max_output_tokens"] = max(MIN_OPENAI_OUTPUT_TOKENS, PROBE_MAX_OUTPUT_TOKENS)
     if req.system and req.system.strip():
         payload["instructions"] = req.system
 
@@ -143,7 +139,7 @@ def classify_openai_http_error(status_code: int, body_text: str) -> AiError:
         if "invalid_api_key" in combined_lower:
             return AiError(
                 AiErrorKind.AUTH,
-                "OpenAI API 키가 유효하지 않습니다. 키를 확인해 주세요.",
+                "OpenAI API 키가 유효하지 않습니다. 키를 확인하세요.",
             )
         if "insufficient_quota" in combined_lower or "billing" in combined_lower:
             return AiError(
@@ -389,7 +385,7 @@ class OpenAIProvider:
     ) -> DiscoveredModel:
         """단건 생성 요청을 보내 모델 호출 가능 여부와 추론 파라미터 호환성을 검증한다."""
         if not isinstance(model_id, str) or not model_id.strip():
-            raise AiError(AiErrorKind.MODEL, "검증할 OpenAI 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 OpenAI 모델 ID를 입력하세요.")
 
         clean_mid = model_id.strip()
         headers = self._headers(secret)

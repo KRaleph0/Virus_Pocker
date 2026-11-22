@@ -1,8 +1,9 @@
 """2단계 로비 연동(ai/hooks.py, lobby.py, app.py) 통합 단위 테스트.
 
-검증 범위 (구현 계획 2-1 ~ 2-8, 명세 14장):
-- 2-2: AI 좌석 추가·수정·삭제, 페르소나 설정, 역할 전환, 대사 프리셋(talk 및 행동 preset_id)
-- 2-3: AI 포함 게임 시작 (사람 0명 + AI 2명 시작, 좌석 상한, 닉네임 중복 방지, action_seq 증가)
+검증 범위 (구현 계획 2-1 ~ 2-8, 명세 14장, 블록 1):
+- 2-2 & 블록 1: NPC 좌석 추가·수정·삭제, 고정 6인 카탈로그(npc_id 중복 방지), 방 단위 실행 연결(set_room_ai_connection),
+                지갑 기본 연결(set_default_connection), 역할 전환, 대사 프리셋(talk 및 행동 preset_id)
+- 2-3 & 블록 1: AI 포함 게임 시작 (사람 0명 + AI 2명 시작, 사람과 NPC 이름 겹쳐도 고정 이름 유지, action_seq 증가)
 - 2-4: submit_ai_action 검증(순번·차례·이탈 여부·불법 행동 방어), AI_STATUS 브로드캐스트, 45초 AI_TIMEOUT 안전망
 - 2-5: 관전자 메시지 및 전체 공개 (사람 참가 시 비공개 정보 원천 차단, AI 전용 판 진실/블러핑 배지 및 속마음 공개)
 - 2-6: 게임 중 추론 수준·페르소나 변경(AI_REASONING_CHANGED), 소유자 이탈 시 규칙 봇 전환, 방 종료 시 태스크 취소
@@ -15,12 +16,11 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 from pathlib import Path
 import random
 import tempfile
 import unittest
-from typing import Any
+from typing import Any, Callable
 
 from fastapi.testclient import TestClient
 
@@ -30,11 +30,11 @@ from virus_poker.ai.catalog import load_catalog
 from virus_poker.ai.credentials import JsonFileCredentialStore
 from virus_poker.ai.errors import AiError
 from virus_poker.ai.hooks import AiLobbyHooks
-from virus_poker.ai.limits import UsageLimiter
 from virus_poker.ai.providers.base import DiscoveredModel, ProviderRequest, ProviderResult
 from virus_poker.ai.providers.fake import FakeProvider
 from virus_poker.ai.runner import AiActionNotice
-from virus_poker.lobby import BOT_DELAY_S, ROOM_GRACE_S, Lobby, Outbox, RoomState, _actor
+from virus_poker.ai.usage import UsageTracker
+from virus_poker.lobby import ROOM_GRACE_S, Lobby, Outbox, RoomState, _actor
 
 
 class FakeClock:
@@ -89,7 +89,7 @@ class BotDecisionFakeProvider(FakeProvider):
                     payload: dict[str, Any] = {
                         "action": action_kind,
                         **decision,
-                        "preset_id": "CLAIM_TRUTH" if action_kind == "play" else "DOUBT",
+                        "preset_id": "CLAIM" if action_kind == "play" else "DOUBT",
                         "reason": f"{seat}번 좌석 테스트 판단 근거",
                     }
                     return ProviderResult(
@@ -118,15 +118,13 @@ class AiLobbyTestBase(unittest.TestCase):
             path=tmp_path / "ai_wallets.json",
             clock=self.clock,
         )
-        self.limiter = UsageLimiter(
-            storage_path=tmp_path / "ai_usage.json",
-            clock=self.clock,
-        )
+        self.usage = UsageTracker()
+        self.limiter = self.usage
         self.fake_provider = FakeProvider(
             models=[
                 DiscoveredModel(
-                    model_id="gemini-3.8-flash",
-                    display_name="Gemini 3.8 Flash",
+                    model_id="gemini-4-hydrogen",
+                    display_name="Gemini 4 Hydrogen",
                     supports_reasoning=True,
                 )
             ]
@@ -134,7 +132,7 @@ class AiLobbyTestBase(unittest.TestCase):
         self.recorded_outboxes: list[Outbox] = []
         self.hooks = AiLobbyHooks(
             credential_store=self.store,
-            limiter=self.limiter,
+            usage_tracker=self.usage,
             catalog=self.catalog,
             provider_for=lambda _: self.fake_provider,
             async_dispatch=self.recorded_outboxes.append,
@@ -182,7 +180,7 @@ class AiLobbyTestBase(unittest.TestCase):
 
 
 class TestAiSeatsAndRoles(AiLobbyTestBase):
-    """2-2 & 2-3: AI 좌석 추가·수정·삭제, 페르소나 설정, 역할 전환, 대사 프리셋, 게임 시작."""
+    """2-2 & 2-3 & 블록 1: NPC 좌석 추가·수정·삭제, 중복 방지, 기본/방 단위 연결, 역할 전환, 대사 프리셋, 게임 시작."""
 
     def test_add_update_remove_ai_seat_and_permissions(self) -> None:
         host, _, host_cred = self.connect_with_wallet("방장", self.DEVICE_KEY_A, self.SECRET_GEMINI)
@@ -197,19 +195,21 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "gemini/gemini-3.8-flash",
+                "npc_id": "cipher",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "high",
             },
         )
         self.assertIn("본인 지갑", last(bad_out, guest, "error")["message"])
 
-        # 2. 방장과 손님이 각각 페르소나를 지정해 AI 추가
+        # 2. 방장과 손님이 각각 NPC와 페르소나를 지정해 AI 추가
         out1 = self.handle(
             host,
             {
                 "type": "add_ai_seat",
-                "model_key": "gemini/gemini-3.8-flash",
+                "npc_id": "cipher",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "high",
                 "persona": "bluffer",
@@ -217,10 +217,27 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         )
         room_msg = last(out1, host, "room")
         self.assertEqual(len(room_msg["ai_seats"]), 1)
+        self.assertNotIn("estimated_wait_s", room_msg)
         ai1 = room_msg["ai_seats"][0]
+        self.assertEqual(ai1["npc_id"], "cipher")
+        self.assertEqual(ai1["npc_name"], "사이퍼")
+        self.assertEqual(ai1["npc_trait"], "집착형")
+        self.assertEqual(ai1["nickname"], "사이퍼")
         self.assertEqual(ai1["persona"], "bluffer")
         self.assertEqual(ai1["persona_label"], "승부사")
         self.assertEqual(ai1["owner"], host)
+
+        # 같은 방에서 이미 참가 중인 npc_id('cipher') 중복 배치 시도 -> 거부
+        dup_npc = self.handle(
+            guest,
+            {
+                "type": "add_ai_seat",
+                "npc_id": "cipher",
+                "model_key": "openai/gpt-6-luna",
+                "credential_id": guest_cred,
+            },
+        )
+        self.assertIn("이미 방에 참가 중인 NPC", last(dup_npc, guest, "error")["message"])
 
         # 손님은 관전자로 전환한 뒤에도 AI 좌석을 추가할 수 있어야 함 (R1-1)
         self.handle(guest, {"type": "set_role", "role": "spectator"})
@@ -228,7 +245,8 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-6.1-sol",
+                "npc_id": "raven",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
                 "reasoning": "medium",
                 "persona": "detective",
@@ -238,6 +256,8 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         self.assertEqual(len(room_msg2["ai_seats"]), 2)
         ai2 = room_msg2["ai_seats"][1]
         self.assertEqual(ai2["owner"], guest)
+        self.assertEqual(ai2["npc_id"], "raven")
+        self.assertEqual(ai2["nickname"], "레이븐")
         self.assertEqual(ai2["persona"], "detective")
 
         # 3. 방장이라도 손님의 AI 설정은 수정할 수 없음 (R1-3)
@@ -251,17 +271,30 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         )
         self.assertIn("소유자만", last(forbid_edit, host, "error")["message"])
 
-        # 4. 소유자 본인은 자기 AI 수정 가능
+        # 4. 소유자 본인은 자기 AI 수정 가능 (대기실 npc_id 변경 포함, 중복 npc_id는 거부)
+        dup_edit = self.handle(
+            guest,
+            {
+                "type": "update_ai_seat",
+                "ai_id": ai2["ai_id"],
+                "npc_id": "cipher",
+            },
+        )
+        self.assertIn("이미 방에 참가 중인 NPC", last(dup_edit, guest, "error")["message"])
+
         ok_edit = self.handle(
             guest,
             {
                 "type": "update_ai_seat",
                 "ai_id": ai2["ai_id"],
+                "npc_id": "luke",
                 "reasoning": "high",
                 "persona": "trickster",
             },
         )
         edited_ai2 = last(ok_edit, guest, "room")["ai_seats"][1]
+        self.assertEqual(edited_ai2["npc_id"], "luke")
+        self.assertEqual(edited_ai2["nickname"], "루크")
         self.assertEqual(edited_ai2["reasoning"], "high")
         self.assertEqual(edited_ai2["persona"], "trickster")
 
@@ -272,6 +305,71 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         ok_del = self.handle(host, {"type": "remove_ai_seat", "ai_id": ai2["ai_id"]})
         self.assertEqual(len(last(ok_del, host, "room")["ai_seats"]), 1)
 
+    def test_default_connection_and_set_room_ai_connection_bulk_update(self) -> None:
+        """set_default_connection 저장 및 set_room_ai_connection이 호출자의 NPC만 일괄 변경하는지 검증."""
+        host, _, host_cred = self.connect_with_wallet("방장", self.DEVICE_KEY_A, self.SECRET_OPENAI)
+        guest, _, guest_cred = self.connect_with_wallet("손님", self.DEVICE_KEY_B, self.SECRET_GEMINI)
+
+        # 기본 연결을 openai/gpt-6-luna로 변경
+        def_out = self.handle(
+            host,
+            {
+                "type": "set_default_connection",
+                "credential_id": host_cred,
+                "model_key": "openai/gpt-6-luna",
+            },
+        )
+        self.assertEqual(
+            last(def_out, host, "ai_wallet")["default_connection"],
+            {"credential_id": host_cred, "model_key": "openai/gpt-6-luna"},
+        )
+
+        out = self.handle(host, {"type": "create_room", "max_players": 4})
+        code = last(out, host, "room")["code"]
+        self.handle(guest, {"type": "join_room", "code": code})
+        self.handle(host, {"type": "set_role", "role": "spectator"})
+        self.handle(guest, {"type": "set_role", "role": "spectator"})
+
+        # credential_id/model_key 생략 시 지갑 default_connection으로 NPC 배치됨
+        r1 = self.handle(host, {"type": "add_ai_seat", "npc_id": "cipher"})
+        self.assertEqual(last(r1, host, "room")["ai_seats"][0]["model_key"], "openai/gpt-6-luna")
+        self.handle(host, {"type": "add_ai_seat", "npc_id": "raven"})
+        self.handle(
+            guest,
+            {
+                "type": "add_ai_seat",
+                "npc_id": "luke",
+                "credential_id": guest_cred,
+                "model_key": "gemini/gemini-4-hydrogen",
+            },
+        )
+
+        # 방장이 set_room_ai_connection으로 openai/gpt-6-luna로 변경 -> 방장의 NPC 2명만 바뀌고 손님 NPC는 유지
+        bulk_out = self.handle(
+            host,
+            {
+                "type": "set_room_ai_connection",
+                "credential_id": host_cred,
+                "model_key": "openai/gpt-6-luna",
+            },
+        )
+        seats_after = last(bulk_out, host, "room")["ai_seats"]
+        self.assertEqual(seats_after[0]["model_key"], "openai/gpt-6-luna")
+        self.assertEqual(seats_after[1]["model_key"], "openai/gpt-6-luna")
+        self.assertEqual(seats_after[2]["model_key"], "gemini/gemini-4-hydrogen")
+
+        # 게임 시작 후에는 set_room_ai_connection 거부
+        self.handle(host, {"type": "start_game"})
+        playing_err = self.handle(
+            host,
+            {
+                "type": "set_room_ai_connection",
+                "credential_id": host_cred,
+                "model_key": "openai/gpt-6-luna",
+            },
+        )
+        self.assertIn("게임 중에는 AI 모델", last(playing_err, host, "error")["message"])
+
     def test_spectator_excluded_from_capacity_and_owner_leave_removes_ai_in_waiting(self) -> None:
         host, _, host_cred = self.connect_with_wallet("방장", self.DEVICE_KEY_A, self.SECRET_GEMINI)
         guest, _, guest_cred = self.connect_with_wallet("손님", self.DEVICE_KEY_B, self.SECRET_OPENAI)
@@ -280,53 +378,49 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         code = last(out, host, "room")["code"]
         self.handle(guest, {"type": "join_room", "code": code})
 
-        # 현재 사람 플레이어 2명 -> 정원(2명) 가득 참 -> AI 추가 거부
         full_err = self.handle(
             host,
             {
                 "type": "add_ai_seat",
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "medium",
             },
         )
         self.assertIn("가득", last(full_err, host, "error")["message"])
 
-        # 방장이 관전자로 전환하면 빈자리 1개 발생 -> 손님이 AI 1명 추가 가능
         self.handle(host, {"type": "set_role", "role": "spectator"})
         ok_add = self.handle(
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
                 "reasoning": "high",
             },
         )
         self.assertEqual(len(last(ok_add, host, "room")["ai_seats"]), 1)
 
-        # 정원(플레이어 1 + AI 1 = 2)이 찬 상태에서 관전자인 방장이 다시 player로 바꾸려 하면 거부
         full_role = self.handle(host, {"type": "set_role", "role": "player"})
         self.assertIn("가득", last(full_role, host, "error")["message"])
 
-        # 대기실에서 손님이 나가면 손님이 추가한 AI 좌석도 함께 삭제됨
         leave_out = self.handle(guest, {"type": "leave_room"})
         self.assertEqual(len(last(leave_out, host, "room")["ai_seats"]), 0)
 
-    def test_zero_humans_with_two_ais_can_start_and_nicknames_do_not_collide(self) -> None:
-        # 사람 닉네임을 AI 풀에 있는 "Riki"로 설정해도 AI 닉네임과 겹치지 않아야 함
-        host, _, host_cred = self.connect_with_wallet("Riki", self.DEVICE_KEY_A, self.SECRET_GEMINI)
+    def test_zero_humans_with_two_ais_can_start_and_fixed_npc_names_used(self) -> None:
+        # 사람 닉네임이 NPC 이름("사이퍼")과 겹쳐도 NPC 고정 이름은 숫자 접미사 없이 그대로 "사이퍼"를 유지한다
+        host, _, host_cred = self.connect_with_wallet("사이퍼", self.DEVICE_KEY_A, self.SECRET_GEMINI)
         out = self.handle(host, {"type": "create_room", "max_players": 4})
         code = last(out, host, "room")["code"]
 
-        # 방장을 관전자로 전환 (사람 플레이어 0명)
         self.handle(host, {"type": "set_role", "role": "spectator"})
-        for persona in ("bluffer", "detective"):
+        for npc_id, persona in (("cipher", "bluffer"), ("raven", "detective")):
             self.handle(
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "npc_id": npc_id,
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                     "persona": persona,
@@ -339,12 +433,10 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
         self.assertEqual(len(spec_state["seats"]), 2)
 
         ai_nicks = [s["nickname"] for s in spec_state["seats"]]
-        self.assertEqual(len(set(ai_nicks)), 2)
-        self.assertNotIn("Riki", ai_nicks)
-        self.assertEqual(spec_state["seats"][0]["ai"]["persona"], "bluffer")
-        self.assertIn("승부사", spec_state["seats"][0]["ai"]["subtitle"])
+        self.assertEqual(ai_nicks, ["사이퍼", "레이븐"])
+        self.assertEqual(spec_state["seats"][0]["ai"]["npc_id"], "cipher")
+        self.assertEqual(spec_state["seats"][0]["ai"]["subtitle"], "집착형")
 
-        # AI 좌석(ai:<id>)도 사람 좌석과 동일한 구조의 game_state를 Outbox로 받는지 검증
         room = self.lobby.rooms[code]
         ai_sid_0 = room.seats[0]
         ai_state_0 = last(start_out, ai_sid_0, "game_state")
@@ -361,7 +453,7 @@ class TestAiSeatsAndRoles(AiLobbyTestBase):
             host,
             {
                 "type": "add_ai_seat",
-                "model_key": "gemini/gemini-3.8-flash",
+                "model_key": "gemini/gemini-4-hydrogen",
                 "credential_id": host_cred,
                 "reasoning": "medium",
             },
@@ -394,7 +486,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                 },
@@ -406,20 +498,16 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         other_sid = room.seats[1 - active]
         valid_action = bot.decide(room.game.view(active), random.Random(0))
 
-        # 1. 잘못된 seq 제출 -> 무시 (상태 변화 없음)
         self.assertEqual(self.lobby.submit_ai_action(active_sid, 999, valid_action), [])
         self.assertEqual(room.action_seq, 1)
 
-        # 2. 현재 차례가 아닌 AI 좌석이 제출 -> 무시
         self.assertEqual(self.lobby.submit_ai_action(other_sid, 1, valid_action), [])
         self.assertEqual(room.action_seq, 1)
 
-        # 3. 규칙상 불가능한 카드 ID 제출 -> 상태 변화 없음
         illegal = {"type": "play", "card_id": 99999, "target": 1 - active, "claim": "MEMZ"}
         self.assertEqual(self.lobby.submit_ai_action(active_sid, 1, illegal), [])
         self.assertEqual(room.action_seq, 1)
 
-        # 4. AI_STATUS 마이크로 상태 브로드캐스트 확인
         st_out = self.hooks.on_ai_status_change(
             active_sid,
             {"status": "THINKING", "hint_code": "SCANNING_HAND", "hint_text": "손패를 스캔하며 타깃을 고르는 중…"},
@@ -428,7 +516,6 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         self.assertEqual(len(st_evs), 1)
         self.assertEqual(st_evs[0]["data"]["hint_code"], "SCANNING_HAND")
 
-        # 5. 정상 제출 시 seq가 2로 증가하고 AI 대사(preset_id)도 함께 브로드캐스트됨
         notice = AiActionNotice(
             preset_id="CLAIM_TRUTH",
             ai_reason="상대 격리소 압박용 블러핑",
@@ -437,9 +524,11 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         ok_out = self.lobby.submit_ai_action(active_sid, 1, valid_action, notice)
         self.assertEqual(room.action_seq, 2)
         self.assertTrue(events(ok_out, host, "CARD_GIVEN"))
-        self.assertTrue(events(ok_out, host, "TALK"))
+        talk_events = events(ok_out, host, "TALK")
+        self.assertTrue(talk_events)
+        # NPC 대사는 CLAIM_TRUTH가 들어와도 진위 비누출 중립 키 CLAIM으로 정규화됨
+        self.assertEqual(talk_events[0]["data"]["preset_id"], "CLAIM")
 
-        # 6. 다음 차례 AI가 45초 동안 응답하지 않으면 _auto_play 안전망이 작동해 AI_FALLBACK(AI_TIMEOUT) 발생
         self.clock.now += 44.0
         self.assertEqual(self.lobby.tick(), [])
         self.clock.now += 1.0
@@ -459,7 +548,7 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
             guest,
             {
                 "type": "add_ai_seat",
-                "model_key": "openai/gpt-6.1-sol",
+                "model_key": "openai/gpt-6-luna",
                 "credential_id": guest_cred,
                 "reasoning": "low",
             },
@@ -469,14 +558,12 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         room = self.lobby.rooms[code]
         ai_seat_idx = 2
 
-        # 1. 게임 중 모델 변경은 거부됨
         bad_mod = self.handle(
             guest,
-            {"type": "update_ai_seat", "ai_id": ai_id, "model_key": "openai/gpt-6-astra"},
+            {"type": "update_ai_seat", "ai_id": ai_id, "model_key": "gemini/gemini-4-hydrogen"},
         )
         self.assertIn("게임 중에는 모델", last(bad_mod, guest, "error")["message"])
 
-        # 2. 게임 중 추론 수준 및 페르소나 변경은 허용되고 AI_REASONING_CHANGED 이벤트 발생
         chg_out = self.handle(
             guest,
             {"type": "update_ai_seat", "ai_id": ai_id, "reasoning": "high", "persona": "bluffer"},
@@ -486,11 +573,9 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         self.assertEqual(rc_evs[0]["data"]["reasoning"], "high")
         self.assertEqual(rc_evs[0]["data"]["persona"], "bluffer")
 
-        # 3. 소유자(guest)가 게임 도중 leave_room으로 나가면 guest의 AI 좌석도 room.bots로 전환됨
         self.handle(guest, {"type": "leave_room"})
         self.assertIn(ai_seat_idx, room.bots)
 
-        # room.bots에 들어간 좌석은 submit_ai_action을 거부함
         ai_sid = room.seats[ai_seat_idx]
         self.assertEqual(
             self.lobby.submit_ai_action(ai_sid, room.action_seq, {"type": "peek"}),
@@ -498,27 +583,23 @@ class TestAiActionSubmissionAndSafetyNet(AiLobbyTestBase):
         )
 
 
-class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
-    """2-5: 관전자 비공개 정보 보호(사람 참가 판) 및 전체 공개 관전(AI 전용 판)."""
+class TestSpectatorAlwaysOpenAndActionGuard(AiLobbyTestBase):
+    """2-5(블록 11 개편): 비공개 옵션·ai_reasons 폐지 후 관전자 항상 전체 공개 및 행동 차단 검증."""
 
-    def test_human_present_game_never_leaks_private_info_to_spectator(self) -> None:
+    def test_spectator_sees_full_board_without_ai_reasons_even_with_human_player(self) -> None:
         host, _, host_cred = self.connect_with_wallet("사람참가자", self.DEVICE_KEY_A, self.SECRET_GEMINI)
         spec_user = self.lobby.hello("관전자")[0]
 
-        out = self.handle(
-            host,
-            {"type": "create_room", "reveal_to_spectators": True},
-        )
+        out = self.handle(host, {"type": "create_room"})
         code = last(out, host, "room")["code"]
         self.handle(spec_user, {"type": "join_room", "code": code, "role": "spectator"})
 
-        # AI 2명을 추가해 (사람 1 + AI 2 + 관전자 1) 구성 (우회 peek이 가능하도록 3인 플레이)
         for _ in range(2):
             self.handle(
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "medium",
                 },
@@ -527,18 +608,16 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         start_out = self.handle(host, {"type": "start_game"})
         room = self.lobby.rooms[code]
         spec_state = last(start_out, spec_user, "spectator_state")
-        # 사람 플레이어가 1명이라도 있으면 reveal_to_spectators=True여도 reveal은 반드시 False
-        self.assertFalse(spec_state["reveal"])
+        self.assertTrue(spec_state["reveal"])
         self.assertNotIn("ai_reasons", spec_state)
         for p in spec_state["view"]["players"]:
-            self.assertNotIn("hand", p)
-            self.assertNotIn("exploit", p)
+            self.assertIn("hand", p)
+            self.assertEqual(len(p["hand"]), p["hand_count"])
+            self.assertIn("exploit", p)
 
-        # 관전자가 게임 행동을 시도하면 ValueError가 아닌 ProtocolError("관전자는 행동할 수 없습니다") 반환
         err_out = self.handle(spec_user, {"type": "peek"})
         self.assertIn("관전자는 행동할 수 없습니다", last(err_out, spec_user, "error")["message"])
 
-        # 첫 턴 플레이어가 카드를 내고, 수신자가 peek을 수행해도 관전자에게는 카드가 절대 보이지 않아야 함
         actor = _actor(room.game)
         actor_sid = room.seats[actor]
         receiver = (actor + 1) % 3
@@ -551,12 +630,12 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
                 actor_sid,
                 room.action_seq,
                 play_msg,
-                AiActionNotice(ai_reason="비공개 속마음 노출 금지 테스트"),
+                AiActionNotice(ai_reason="결산용 근거는 관전 상태에 노출하지 않음"),
             )
 
         spec_after_play = last(play_out, spec_user, "spectator_state")
-        self.assertIsNone(spec_after_play["view"]["transfer"]["card"])
-        self.assertNotIn("verdict_badge", spec_after_play["view"]["transfer"])
+        self.assertEqual(spec_after_play["view"]["transfer"]["card"]["id"], card.id)
+        self.assertIn("verdict_badge", spec_after_play["view"]["transfer"])
         self.assertNotIn("ai_reasons", spec_after_play)
 
         recv_sid = room.seats[receiver]
@@ -565,22 +644,16 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         else:
             peek_out = self.lobby.submit_ai_action(recv_sid, room.action_seq, {"type": "peek"})
 
-        # 관전자에게 간 모든 메시지 검사: CARD_PEEKED 이벤트 없음, transfer.card 없음
-        self.assertEqual(events(peek_out, spec_user, "CARD_PEEKED"), [])
         spec_after_peek = last(peek_out, spec_user, "spectator_state")
-        self.assertIsNone(spec_after_peek["view"]["transfer"]["card"])
+        self.assertEqual(spec_after_peek["view"]["transfer"]["card"]["id"], card.id)
 
-        # 게임 도중 관전자가 나가도 ValueError가 발생하지 않고 room.bots가 오염되지 않음
         leave_out = self.handle(spec_user, {"type": "leave_room"})
         self.assertTrue(msgs(leave_out, spec_user, "left_room"))
         self.assertEqual(room.bots, set())
 
-    def test_ai_only_game_with_reveal_shows_hands_verdict_badge_and_ai_reasons(self) -> None:
+    def test_ai_only_game_shows_hands_verdict_badge_without_ai_reasons(self) -> None:
         host, _, host_cred = self.connect_with_wallet("관전방장", self.DEVICE_KEY_A, self.SECRET_GEMINI)
-        out = self.handle(
-            host,
-            {"type": "create_room", "reveal_to_spectators": True},
-        )
+        out = self.handle(host, {"type": "create_room"})
         code = last(out, host, "room")["code"]
         self.handle(host, {"type": "set_role", "role": "spectator"})
         for _ in range(2):
@@ -588,7 +661,7 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                 },
@@ -598,11 +671,11 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         room = self.lobby.rooms[code]
         spec_state = last(start_out, host, "spectator_state")
         self.assertTrue(spec_state["reveal"])
+        self.assertNotIn("ai_reasons", spec_state)
         for p in spec_state["view"]["players"]:
             self.assertIn("hand", p)
             self.assertEqual(len(p["hand"]), p["hand_count"])
 
-        # 첫 턴 AI가 블러핑 카드를 냈을 때 관전자에게 실제 카드, BLUFF 배지, AI 판단 근거가 모두 공개됨
         actor = _actor(room.game)
         actor_sid = room.seats[actor]
         card = room.game.players[actor].hand[0]
@@ -618,7 +691,7 @@ class TestSpectatorPrivacyAndReveal(AiLobbyTestBase):
         self.assertEqual(transfer_view["card"]["id"], card.id)
         self.assertTrue(transfer_view["is_bluff"])
         self.assertEqual(transfer_view["verdict_badge"], "BLUFF")
-        self.assertEqual(spec_after["ai_reasons"][actor], "과감한 블러핑 시도!")
+        self.assertNotIn("ai_reasons", spec_after)
 
 
 class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
@@ -630,20 +703,23 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         )
         other = self.lobby.hello("외부인")[0]
 
-        # 1. 지갑을 열지 않은 세션은 인증 정보 조작 불가
         no_wallet_err = self.handle(
             other,
             {"type": "add_credential", "provider": "gemini", "alias": "키", "secret": self.SECRET_OPENAI},
         )
         self.assertIn("지갑을 열어야", last(no_wallet_err, other, "error")["message"])
 
-        # 2. 단건 모델 검증(probe_ai_model), 연결 확인(check_credential), 별칭/한도 수정(update_credential)
+        oai_out = self.handle(
+            host,
+            {"type": "add_credential", "provider": "openai", "alias": "OAI키", "secret": self.SECRET_OPENAI},
+        )
+        oai_cred_id = last(oai_out, host, "ai_wallet")["added_credential_id"]
         probe_out = self.handle(
             host,
-            {"type": "probe_ai_model", "credential_id": cred_id, "model_id": "gemini-4.0-ultra-exp"},
+            {"type": "probe_ai_model", "credential_id": oai_cred_id, "model_id": "gpt-6.5-ultra-exp"},
         )
         probed_msg = last(probe_out, host, "ai_model_probed")
-        self.assertEqual(probed_msg["model"]["key"], "gemini/gemini-4.0-ultra-exp")
+        self.assertEqual(probed_msg["model"]["key"], "openai/gpt-6.5-ultra-exp")
         self.assertTrue(probed_msg["model"]["is_dynamic"])
 
         self.handle(host, {"type": "check_credential", "id": cred_id})
@@ -653,11 +729,9 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
                 "type": "update_credential",
                 "id": cred_id,
                 "alias": "검증된 메인 키",
-                "limits": {"preset": "gemini_free", "rpm": 12, "rpd": 200, "per_game": 50},
             },
         )
 
-        # 3. 일시적 연결 끊김(disconnect) 중에는 OpenWallet이 닫히지 않고 유지됨
         token = self.lobby.sessions[host].token
         disc_out = self.lobby.disconnect(host)
         self.recorded_outboxes.append(disc_out)
@@ -666,7 +740,6 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         self.assertFalse(open_wallet.is_closed)
         self.assertEqual(self.hooks.open_secret(wallet_id, cred_id), self.SECRET_GEMINI)
 
-        # 유예 시간 내 재접속 시 동일 세션 및 열린 지갑 유지
         self.clock.now += ROOM_GRACE_S - 5.0
         self.recorded_outboxes.append(self.lobby.tick())
         re_sid, re_out = self.lobby.hello("보안테스터", token)
@@ -674,7 +747,6 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         self.assertEqual(re_sid, host)
         self.assertFalse(self.hooks.get_open_wallet(host).is_closed)
 
-        # 다시 끊고 유예 시간(ROOM_GRACE_S)이 완전히 만료(_expire)되면 메모리에서 지갑 키가 즉시 파기됨
         wallet_ref = self.hooks.get_open_wallet(host)
         self.lobby.disconnect(host)
         self.clock.now += ROOM_GRACE_S + 1.0
@@ -685,7 +757,6 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         with self.assertRaises(AiError):
             self.hooks.open_secret(wallet_id, cred_id)
 
-        # 4. 지금까지 기록된 모든 Outbox를 JSON 직렬화하여 비밀 문자열이 단 한 번도 등장하지 않는지 전수 검사
         serialized = json.dumps(self.recorded_outboxes, ensure_ascii=False)
         self.assertNotIn(self.SECRET_GEMINI, serialized)
         self.assertNotIn(self.SECRET_OPENAI, serialized)
@@ -696,12 +767,13 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         out = self.handle(host, {"type": "create_room", "reveal_to_spectators": True})
         code = last(out, host, "room")["code"]
         self.handle(host, {"type": "set_role", "role": "spectator"})
-        for persona in ("bluffer", "detective"):
+        for npc_id, persona in (("cipher", "bluffer"), ("luke", "detective")):
             self.handle(
                 host,
                 {
                     "type": "add_ai_seat",
-                    "model_key": "gemini/gemini-3.8-flash",
+                    "npc_id": npc_id,
+                    "model_key": "gemini/gemini-4-hydrogen",
                     "credential_id": host_cred,
                     "reasoning": "high",
                     "persona": persona,
@@ -710,7 +782,6 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         self.handle(host, {"type": "start_game"})
         room = self.lobby.rooms[code]
 
-        # 판이 끝날 때까지 블러핑과 의심을 섞어 진행
         step = 0
         play_count = 0
         declare_count = 0
@@ -720,11 +791,12 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
             g = room.game
             seat = _actor(g)
             ai_sid = room.seats[seat]
-            if g.transfer is None:
+            if g.pending_exploit is not None:
+                action = {"type": "choose_exploit", "keep_id": g.pending_exploit[1].id}
+            elif g.transfer is None:
                 play_count += 1
                 card = g.players[seat].hand[0]
                 target = 1 - seat
-                # 짝수 play에는 블러핑, 홀수 play에는 진실 주장
                 if play_count % 2 == 0:
                     claim = "MEMZ" if card.virus.value != "MEMZ" else "CIH"
                 else:
@@ -732,10 +804,9 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
                 action = {"type": "play", "card_id": card.id, "target": target, "claim": claim}
             else:
                 declare_count += 1
-                # 3의 배수 declare에는 신뢰(블러핑 성공 유도), 그 외에는 의심(거짓말 간파 유도)
                 action = {"type": "declare", "says_true": (declare_count % 3 == 0)}
 
-            self.limiter.record_tokens(host_cred, f"{code}:1", input_tokens=30, output_tokens=15)
+            self.usage.record_tokens(host_cred, f"{code}:1", input_tokens=30, output_tokens=15)
             final_out = self.lobby.submit_ai_action(
                 ai_sid,
                 room.action_seq,
@@ -748,6 +819,8 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
         self.assertTrue(room.last_result["ai"])
         ai_stats = room.last_result["ai_stats"]
         self.assertEqual(len(ai_stats), 2)
+        self.assertEqual(ai_stats[0]["npc_id"], "cipher")
+        self.assertEqual(ai_stats[0]["nickname"], "사이퍼")
         total_bluffs = sum(s["bluff_attempts"] for s in ai_stats)
         total_challenges = sum(s["challenge_attempts"] for s in ai_stats)
         self.assertGreater(total_bluffs, 0)
@@ -756,6 +829,7 @@ class TestWalletSecurityStatsAndLifecycle(AiLobbyTestBase):
 
         usage_msg = last(final_out, host, "ai_usage")
         self.assertEqual(len(usage_msg["items"]), 2)
+        self.assertEqual(usage_msg["items"][0]["npc_id"], "cipher")
         self.assertTrue(usage_msg["awards"])
 
 
@@ -771,12 +845,12 @@ class TestAppWebSocketAiIntegration(unittest.TestCase):
 
         catalog = load_catalog()
         store = JsonFileCredentialStore(master_key=master_key, path=tmp_path / "ws_wallets.json")
-        limiter = UsageLimiter(storage_path=tmp_path / "ws_usage.json")
+        usage = UsageTracker()
         self.provider = BotDecisionFakeProvider(lobby_ref=lambda: server.lobby)
 
         hooks = AiLobbyHooks(
             credential_store=store,
-            limiter=limiter,
+            usage_tracker=usage,
             catalog=catalog,
             provider_for=lambda _: self.provider,
             async_dispatch=server.dispatch,
@@ -811,7 +885,6 @@ class TestAppWebSocketAiIntegration(unittest.TestCase):
                     "provider": "gemini",
                     "alias": "WS키",
                     "secret": self.secret,
-                    "limits": {"preset": "custom", "rpm": 500, "rpd": 5000, "per_game": 500},
                 }
             )
             wallet_msg = recv_until(ws, {"ai_wallet"})
@@ -823,11 +896,12 @@ class TestAppWebSocketAiIntegration(unittest.TestCase):
             ws.send_json({"type": "set_role", "role": "spectator"})
             recv_until(ws, {"room"})
 
-            for persona in ("balanced", "bluffer", "detective"):
+            for npc_id, persona in (("cipher", "balanced"), ("raven", "bluffer"), ("luke", "detective")):
                 ws.send_json(
                     {
                         "type": "add_ai_seat",
-                        "model_key": "gemini/gemini-3.8-flash",
+                        "npc_id": npc_id,
+                        "model_key": "gemini/gemini-4-hydrogen",
                         "credential_id": cred_id,
                         "reasoning": "high",
                         "persona": persona,
@@ -838,7 +912,6 @@ class TestAppWebSocketAiIntegration(unittest.TestCase):
 
             ws.send_json({"type": "start_game"})
 
-            # AI 3명이 비동기로 자동 진행하여 GAME_OVER -> room(WAITING) + ai_usage가 올 때까지 수신
             finished_room = None
             usage_received = None
             for _ in range(4000):

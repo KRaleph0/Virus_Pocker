@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import time
 from typing import Any, Awaitable, Callable
@@ -50,6 +51,8 @@ class GoogleIdVerifier:
             signature = _b64(sig_b64)
         except (ValueError, UnicodeDecodeError):
             raise GoogleAuthError("구글 로그인 정보가 올바르지 않습니다") from None
+        if not isinstance(header, dict) or not isinstance(claims, dict):
+            raise GoogleAuthError("구글 로그인 정보가 올바르지 않습니다")
         if header.get("alg") != "RS256":
             raise GoogleAuthError("지원하지 않는 서명 방식입니다")
 
@@ -60,13 +63,13 @@ class GoogleIdVerifier:
             raise GoogleAuthError("구글 로그인 서명이 올바르지 않습니다") from None
 
         now = self.clock()
-        if claims.get("iss") not in GOOGLE_ISSUERS:
+        if not isinstance(claims.get("iss"), str) or claims["iss"] not in GOOGLE_ISSUERS:
             raise GoogleAuthError("구글이 발급한 로그인이 아닙니다")
         if claims.get("aud") != self.client_id:
             raise GoogleAuthError("이 앱용 구글 로그인이 아닙니다")
         exp = claims.get("exp")
-        if not isinstance(exp, (int, float)) or exp + CLOCK_SKEW_S < now:
-            raise GoogleAuthError("구글 로그인이 만료되었습니다. 다시 로그인해 주세요")
+        if type(exp) not in (int, float) or not math.isfinite(exp) or exp + CLOCK_SKEW_S < now:
+            raise GoogleAuthError("구글 로그인이 만료되었습니다. 다시 로그인하세요")
         iat = claims.get("iat")
         if isinstance(iat, (int, float)) and iat - CLOCK_SKEW_S > now:
             raise GoogleAuthError("구글 로그인 시각이 올바르지 않습니다")
@@ -76,6 +79,8 @@ class GoogleIdVerifier:
         return sub
 
     async def _key(self, kid: Any) -> rsa.RSAPublicKey:
+        if not isinstance(kid, str) or not kid:
+            raise GoogleAuthError("구글 로그인 서명 키가 올바르지 않습니다")
         if kid not in self._keys or self.clock() >= self._keys_expire:
             # 키는 구글이 주기적으로 바꾼다 — 모르는 kid면 새로 받아 본다
             try:

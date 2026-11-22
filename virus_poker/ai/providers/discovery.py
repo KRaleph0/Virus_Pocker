@@ -18,6 +18,7 @@ import httpx
 
 from ..catalog import ModelCatalog, ModelSpec, load_catalog, synthesize_dynamic_model
 from ..errors import AiError, AiErrorKind
+from ..model_policy import EXPOSED_MODEL_KEYS
 from .anthropic_provider import AnthropicProvider
 from .base import DiscoveredModel, Provider
 from .gemini_provider import GeminiProvider
@@ -46,7 +47,7 @@ class ProviderRegistry:
         self.gemini = (
             gemini_provider
             if gemini_provider is not None
-            else GeminiProvider(vertex_auth=self.vertex_auth, http_client=http_client)
+            else GeminiProvider(vertex_auth=self.vertex_auth, http_client=http_client, catalog=self.catalog)
         )
         self.openai = (
             openai_provider
@@ -64,9 +65,15 @@ class ProviderRegistry:
         target = (provider_or_model_key or "").strip()
         spec = self.catalog.get(target)
         if spec is not None:
-            if spec.icon_key == "claude" or spec.provider == "anthropic":
+            # Vertex인 경우: Claude 계열만 anthropic으로 가고, 나머지는 모두 gemini(Vertex 통합 어댑터)로 라우팅한다.
+            # icon_key가 'gpt'여도 Vertex 모델이면 절대 OpenAI 직접 Provider로 가지 않는다.
+            if spec.endpoint == "vertex" or spec.provider == "vertex":
+                if spec.api_style == "anthropic_messages" or "claude" in spec.model_id.lower():
+                    return self.anthropic
+                return self.gemini
+            if spec.provider == "anthropic" or spec.endpoint == "anthropic":
                 return self.anthropic
-            if spec.icon_key == "gpt" or spec.provider == "openai":
+            if spec.provider == "openai" or spec.endpoint == "openai":
                 return self.openai
             return self.gemini
 
@@ -156,7 +163,7 @@ class ProviderRegistry:
 
         clean_mid = (model_id or "").strip()
         if not clean_mid:
-            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 모델 ID를 입력하세요.")
         if clean_mid.startswith(f"{prov}/"):
             clean_mid = clean_mid[len(prov) + 1 :]
         if clean_mid.startswith("models/"):
@@ -169,6 +176,12 @@ class ProviderRegistry:
             adapter = self.provider_for(prov)
 
         probed = await adapter.probe_model(clean_mid, secret, meta=meta)
+
+        # 내부 키가 API 모델명과 다른 기존 카탈로그 항목도 동일 모델로 유지한다.
+        for existing in self._static_models_for_provider(prov):
+            if existing.model_id == probed.model_id:
+                existing.supports_reasoning = probed.supports_reasoning
+                return existing
 
         candidate_keys = [f"{prov}/{probed.model_id}"]
         if probed.model_id.lower().startswith("xai/"):
@@ -198,7 +211,7 @@ class ProviderRegistry:
         provider: str,
         discovered_models: list[ModelSpec] | None = None,
     ) -> dict[str, Any]:
-        """공급자별 추천 대표 모델 및 안전 한도 프리셋을 반환한다."""
+        """공급자별 추천 대표 모델 및 기본 실행 옵션을 반환한다."""
         return recommend_quick_setup(
             provider=provider,
             discovered_models=discovered_models,
@@ -206,32 +219,9 @@ class ProviderRegistry:
         )
 
 
-_PREFERRED_MODEL_KEYS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gemini/gemini-3.8-flash", "gemini/gemini-4-argon"),
-    "openai": ("openai/gpt-6.1-sol", "openai/gpt-6-astra", "openai/gpt-6-luna"),
-    "anthropic": (
-        "anthropic/claude-sonnet-5-5",
-        "anthropic/claude-opus-5-5",
-        "anthropic/claude-fable-5-1",
-        "anthropic/claude-haiku-5-5",
-    ),
-    "vertex": (
-        "vertex/gemini-4-argon",
-        "vertex/gemini-3.8-flash",
-        "vertex/claude-opus-5-5",
-        "vertex/claude-fable-5-1",
-        "vertex/grok-4.7",
-        "vertex/deepseek-v4.1-flash-1017",
-        "vertex/claude-sonnet-5-5",
-    ),
-}
-
-
-_DEFAULT_QUICK_LIMITS: dict[str, dict[str, Any]] = {
-    "gemini": {"preset": "gemini_free", "rpm": 10, "rpd": 250, "per_game": 40, "reset_utc_hour": 8},
-    "openai": {"preset": "openai_default", "rpm": 30, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
-    "anthropic": {"preset": "anthropic_default", "rpm": 20, "rpd": 500, "per_game": 60, "reset_utc_hour": 0},
-    "vertex": {"preset": "custom", "rpm": 15, "rpd": 300, "per_game": 50, "reset_utc_hour": 0},
+_PREFERRED_MODEL_KEYS = {
+    provider: tuple(key for key in EXPOSED_MODEL_KEYS if key.startswith(provider + "/"))
+    for provider in ("gemini", "vertex", "openai", "anthropic")
 }
 
 
@@ -240,13 +230,13 @@ def recommend_quick_setup(
     discovered_models: list[ModelSpec] | None = None,
     catalog: ModelCatalog | None = None,
 ) -> dict[str, Any]:
-    """모바일 원탭 빠른 시작을 위해 공급자에 맞는 추천 대표 모델, 추론 수준, 페르소나, 한도 프리셋을 반환한다."""
+    """모바일 원탭 빠른 시작을 위해 공급자에 맞는 추천 대표 모델, 추론 수준, 페르소나를 반환한다."""
     prov = (provider or "").strip().lower()
     if prov not in ("gemini", "openai", "anthropic", "vertex"):
         raise AiError(AiErrorKind.MODEL, f"지원하지 않는 공급자입니다: {provider}")
 
     cat = catalog if catalog is not None else load_catalog()
-    candidates = list(discovered_models) if discovered_models else [
+    candidates = list(discovered_models) if discovered_models is not None else [
         s for s in cat.all()
         if not s.is_dynamic and (
             (prov == "vertex" and (s.endpoint == "vertex" or s.key.startswith("vertex/")))
@@ -261,19 +251,15 @@ def recommend_quick_setup(
             chosen = by_key[pref_key]
             break
         cat_match = cat.get(pref_key)
-        if cat_match is not None and not discovered_models:
+        if cat_match is not None and discovered_models is None:
             chosen = cat_match
             break
 
-    if chosen is None and candidates:
-        chosen = candidates[0]
 
-    limits = dict(_DEFAULT_QUICK_LIMITS[prov])
     return {
         "provider": prov,
         "recommended_model_key": chosen.key if chosen else "",
         "recommended_model_label": chosen.label if chosen else "",
-        "recommended_reasoning": "medium" if (chosen is None or chosen.supports_reasoning) else "default",
+        "recommended_reasoning": "low" if (chosen is None or chosen.supports_reasoning) else "default",
         "recommended_persona": "balanced",
-        "recommended_limits": limits,
     }

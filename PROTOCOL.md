@@ -28,12 +28,12 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ### 접속 / 로비
 | type | 필드 | 설명 |
 |---|---|---|
-| `hello` | `nickname`, `token?`, `google_id_token?`, `account_token?` | 접속. `token`이 유효하면 기존 세션으로 **재접속** (게임 중이면 자리 복귀). 새 세션이면 `google_id_token`(구글 로그인) → `account_token`(자동 로그인) → 게스트 순으로 계정을 붙인다 (7장) |
+| `hello` | `nickname`, `token?`, `google_id_token?`, `account_token?`, `logout_token?` | 접속. 계정 세션 재접속에는 그 세션의 유효한 `account_token`도 필요하다. `logout_token`은 오프라인 중 폐기한 로그인 토큰이며 인증 복원보다 먼저 폐기한다 (7장) |
 | `set_nickname` | `nickname` | 닉네임 변경 (게임 중 불가). 로그인 중이면 계정에도 저장 |
-| `logout` | `account_token` | 이 기기의 로그인 유지 토큰을 지우고 게스트로 전환 (`welcome` 다시 옴) |
+| `logout` | 없음 | 현재 세션에 묶인 로그인 토큰을 폐기하고 방·AI 지갑에서 나간 뒤 게스트로 전환 (`welcome` 다시 옴). 구형 요청의 `account_token` 필드는 무시 |
 | `get_profile` | — | 내 프로필·전적 요청 → `profile` |
 | `list_rooms` | — | 로비 목록 요청 (공개 + 대기 중 + 빈자리 있는 방만) |
-| `create_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 끔. 이름 생략 시 "<닉네임>의 방" |
+| `create_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 생성. 기본값: 비공개, 6인, 익스플로잇 켬. 이름 생략 시 "<닉네임>의 방" |
 | `join_room` | `code`, `role?` | 코드로 입장 (대소문자·앞뒤 공백 무시). 로비 목록에서 고른 방도 이걸로 입장 |
 | `leave_room` | — | 방 나가기. **게임 중이면 그 자리는 판이 끝날 때까지 AI가 대신 둔다** (판은 계속) |
 | `update_room` | `name?`, `public?`, `max_players?`, `exploits?`, `reveal_to_spectators?` | 방 설정 변경. 방장만, 대기 중에만. 하나라도 잘못되면 아무것도 안 바뀜 |
@@ -50,6 +50,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `pass` | `target`, `claim`, `preset_id?` | 넘기기 2단계: 새 주장으로 넘김 (`peek` 후에만) |
 | `use_exploit` | `target?`, `card_id?` | 익스플로잇 사용 (종류에 따라 필요한 필드가 다름) |
 | `choose_exploit` | `keep_id` | 보유 한도 초과 시 남길 익스플로잇 선택 |
+| `surrender` | — | 항복. 차례와 무관하게 즉시 해당 좌석 패배(`SURRENDER`)로 게임 종료 |
 | `talk` | `preset_id`, `claim?`, `target?` | 인게임 대사 프리셋 발신 (`acted_at`·`seq`는 바뀌지 않음) |
 
 `claim`은 바이러스 이름 문자열: `ILOVEYOU`, `MEMZ`, `BEN_DROWNED`, `YOU_ARE_AN_IDIOT`, `WANNACRY`, `BONZI_BUDDY`, `CIH`, `NO_ESCAPE`
@@ -58,14 +59,14 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 | type | 받는 사람 | 내용 |
 |---|---|---|
-| `welcome` | 본인 | `id`, `nickname`, `token`, `account`(프로필, 7장). 구글 로그인 직후에는 `account_token`·`new_account`, 저장된 로그인이 무효면 `account_expired: true` |
+| `welcome` | 본인 | `id`, `nickname`, `token`, `account`(프로필, 7장), `ai_requires_account`, `ai_wallet_scope` (`account`/`device`). 구글 로그인 직후에는 `account_token`·`new_account`, 저장된 로그인이 무효면 `account_expired: true`. 권한 해제 시 `identity_reset: true`, `hello.logout_token` 폐기 확인 시 `logout_ack: true` |
 | `profile` | 본인 | `get_profile` 응답, 그리고 판이 끝날 때 로그인한 참가자에게 (전적 갱신). 형식은 `welcome.account`와 같음 |
 | `room_list` | 요청자 | `rooms: [{code, name, players, max_players, host}]` (`host`는 닉네임) |
 | `room` | 방의 접속 중인 전원 | 방 정보 전체 (아래). 방에 변화가 있을 때마다 |
 | `left_room` | 나간 본인 | 방에서 나감 |
 | `game_event` | 볼 수 있는 사람만 | `kind`, `data` — 연출·로그용 (6장) |
 | `game_state` | 좌석별로 각각 | `seq`, `seats`, `view`, `timer` — 화면은 **항상 이것 기준으로** 다시 그린다 |
-| `spectator_state` | 관전자 전원 | `seq`, `seats`, `view`, `timer`, `reveal`, `ai_reasons?` (8장) |
+| `spectator_state` | 관전자 전원 | `seq`, `seats`, `view`, `timer`, `reveal` (8장) |
 | `error` | 요청자 | `request`(실패한 요청의 type), `message`(사용자에게 보여 줄 한국어 문장). 상태는 바뀌지 않음 |
 
 ### `room`
@@ -81,7 +82,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
   "state": "WAITING",
   "members": [{"id": "a1b2c3d4", "nickname": "철수", "connected": true, "reconnect_seconds": null, "role": "player"}],
   "ai_seats": [],
-  "reveal_to_spectators": false,
+  "reveal_to_spectators": true,
   "estimated_wait_s": 0.0,
   "last_result": {"loser": "e5f6a7b8", "nickname": "영희", "bot": false, "reason": "SAME_VIRUS"}
 }
@@ -139,7 +140,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | `exploit_used` | 이번 턴에 익스플로잇을 이미 썼는지 (1턴 1장) |
 | `captcha_armed` | 턴 플레이어가 캡차를 써서, 이번에 내는 카드는 받는 사람이 넘길 수 없음 |
 | `exploit_kinds`, `banned_exploits` | 이번 판에 쓰는 익스플로잇 종류 / 로테이션으로 빠진 종류 (익스플로잇을 끈 방이면 둘 다 `[]`) |
-| `players` | `[{id, hand_count, quarantine: [{id, virus}], has_exploit, firewall}]` — 격리소는 공개 정보 |
+| `players` | `[{id, hand_count, quarantine: [{id, virus}], has_exploit, firewall, firewall_turns}]` — 격리소는 공개 정보. `firewall_turns`는 방화벽이 앞으로 지켜 주는 턴 수 (설치한 턴에는 전체 턴 수, 없으면 0) |
 | `transfer` | 전달 중인 카드 `{sender, receiver, claim, can_pass, seen_by, card}` 또는 `null`. **`card`는 내가 그 카드를 봤을 때만** 채워짐 |
 | `pass_targets` | 내가 받은 카드를 넘길 수 있는 좌석 목록 |
 | `pending_exploit` | 익스플로잇 2장 중 고를 때 `[기존, 새것]`, 아니면 `null` |
@@ -193,7 +194,7 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `CARD_PASSED` | `sender`, `receiver`, `claim` | |
 | `CARD_REVEALED` | `player`, `card`, `claim`, `says_true`, `correct` | 검역 판정 |
 | `CARD_QUARANTINED` | `player`, `card` | |
-| `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` |
+| `GAME_OVER` | `loser`, `reason` | `SAME_VIRUS` / `HIGHLANDER` / `NO_CARDS` / `SURRENDER` |
 | `AUTO_PLAYED` | `player`, `reason` | 사람 자리를 AI가 대신 둠 — `TIMEOUT`(시간 초과) / `DISCONNECTED`(끊김). 바로 뒤에 실제 행동 이벤트가 이어진다. 나간 자리(AI)의 행동에는 붙지 않음 |
 | `AI_FALLBACK` | `player`, `reason` | LLM AI 참가자를 규칙 봇이 대신 둠 — `AUTH` / `LIMIT` / `MODEL` / `TEMPORARY` / `OUTPUT` / `AI_TIMEOUT` |
 | `AI_REASONING_CHANGED` | `player`, `reasoning`, `persona?`, `persona_label?`, `subtitle?` | 인게임 추론 수준·페르소나 변경 또는 추론 미지원 폴백(`default`) 알림 |
@@ -230,7 +231,11 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 - **게스트**: 지금처럼 닉네임만으로 접속. 전적이 남지 않는다. `account = {"guest": true, "nickname"}`
 - **구글 로그인**: 앱이 Credential Manager로 받은 구글 ID 토큰을 `hello.google_id_token`에 담는다. 서버는 구글 공개키로 서명·발급처·앱(웹 클라이언트 ID)·만료를 검증하고, 사용자 고유 번호(`sub`)만 쓴다 — **이메일·이름은 읽지도 저장하지도 않는다.**
   - 처음 로그인이면 `hello.nickname`으로 계정을 만들고 `new_account: true` (앱은 닉네임을 정하게 안내).
-  - 성공하면 `welcome.account_token`(로그인 유지 토큰)을 준다. **앱은 기기에 저장**했다가 다음 접속부터 `hello.account_token`으로 보낸다 — 서버를 재시작해도 유지된다. DB에는 해시만 저장.
+  - 성공하면 `welcome.account_token`(로그인 유지 토큰)을 준다. **발급 후 30일**간 유효하며 앱은 Keystore 기반 암호문으로 저장하고 백업에서 제외한다. 서버 DB에는 해시만 저장한다. 서버 재시작 후에도 원래 만료 시각은 유지된다.
+  - 계정 세션의 자리 복귀에는 `token`과 해당 세션에 묶인 유효한 `account_token`이 모두 필요하다. 만료·폐기는 활성 연결의 요청 처리와 ticker에서도 확인한다.
+  - 로그아웃·만료 시 방을 나가고 지갑 및 진행 중 AI 요청을 정리한다. 다른 참가자가 남은 판의 좌석은 기존 이탈 정책에 따라 규칙 봇이 맡는다. 이전 재접속 토큰은 즉시 교체한다.
+  - 오프라인 로그아웃은 앱에서 계정·자리 복귀 토큰과 화면 캐시를 즉시 비운다. 폐기할 로그인 토큰만 암호화하여 다음 `hello.logout_token`에 싣고 `logout_ack: true` 확인 후 삭제한다. 네트워크 단절 중에는 서버에 즉시 전달할 수 없으므로 연결 복구 시 처리한다.
+  - `ai_requires_account: true`인 서버에서는 게스트의 AI 지갑 열기를 거부한다. 게스트 게임·관전·공개 모델 목록은 유지한다. 같은 서버의 같은 계정은 여러 기기에서 지갑 목록을 공유한다.
   - 서버에 `VP_GOOGLE_CLIENT_ID`가 없으면 구글 로그인은 `error`로 거부된다 (게스트는 그대로 가능).
 - **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}}`
 - **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별). 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 기록하지 않는다.
@@ -248,7 +253,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 
 | type | 필드 | 설명 |
 |---|---|---|
-| `ai_wallet_open` | `wallet_id?`, `device_key` | 접속(`welcome` 수신) 후 32B 기기 키(base64 또는 hex)로 지갑 열기. `wallet_id`가 없으면 새 지갑 생성 |
+| `ai_wallet_open` | 계정 방식: 없음. 기기 방식: `wallet_id?`, `device_key` | `welcome.ai_wallet_scope=account`이면 서버가 인증한 계정 지갑을 연다(클라이언트 ID·기기 키 무시). `device`이면 기존32B 기기 키 방식 유지 |
+| `ai_wallet_migrate` | 기존 `wallet_id`, `device_key` | 로그인한 계정의 열린 지갑으로 기존 기기 키를 가져온다. 다른 계정에 이전된 지갑은 거부. 같은 계정 재시도는 중복 반영하지 않음 |
 | `list_ai_models` | — | 카탈로그 모델 목록(`models`) 및 사용 한도 프리셋(`presets`) 조회 |
 | `detect_ai_provider` | `secret` | 붙여넣은 키 패턴으로 공급자 자동 감지 및 원탭 추천 설정(`recommended_model_key`, `recommended_limits` 등) 조회 |
 | `add_credential` | `provider?`, `alias`, `secret`, `location?`, `limits?` | 인증 정보 등록 (`provider` 생략/auto 시 자동 감지) → 연결 확인·모델 탐색 후 `ai_wallet` 반환 |
@@ -256,8 +262,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `update_credential` | `id`, `alias?`, `limits?` | 인증 정보 별칭·한도 변경 |
 | `remove_credential` | `id` | 인증 정보 삭제 |
 | `check_credential` | `id` | 연결 다시 확인 및 모델 목록 갱신 |
-| `add_ai_seat` | `model_key`, `credential_id`, `reasoning?`, `persona?` | 대기실에서 빈자리에 AI 참가자 추가 (`reasoning` 생략 시 기본값 `medium` 자동 적용, `persona`: `balanced`[정석파] / `bluffer`[승부사] / `detective`[탐정] / `trickster`[교란꾼]) |
-| `update_ai_seat` | `ai_id`, `reasoning?`, `persona?`, `model_key?`, `credential_id?` | 소유자만 가능. 게임 진행 중에는 `persona`(및 `reasoning`)만 변경 가능 |
+| `add_ai_seat` | `npc_id?`, `model_key?`, `credential_id?`, `reasoning?`, `persona?` | 대기실에서 빈자리에 NPC 참가자 추가 (`npc_id`: `cipher`/`raven`/`luke`/`byte`/`jet`/`mocha`, 생략 시 아직 방에 없는 첫 NPC 자동 배정. 한 방 내 동일 `npc_id` 중복 불가. `credential_id`/`model_key` 생략 시 현재 방 연결 또는 지갑 기본 연결 사용) |
+| `update_ai_seat` | `ai_id`, `npc_id?`, `reasoning?`, `persona?`, `model_key?`, `credential_id?` | 대기실에서 소유자가 배치된 NPC를 다른 가용 `npc_id`로 변경하거나 연결 설정을 수정 |
 | `remove_ai_seat` | `ai_id` | 대기실에서 AI 좌석 삭제 (소유자 또는 방장) |
 | `set_role` | `role` (`player` / `spectator`) | 대기실에서 본인 역할 전환 (관전자는 정원에 포함되지 않음) |
 
@@ -265,28 +271,58 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 
 | type / 필드 | 받는 사람 | 내용 |
 |---|---|---|
-| `ai_wallet` | 본인 | `wallet_id`, `credentials: [{id, alias, provider, hint, public_meta, models, limits, usage_today, status}]`, 등록 직후에는 `added_credential_id` 및 `quick_setup` 포함 |
+| `ai_wallet` | 같은 지갑을 연 세션 | `scope` (`account`/`device`), `wallet_id`, `credentials: [{id, alias, provider, hint, public_meta, models, limits, usage_today, status}]`, 등록 직후 요청자에게는 `added_credential_id` 및 `quick_setup`, 이전 완료 요청자에게는 `migration_complete: true` 및 `imported_count` 포함 |
 | `ai_models` | 요청자 | `models: [{key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}]`, `presets: [...]` |
 | `ai_provider_detected` | 요청자 | `provider`, `recommended_model_key`, `recommended_model_label`, `recommended_reasoning`, `recommended_persona`, `recommended_limits` |
 | `ai_model_probed` | 요청자 | `credential_id`, `model: {key, label, provider, icon_key, supports_reasoning, is_dynamic, tier}` |
 | `room.members[].role` | 방 전원 | `"player"` / `"spectator"` |
-| `room.ai_seats` | 방 전원 | `[{ai_id, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner, owner_nickname}]` |
-| `room.reveal_to_spectators` | 방 전원 | `bool` — 방 설정값 (실제 전체 공개는 사람 플레이어가 0명인 판에서만 활성화) |
-| `room.estimated_wait_s` | 방 전원 | 같은 키를 공유하는 AI 수와 분당 한도 기반 1수당 예상 대기 시간(초) |
+| `room.ai_seats` | 방 전원 | `[{ai_id, nickname, npc_id, npc_name, npc_trait, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner, owner_nickname}]` |
+| `room.reveal_to_spectators` | 방 전원 | `bool` — 하위 호환용 필드(블록 11부터 항상 `true`, 모든 관전은 전체 공개로 동작) |
+| `room.estimated_wait_s` | 방 전원 | 같은 자격 증명·키를 공유하는 AI 수와 순차 호출 대기 기반 1수당 예상 대기 시간(초) |
 | `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
-| `room.last_result.ai_stats` | 방 전원 | 판 종료 시 AI 좌석별 통계: `[{seat, ai_id, nickname, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
-| `room.last_result.ai_awards` | 방 전원 | 판 종료 하이라이트 칭호 배지 목록 (`BEST_BLUFFER`, `SHARP_DETECTIVE`, `SPEED_DEMON`, `POKER_FACE`) |
+| `room.last_result.ai_stats` | 방 전원 | 판 종료 시 NPC 좌석별 통계: `[{seat, ai_id, nickname, npc_id, npc_trait, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
+| `room.last_result.ai_awards` | 방 전원 | 판 종료 하이라이트 칭호 배지 목록 (`BEST_BLUFFER`[오늘의 사기꾼], `SHARP_DETECTIVE`[거짓말 탐지기], `POKER_FACE`[무결점 포커페이스] — 블록 6에서 `SPEED_DEMON` 제거 및 명칭 반영) |
 | `room.last_result.result_id` | 방 전원 | 종료된 판의 식별 문자열. 같은 판의 `ai_usage.result_id`와 일치하며 새 판마다 달라짐 |
 | `room.last_result.ai_stats[].model_key`, `icon_key` | 방 전원 | 종료 당시의 모델·브랜드 식별값. 현재 대기실 설정과 별개로 보관 |
-| `room.last_result.ai_stats[].highlight_reason`, `highlight_label` | 방 전원 | 선택적 대표 판단 근거와 장면 설명. 블러핑 성공·가짜 선언 적중을 우선하며 없으면 마지막 AI 판단. 판 종료 후에만 공개, 한 줄 최대 240자, 근거 없는 대리 행동은 이전 근거 재사용 안 함 |
-| `game_state.seats[i].ai` | 좌석별 / 관전자 | AI 좌석이면 `{ai_id, nickname, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner_nickname, status, subtitle, thinking_hint?}`, 사람이면 `null` |
-| `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal`. `reveal == true`(사람 0명 + 전체 공개 설정)일 때만 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`), `ai_reasons: {seat: str}` 포함 |
-| `spectator_state.view.exploit_kinds`, `banned_exploits`, `captcha_armed` | 관전자 | 공개 로테이션 종류·제외 종류·현재 캡차 적용 여부. `reveal`과 무관하게 제공하며, 보유 익스플로잇의 종류·카드 ID 공개 여부는 기존 `reveal` 정책 유지. 이전 서버에서 이 필드가 없으면 빈 목록·`false`로 해석 |
+| `room.last_result.ai_stats[].highlight_reason`, `highlight_label` | 방 전원 | 선택적 대표 속마음(판단 근거)과 장면 설명. 블러핑 성공·가짜 선언 적중을 우선하며 없으면 `마지막 속마음`(블록 6 반영). 판 종료 후에만 공개, 한 줄 최대 240자, 근거 없는 대리 행동은 이전 근거 재사용 안 함 |
+| `game_state.seats[i].ai` | 좌석별 / 관전자 | NPC 좌석이면 `{ai_id, nickname, npc_id, npc_name, npc_trait, model_key, model_label, icon_key, reasoning, supports_reasoning, persona, persona_label, owner_nickname, status, subtitle, thinking_hint?}`, 사람이면 `null` |
+| `spectator_state` | 관전자 | `seq`, `seats`, `view`, `timer`, `reveal` (항상 `true` — 블록 11에서 비공개 관전 옵션 및 `ai_reasons` 노출 폐지). 모든 손패, `transfer.card`, 진실/블러핑 배지(`is_bluff`, `verdict_badge`, `verdict_label`) 포함 |
+| `spectator_state.view.exploit_kinds`, `banned_exploits`, `captcha_armed` | 관전자 | 공개 로테이션 종류·제외 종류·현재 캡차 적용 여부. 보유 익스플로잇의 종류·카드 ID까지 함께 제공. 이전 서버에서 이 필드가 없으면 빈 목록·`false`로 해석 |
 | `ai_notice` | 소유자 본인 | `ai_id`, `kind`, `message` — 오류·한도 도달 상세 안내 |
-| `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
+| `ai_usage` | 소유자 본인 | 판 종료 시 소유자별 AI 사용량 요약: `items: [{ai_id, seat, npc_id, npc_trait, nickname, model_label, calls, input_tokens, output_tokens, total_tokens, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]`, `awards` |
 
 `ai_usage`의 `result_id`, `room_code`가 현재 방의 종료 결과와 일치할 때만 토큰 사용량을 결합한다. 공개 `ai_stats`에는 토큰을 추가하지 않는다. 같은 키를 공유하는 AI 좌석의 토큰은 호출 수 비율로 배분한 추정치다. 종료 메시지를 받지 못한 소유자에게 과거 `ai_usage`를 재전송하는 기능은 없으므로, 재접속 후 미수신 토큰은 0으로 간주하지 않고 미제공으로 표시한다. 기존 클라이언트는 추가 필드를 무시할 수 있다.
 
 ## 9. 아직 정하지 않은 것
 - 시간 초과가 반복되는 사람(잠수)을 판 끝까지 AI로 넘길지 — 지금은 매번 그 행동 1번만 대신 둔다
 - 로비 목록 자동 갱신 (지금은 클라이언트가 `list_rooms`로 직접 새로고침)
+
+계정 지갑의 등록·수정·삭제는 같은 지갑을 연 다른 세션에도 목록을 전달한다. 비밀 원문은 포함하지 않는다. 다른 기기의 게임에서 사용 중인 키 삭제는 거부하며 대기실에서 쓰던 키를 삭제하면 해당 AI 좌석을 제거한다.
+
+## NPC 실행 연결 (블록 3.5)
+
+지갑의 기본 연결과 현재 방의 연결은 독립적이다. 두 값 모두 `credential_id`와 `model_key`의 복합 키이며, 모델명만으로 인증 정보를 추정하면 안 된다.
+
+| 클라이언트 요청 | 필드 | 처리 및 응답 |
+|---|---|---|
+| `set_default_connection` | `credential_id`, `model_key` | 본인 지갑의 활성·지원 연결을 기본값으로 저장하고 `ai_wallet` 갱신. 현재 방 선택은 변경하지 않음 |
+| `get_room_ai_connection` | 없음 | 참가 중인 방의 본인 실행 연결을 `ai_room_connection`으로 조회 |
+| `set_room_ai_connection` | `credential_id`, `model_key` | 대기 중인 방에서 본인 소유 NPC의 연결을 일괄 변경. 지갑 기본값은 유지. 공유 `room` 갱신과 소유자 전용 확인 응답 전송 |
+
+소유자 전용 응답 예시:
+
+```json
+{
+  "type": "ai_room_connection",
+  "room_code": "ABC123",
+  "request": "set_room_ai_connection",
+  "connection": {"credential_id": "credential-example", "model_key": "openai/gpt-6-luna"}
+}
+```
+
+- `request`는 `get_room_ai_connection` 또는 `set_room_ai_connection`이다. 서버 확인 전에 클라이언트가 성공 표시나 선택 확정을 하지 않는다.
+- 방에서 아직 선택하지 않았다면 유효한 지갑 기본값을 반환한다. 사용할 연결이 없거나 명시적으로 선택했던 연결이 삭제·무효화되었다면 `connection: null`을 반환한다. 후자는 다른 기본 키로 자동 전환하지 않는다.
+- 새 인증 정보 등록 시 기본값이 아예 없을 때만 지원 6종의 우선순위로 최초 기본 연결을 지정한다. 기존의 무효 기본 연결을 새 유료 키로 자동 교체하지 않는다.
+- 연결 지정은 `ai/model_policy.py`의 `EXPOSED_MODEL_KEYS` 6종과 해당 인증 정보의 모델 목록 교집합으로 제한한다. 내부 카탈로그·기존 명시적 AI 좌석 요청의 호환 경로와 구분한다.
+- 다른 사용자의 공유 `room` 응답에는 `credential_id`를 포함하지 않는다. 게임 시작 후 변경은 거부하며 기존 연결을 유지한다.
+- 실패 시 기존 `error` 형식에 요청 종류(`request`)를 포함한다. 클라이언트는 대기 상태를 풀고 서버 상태를 다시 조회한다. 방 재진입·화면 복귀에도 조회하여 복원하며 모델명으로 복원하지 않는다.

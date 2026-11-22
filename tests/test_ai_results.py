@@ -15,14 +15,16 @@ class TestAiResults(AiLobbyTestBase):
         self.handle(observer, {"type": "set_role", "role": "spectator"})
         for _ in range(2):
             self.handle(owner, {"type": "add_ai_seat", "credential_id": credential,
-                                "model_key": "gemini/gemini-3.8-flash"})
+                                "model_key": "gemini/gemini-4-hydrogen"})
         self.handle(owner, {"type": "start_game"})
         return owner, observer, self.lobby.rooms[code]
 
     def action(self, room):
         game = room.game
         seat = _actor(game)
-        if game.transfer is None:
+        if game.pending_exploit is not None:
+            msg = {"type": "choose_exploit", "keep_id": game.pending_exploit[1].id}
+        elif game.transfer is None:
             card = game.players[seat].hand[0]
             from virus_poker.cards import Virus
             claim = next(v.value for v in Virus if v != card.virus)
@@ -52,10 +54,16 @@ class TestAiResults(AiLobbyTestBase):
         for item in result["ai_stats"]:
             self.assertEqual("gemini", item["icon_key"])
             self.assertIn("highlight_reason", item)
+            self.assertNotEqual("마지막 AI 판단", item["highlight_label"])
+            self.assertIn(
+                item["highlight_label"],
+                {"상대를 속인 블러핑", "상대의 넘기기를 유도한 블러핑", "거짓말을 간파한 의심", "마지막 속마음"},
+            )
             self.assertNotIn("input_tokens", item)
             self.assertNotIn("output_tokens", item)
             if item["highlight_label"] == "거짓말을 간파한 의심":
                 self.assertGreater(item["challenge_hits"], 0)
+        self.assertNotIn("SPEED_DEMON", {a["code"] for a in result["ai_awards"]})
         self.assertNotIn(self.SECRET_GEMINI, json.dumps(final))
 
     def test_illegal_action_restores_previous_reason(self):

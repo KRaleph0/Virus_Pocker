@@ -77,6 +77,7 @@ class RoomTest(LobbyTestBase):
         self.assertEqual(len(room["code"]), CODE_LENGTH)
         self.assertTrue(set(room["code"]) <= set(CODE_ALPHABET))
         self.assertFalse(room["public"])
+        self.assertTrue(room["exploits"])
         self.assertEqual(room["host"], sid)
         self.assertEqual(room["name"], "a의 방")
 
@@ -459,7 +460,10 @@ class GameFlowTest(LobbyTestBase):
             if room.state is RoomState.WAITING:
                 break
             g = room.game
-            if g.transfer is not None:
+            if g.pending_exploit is not None:
+                seat, drawn = g.pending_exploit
+                m = {"type": "choose_exploit", "keep_id": drawn.id}
+            elif g.transfer is not None:
                 seat = g.transfer.receiver
                 targets = g.pass_targets()
                 if g.transfer.peeked:
@@ -479,6 +483,24 @@ class GameFlowTest(LobbyTestBase):
         self.assertIsNotNone(room.last_result)
         out = self.lobby.handle(sids[0], {"type": "start_game"})
         self.assertEqual(last(out, sids[0], "room")["state"], "PLAYING")
+
+    def test_surrender_immediately_finishes_game_and_returns_to_waiting(self):
+        code, sids, _ = self.start(3)
+        room = self.lobby.rooms[code]
+        non_actor_seat = (room.game.active + 1) % 3
+        surrenderer = room.seats[non_actor_seat]
+        out = self.lobby.handle(surrenderer, {"type": "surrender"})
+        self.assertFalse(msgs(out, surrenderer, "error"), out)
+        for sid in sids:
+            state = last(out, sid, "game_state")
+            self.assertEqual(state["view"]["phase"], "GAME_OVER")
+            self.assertEqual(state["view"]["loser"], non_actor_seat)
+            self.assertEqual(state["view"]["loss_reason"], "SURRENDER")
+            room_msg = last(out, sid, "room")
+            self.assertEqual(room_msg["state"], "WAITING")
+            self.assertEqual(room_msg["last_result"]["reason"], "SURRENDER")
+            self.assertEqual(room_msg["last_result"]["loser"], surrenderer)
+        self.assertEqual(self.lobby.handle(sids[0], {"type": "surrender"})[0][1]["type"], "error")
 
 
 if __name__ == "__main__":

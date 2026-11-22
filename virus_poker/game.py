@@ -221,6 +221,13 @@ class Game:
         resume, self._resume = self._resume, None
         resume()
 
+    @_action
+    def surrender(self, pid: int) -> None:
+        """참가자가 항복한다. 차례와 무관하게 즉시 해당 좌석 패배로 게임이 종료된다."""
+        if not 0 <= pid < len(self.players):
+            raise IllegalAction("잘못된 좌석입니다")
+        self._lose(pid, "SURRENDER")
+
     # ---- 조회 ----
 
     def pass_targets(self) -> list[int]:
@@ -251,6 +258,7 @@ class Game:
                     "quarantine": [card_json(c) for c in p.quarantine],
                     "has_exploit": p.exploit is not None,
                     "firewall": p.firewall_until is not None,
+                    "firewall_turns": self._firewall_turns_left(p),
                 }
                 for p in self.players
             ],
@@ -270,6 +278,12 @@ class Game:
             "loser": self.loser,
             "loss_reason": self.loss_reason,
         }
+
+    def _firewall_turns_left(self, p) -> int:
+        """방화벽이 앞으로 지켜 주는 턴 수 (설치한 턴에는 전체 턴 수, 없으면 0)."""
+        if p.firewall_until is None:
+            return 0
+        return min(p.firewall_until - self.turn + 1, self.rules.firewall_turns)
 
     # ---- 진행 ----
 
@@ -346,6 +360,8 @@ class Game:
     def _lose(self, pid: int, reason: str) -> None:
         self.phase = Phase.GAME_OVER
         self.transfer = None
+        self.pending_exploit = None
+        self._resume = None
         self.loser = pid
         self.loss_reason = reason
         self._emit("GAME_OVER", loser=pid, reason=reason)

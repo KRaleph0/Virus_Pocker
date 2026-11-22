@@ -40,8 +40,8 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
                     json={
                         "models": [
                             {
-                                "name": "models/gemini-3.8-flash",
-                                "displayName": "Gemini 3.8 Flash",
+                                "name": "models/gemini-4-hydrogen",
+                                "displayName": "Gemini 4 Hydrogen",
                                 "supportedGenerationMethods": ["generateContent"],
                             }
                         ]
@@ -83,14 +83,14 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
                 registry=reg,
                 provider="gemini",
                 secret="AIzaSyFAKE_TEST_KEY",
-                model_id_or_key="gemini-3.8-flash",
+                model_id_or_key="gemini-4-hydrogen",
                 mode="all",
                 levels=[ReasoningLevel.LOW, ReasoningLevel.MEDIUM, ReasoningLevel.HIGH],
                 delay_s=0.0,
                 update_verified=False,
             )
 
-        self.assertIn("gemini/gemini-3.8-flash", summary["discovered_keys"])
+        self.assertIn("gemini/gemini-4-hydrogen", summary["discovered_keys"])
         self.assertEqual(len(summary["turn_results"]), 3)
         self.assertEqual(summary["turn_results"][0]["action"]["type"], "play")
         self.assertEqual(summary["turn_results"][0]["output_tokens"], 90)
@@ -99,7 +99,7 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
         """update_catalog_verified_at이 지정된 모델 키의 verified_at을 갱신하는지 검증한다."""
         sample_models = [
             {
-                "key": "gemini/gemini-3.8-flash",
+                "key": "gemini/gemini-4-hydrogen",
                 "verified_at": "2026-01-01",
             }
         ]
@@ -109,13 +109,13 @@ class AiProbeScriptTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             ok = update_catalog_verified_at(
-                "gemini/gemini-3.8-flash",
-                verified_date="2026-10-17",
+                "gemini/gemini-4-hydrogen",
+                verified_date="2026-11-19",
                 catalog_path=tmp_path,
             )
             self.assertTrue(ok)
             updated = json.loads(tmp_path.read_text(encoding="utf-8"))
-            self.assertEqual(updated[0]["verified_at"], "2026-10-17")
+            self.assertEqual(updated[0]["verified_at"], "2026-11-19")
         finally:
             tmp_path.unlink(missing_ok=True)
 

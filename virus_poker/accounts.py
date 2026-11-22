@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 LOSS_REASONS = ("SAME_VIRUS", "HIGHLANDER", "NO_CARDS")
+LOGIN_TOKEN_TTL_S = 30 * 24 * 60 * 60
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -75,6 +76,7 @@ class AccountStore:
 
     def login_google(self, google_sub: str, nickname: str) -> tuple[Account, bool, str]:
         """구글 로그인 성공 → (계정, 새로 만들었는지, 새 로그인 유지 토큰). 처음이면 nickname으로 계정을 만든다."""
+        self.db.execute("DELETE FROM login_tokens WHERE created_at <= ?", (self.clock() - LOGIN_TOKEN_TTL_S,))
         row = self.db.execute("SELECT id FROM accounts WHERE google_sub = ?", (google_sub,)).fetchone()
         created = row is None
         if created:
@@ -91,13 +93,28 @@ class AccountStore:
         return self.get(account_id), created, token
 
     def by_login_token(self, token: str) -> Account | None:
-        row = self.db.execute("SELECT account_id FROM login_tokens WHERE token_hash = ?", (_hash(token),)).fetchone()
+        return self.by_token_hash(self.token_hash(token))
+
+    @staticmethod
+    def token_hash(token: str) -> str:
+        """세션에는 원문 대신 로그인 토큰의 식별용 해시만 보관한다."""
+        return _hash(token)
+
+    def by_token_hash(self, token_hash: str) -> Account | None:
+        # 기존 DB도 created_at을 기준으로 만료되므로 별도 스키마 이전이 필요 없다.
+        row = self.db.execute(
+            "SELECT account_id FROM login_tokens WHERE token_hash = ? AND created_at > ?",
+            (token_hash, self.clock() - LOGIN_TOKEN_TTL_S),
+        ).fetchone()
         return self.get(row[0]) if row else None
+
+    def revoke_hash(self, token_hash: str) -> None:
+        self.db.execute("DELETE FROM login_tokens WHERE token_hash = ?", (token_hash,))
+        self.db.commit()
 
     def revoke(self, token: str) -> None:
         """로그아웃 — 그 기기의 로그인 유지 토큰만 지운다 (다른 기기 로그인은 유지)."""
-        self.db.execute("DELETE FROM login_tokens WHERE token_hash = ?", (_hash(token),))
-        self.db.commit()
+        self.revoke_hash(self.token_hash(token))
 
     # ---- 조회·변경 ----
 

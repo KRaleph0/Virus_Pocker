@@ -21,13 +21,14 @@ from ..catalog import clean_model_label, synthesize_dynamic_model
 from ..errors import AiError, AiErrorKind
 from ..levels import ReasoningLevel
 from .base import DiscoveredModel, ProviderRequest, ProviderResult
-from .vertex_auth import VertexAuthManager, vertex_base_url
+from .vertex_auth import VertexAuthManager, vertex_base_url, validate_vertex_model
 
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 ANTHROPIC_API_VERSION = "2023-06-01"
 VERTEX_ANTHROPIC_VERSION = "vertex-2023-10-16"
 
-DEFAULT_MAX_TOKENS = 4096
+# Anthropic Messages API는 max_tokens 필수 파라미터이므로 잘림 방지를 위해 넉넉하게 설정한다.
+DEFAULT_MAX_TOKENS = 8192
 PROBE_MAX_TOKENS = 1024
 
 _CLAUDE_SNAPSHOT_RE = re.compile(r"^(claude-[a-z0-9.-]+?)[-@](\d{8})$", re.IGNORECASE)
@@ -319,6 +320,7 @@ class AnthropicProvider:
     ) -> tuple[str, dict[str, str]]:
         clean_mid = model_id.strip()
         if is_vertex:
+            validate_vertex_model(clean_mid)
             token, v_info = await self.vertex_auth.get_access_token(
                 secret,
                 meta=meta,
@@ -360,9 +362,10 @@ class AnthropicProvider:
                     headers=headers,
                     json=payload,
                     timeout=timeout_s,
+                    follow_redirects=False,
                 )
             async with httpx.AsyncClient(timeout=timeout_s) as client:
-                return await client.post(url, headers=headers, json=payload)
+                return await client.post(url, headers=headers, json=payload, follow_redirects=False)
         except httpx.TimeoutException as exc:
             raise AiError(
                 AiErrorKind.TEMPORARY,
@@ -468,7 +471,7 @@ class AnthropicProvider:
     ) -> DiscoveredModel:
         """단건 생성 요청을 보내 Claude 모델(직접 API 또는 Vertex 파트너 모델)을 검증한다."""
         if not isinstance(model_id, str) or not model_id.strip():
-            raise AiError(AiErrorKind.MODEL, "검증할 Claude 모델 ID를 입력해 주세요.")
+            raise AiError(AiErrorKind.MODEL, "검증할 Claude 모델 ID를 입력하세요.")
 
         clean_mid = model_id.strip()
         is_vertex = secret.strip().startswith("{")

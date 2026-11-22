@@ -74,8 +74,10 @@ def dispatch(out: Outbox) -> None:
             conn.queue.put_nowait(msg)
 
 
-def _create_accounts() -> AccountStore:
+def _create_accounts() -> AccountStore | None:
     """계정·전적 DB. 기본 위치는 서버 폴더의 data/accounts.db (git 제외), VP_DB_PATH로 바꿀 수 있다."""
+    if os.environ.get("VP_NO_ACCOUNTS", "").strip().lower() in ("1", "true", "yes"):
+        return None
     return AccountStore(os.environ.get("VP_DB_PATH") or Path(__file__).resolve().parent / "data" / "accounts.db")
 
 
@@ -97,7 +99,19 @@ def _create_default_lobby() -> Lobby:
 
             master_key = load_master_key_from_env()
             if master_key is not None:
-                hooks = AiLobbyHooks(master_key=master_key, async_dispatch=dispatch)
+                # 라이브 QA 환경에서는 외부 MaaS 추론의 긴 tail latency를 허용할 수 있다.
+                # 로비 AI_TIMEOUT과 Runner deadline은 항상 같은 값이어야 한다.
+                try:
+                    ai_deadline_s = float(os.environ.get("VP_AI_DEADLINE_S", "45"))
+                except ValueError:
+                    ai_deadline_s = 45.0
+                if not 5.0 <= ai_deadline_s <= 120.0:
+                    raise ValueError("VP_AI_DEADLINE_S는 5~120초여야 합니다.")
+                hooks = AiLobbyHooks(
+                    master_key=master_key,
+                    ai_deadline_s=ai_deadline_s,
+                    async_dispatch=dispatch,
+                )
                 inst = Lobby(hooks=hooks, accounts=accounts)
                 hooks.build_runner()
                 return inst
@@ -132,7 +146,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 google_sub = await google_verifier.verify(first["google_id_token"])
             except GoogleAuthError as e:
                 raise ProtocolError(str(e)) from None
-        sid, out = lobby.hello(first.get("nickname"), first.get("token"), first.get("account_token"), google_sub)
+        sid, out = lobby.hello(first.get("nickname"), first.get("token"), first.get("account_token"),
+                               google_sub, first.get("logout_token"))
     except (ProtocolError, ValueError) as e:
         await ws.send_json({"type": "error", "request": "hello", "message": str(e)})
         await ws.close()
