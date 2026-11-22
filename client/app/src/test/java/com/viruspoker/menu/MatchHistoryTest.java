@@ -105,4 +105,49 @@ public class MatchHistoryTest {
         assertEquals("어제", MatchHistory.relativeTime(base - 25 * 3600, base));
         assertEquals("3일 전", MatchHistory.relativeTime(base - 3 * 86400, base));
     }
+
+    @Test
+    public void parsesCollectedAwardsAndPrependsEarnedAwardOnMatchCard() throws Exception {
+        String raw = "{"
+                + "\"awards\":["
+                + "  {\"code\":\"BEST_BLUFFER\",\"title\":\"오늘의 사기꾼\",\"count\":3},"
+                + "  {\"code\":\"IRON_DEFENSE\",\"title\":\"철벽 방어\",\"count\":1}"
+                + "],"
+                + "\"recent_matches\":[{"
+                + "  \"match_id\":\"m3\","
+                + "  \"played_at\":1795353600,"
+                + "  \"duration_s\":120,"
+                + "  \"num_players\":4,"
+                + "  \"turns\":10,"
+                + "  \"exploits\":true,"
+                + "  \"my_seat\":0,"
+                + "  \"won\":true,"
+                + "  \"loser_seat\":1,"
+                + "  \"loss_reason\":\"SAME_VIRUS\","
+                + "  \"participants\":["
+                + "    {\"seat\":0,\"nickname\":\"semplice\",\"kind\":\"human\",\"hand_count\":5,\"quarantine\":{},\"awards\":[\"오늘의 사기꾼\",\"철벽 방어\"],\"bluff_attempts\":2,\"bluff_successes\":2,\"challenge_attempts\":1,\"challenge_hits\":1},"
+                + "    {\"seat\":1,\"nickname\":\"루크\",\"kind\":\"npc\",\"npc_id\":\"luke\",\"hand_count\":1,\"quarantine\":{\"CIH\":4},\"awards\":[]}"
+                + "  ]"
+                + "}]}";
+        JSONObject acc = new JSONObject(raw);
+        List<MatchHistory.AwardCount> awards = MatchHistory.parseAwards(acc);
+        assertEquals(4, awards.size());
+        assertEquals("BEST_BLUFFER", awards.get(0).code);
+        assertEquals(3, awards.get(0).count);
+        assertEquals("SHARP_DETECTIVE", awards.get(1).code);
+        assertEquals(0, awards.get(1).count);
+        assertEquals("POKER_FACE", awards.get(2).code);
+        assertEquals(0, awards.get(2).count);
+        assertEquals("IRON_DEFENSE", awards.get(3).code);
+        assertEquals(1, awards.get(3).count);
+
+        MatchHistory.Record r = MatchHistory.parseAccount(acc).get(0);
+        assertEquals(2, r.me().bluffAttempts);
+        assertEquals(2, r.me().bluffSuccesses);
+        assertEquals(1, r.me().challengeHits);
+        List<MatchHistory.Badge> badges = r.casualBadges();
+        assertEquals(2, badges.size());
+        assertEquals("★ 오늘의 사기꾼", badges.get(0).label);
+        assertEquals("★ 철벽 방어", badges.get(1).label);
+    }
 }

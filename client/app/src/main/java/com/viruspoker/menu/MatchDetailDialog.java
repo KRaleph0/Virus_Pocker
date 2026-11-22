@@ -334,13 +334,29 @@ final class MatchDetailDialog {
         info.addView(roleTv);
 
         if (!p.awards.isEmpty()) {
-            TextView awardTv = text("★ " + p.awards.get(0), 9.5f, GOLD, true);
-            awardTv.setMaxLines(1);
+            StringBuilder awSb = new StringBuilder();
+            for (int i = 0; i < p.awards.size(); i++) {
+                if (i > 0) awSb.append(" · ");
+                awSb.append("★ ").append(p.awards.get(i));
+            }
+            TextView awardTv = text(awSb.toString(), 9.5f, MatchHistory.awardColor(p.awards.get(0)), true);
+            awardTv.setMaxLines(2);
             awardTv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            alp.topMargin = dp(1);
+            alp.topMargin = dp(2);
             info.addView(awardTv, alp);
+        }
+        if (p.bluffAttempts > 0 || p.challengeAttempts > 0) {
+            String statLine = "블러핑 " + p.bluffSuccesses + "/" + p.bluffAttempts
+                    + " · 간파 " + p.challengeHits + "/" + p.challengeAttempts;
+            TextView statTv = text(statLine, 9f, 0xFF90A4AE, false);
+            statTv.setMaxLines(1);
+            statTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = dp(1);
+            info.addView(statTv, slp);
         }
 
         left.addView(info, ilp);

@@ -57,12 +57,13 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- 가운데: 전달 중인 카드 / 방금 공개된 카드 + 내 응답 버튼 -->
+        <!-- 가운데: 전달 중인 카드 / 방금 공개된 카드 + 내 응답 버튼 (좌석 격리소보다 위, 말풍선·주장고르기보다 아래) -->
         <LinearLayout
             android:id="@+id/centerPanel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="140dp"
+            android:elevation="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="6dp"

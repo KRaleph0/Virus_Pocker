@@ -4,7 +4,7 @@
 |---|---|
 | 요청 | semplicevita |
 | 담당 | semplicevita, KRaleph0 |
-| 상태 | 진행 중 |
+| 상태 | 완료 |
 | 기준 커밋 | `a9654e2` |
 
 ## 1. 배경 및 목표

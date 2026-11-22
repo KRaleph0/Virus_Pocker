@@ -63,6 +63,8 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
     private EditText nickname;
     private LinearLayout statsRow;
     private TextView statsDetail;
+    private TextView awardsSummary;
+    private LinearLayout awardsGrid;
     private TextView historySummary;
     private LinearLayout historyList;
     private NoticeBanner notice;
@@ -82,6 +84,8 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         nickname = findViewById(R.id.nickname);
         statsRow = findViewById(R.id.statsRow);
         statsDetail = findViewById(R.id.statsDetail);
+        awardsSummary = findViewById(R.id.awardsSummary);
+        awardsGrid = findViewById(R.id.awardsGrid);
         historySummary = findViewById(R.id.historySummary);
         historyList = findViewById(R.id.historyList);
         notice = new NoticeBanner(findViewById(R.id.message));
@@ -90,6 +94,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         PixelUi.boldText(findViewById(R.id.title));
         PixelUi.boldText(findViewById(R.id.historyTitle));
         PixelUi.boldText(historySummary);
+        PixelUi.boldText(awardsSummary);
         PixelUi.boldText(name);
         PixelUi.boldText(avatar);
         MenuUi.panel(findViewById(R.id.panel), PixelUi.PanelTone.BLUE);
@@ -169,6 +174,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         }
         JSONObject loggedAccount = (google && a != null && !a.optBoolean("guest", true)) ? a : null;
         renderStats(loggedAccount, google);
+        renderAwards(loggedAccount, google);
         renderHistory(loggedAccount, google);
     }
 
@@ -192,29 +198,109 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         int highlander = reasons == null ? 0 : reasons.optInt("HIGHLANDER");
         int noCards = reasons == null ? 0 : reasons.optInt("NO_CARDS");
         StringBuilder sb = new StringBuilder();
-        if (games > 0) sb.append(wins).append("승 ").append(losses).append("패  ·  ");
-        sb.append("패배 사유: 4장 ").append(same4)
+        if (games > 0) sb.append(wins).append("승 ").append(losses).append("패 · ");
+        sb.append("4장 ").append(same4)
                 .append(" · 8종 ").append(highlander)
                 .append(" · 없음 ").append(noCards);
         statsDetail.setText(sb);
+    }
+
+    /** 좌측 하단 "수집한 칭호": 4종 대표 칭호의 획득 여부와 누적 횟수를 2×2 배지 카드로 표시한다. */
+    private void renderAwards(JSONObject a, boolean google) {
+        awardsGrid.removeAllViews();
+        if (a == null) {
+            awardsSummary.setText("");
+            TextView empty = text(
+                    google ? "칭호 기록을 불러오는 중…" : "로그인하면 대국에서 획득한 칭호가 누적됩니다",
+                    10f, 0xFF78909C, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(8), dp(10), dp(8), dp(10));
+            empty.setBackground(roundedBox(0x660D161E, 0x334FC3F7, dp(5), dp(1)));
+            awardsGrid.addView(empty, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return;
+        }
+        List<MatchHistory.AwardCount> list = MatchHistory.parseAwards(a);
+        int totalEarned = 0;
+        int unlockedKinds = 0;
+        for (MatchHistory.AwardCount aw : list) {
+            totalEarned += aw.count;
+            if (aw.count > 0) unlockedKinds++;
+        }
+        if (totalEarned > 0) {
+            awardsSummary.setText(unlockedKinds + "/" + list.size() + "종 · 총 " + totalEarned + "회");
+            awardsSummary.setTextColor(0xFFFFD54F);
+        } else {
+            awardsSummary.setText("0/" + list.size() + "종");
+            awardsSummary.setTextColor(0xFF90A4AE);
+        }
+
+        for (int i = 0; i < list.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = dp(4);
+
+            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            leftLp.rightMargin = dp(4);
+            row.addView(awardBadgeCell(list.get(i)), leftLp);
+
+            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i + 1 < list.size()) {
+                row.addView(awardBadgeCell(list.get(i + 1)), rightLp);
+            } else {
+                row.addView(new View(this), rightLp);
+            }
+            awardsGrid.addView(row, rowLp);
+        }
+    }
+
+    private LinearLayout awardBadgeCell(MatchHistory.AwardCount aw) {
+        boolean earned = aw.count > 0;
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.HORIZONTAL);
+        cell.setGravity(Gravity.CENTER_VERTICAL);
+        cell.setPadding(dp(7), dp(5), dp(6), dp(5));
+        int bg = earned ? withAlpha(aw.color, 0x24) : 0x77101A22;
+        int border = earned ? withAlpha(aw.color, 0xAA) : 0x33546E7A;
+        cell.setBackground(roundedBox(bg, border, dp(5), dp(1)));
+
+        TextView titleTv = text((earned ? "★ " : "☆ ") + aw.title, 9.8f,
+                earned ? 0xFFF5F8FA : 0xFF78909C, earned);
+        titleTv.setMaxLines(1);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        cell.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView countTv = text(earned ? "×" + aw.count : "0", 9.5f,
+                earned ? aw.color : 0xFF546E7A, true);
+        countTv.setPadding(dp(5), dp(1), dp(5), dp(1));
+        if (earned) {
+            countTv.setBackground(roundedBox(withAlpha(aw.color, 0x2E), withAlpha(aw.color, 0x99), dp(3), dp(1)));
+        }
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(4);
+        cell.addView(countTv, clp);
+        return cell;
     }
 
     private LinearLayout statBox(String label, String value, int valueColor) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(2), dp(6), dp(2), dp(6));
+        box.setPadding(dp(2), dp(5), dp(2), dp(5));
         if (!PixelUi.apply(box, PixelUi.seat(getResources(), PixelUi.SeatTone.NORMAL))) {
             box.setBackgroundColor(0xE61E2A33);
         }
-        TextView v = text(value, 18, valueColor, true);
+        TextView v = text(value, 16, valueColor, true);
         v.setGravity(Gravity.CENTER);
         box.addView(v);
-        TextView l = text(label, 10.5f, 0xFFB0BEC5, false);
+        TextView l = text(label, 9.8f, 0xFFB0BEC5, false);
         l.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        llp.topMargin = dp(2);
+        llp.topMargin = dp(1);
         box.addView(l, llp);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -591,6 +677,10 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         d.setCornerRadius(radiusPx);
         if (strokePx > 0 && stroke != Color.TRANSPARENT) d.setStroke(strokePx, stroke);
         return d;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 
     private int dp(float v) {

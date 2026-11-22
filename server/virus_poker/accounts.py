@@ -63,6 +63,14 @@ CREATE TABLE IF NOT EXISTS account_matches (
 );
 CREATE INDEX IF NOT EXISTS idx_account_matches_recent
     ON account_matches (account_id, played_at DESC, match_id DESC);
+CREATE TABLE IF NOT EXISTS account_awards (
+    account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    code        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    count       INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, code)
+);
 """
 
 
@@ -74,6 +82,7 @@ class Account:
     losses: int = 0
     loss_reasons: dict[str, int] = field(default_factory=dict)
     recent_matches: list[dict[str, Any]] = field(default_factory=list)
+    awards: list[dict[str, Any]] = field(default_factory=list)
 
     def profile(self) -> dict:
         """클라이언트에 보내는 공개 프로필 (본인에게만)."""
@@ -84,6 +93,7 @@ class Account:
             "losses": self.losses,
             "loss_reasons": dict(self.loss_reasons),
             "recent_matches": list(self.recent_matches),
+            "awards": list(self.awards),
         }
 
 
@@ -151,7 +161,7 @@ class AccountStore:
         if row is None:
             return None
         return Account(row[0], row[1], row[2], row[3], dict(zip(LOSS_REASONS, row[4:7])),
-                       self._recent_matches(account_id))
+                       self._recent_matches(account_id), self._awards(account_id))
 
     def set_nickname(self, account_id: str, nickname: str) -> None:
         self.db.execute("UPDATE accounts SET nickname = ? WHERE id = ?", (nickname, account_id))
@@ -203,6 +213,7 @@ class AccountStore:
             ),
         )
         seen_accounts: set[str] = set()
+        seat_awards = match.get("seat_awards") or {}
         for seat, account_id in seat_accounts.items():
             if not account_id or account_id in seen_accounts:
                 continue
@@ -218,9 +229,35 @@ class AccountStore:
                 "ORDER BY played_at DESC, rowid DESC LIMIT ?)",
                 (account_id, account_id, RECENT_MATCH_LIMIT),
             )
+            awards_for_seat = seat_awards.get(seat) or seat_awards.get(str(seat)) or []
+            seen_codes: set[str] = set()
+            for aw in awards_for_seat:
+                if not isinstance(aw, dict):
+                    continue
+                code = str(aw.get("code") or "").strip()
+                title = str(aw.get("title") or "").strip()
+                if not code or not title or code in seen_codes:
+                    continue
+                seen_codes.add(code)
+                self.db.execute(
+                    "INSERT INTO account_awards (account_id, code, title, count, updated_at) "
+                    "VALUES (?, ?, ?, 1, ?) "
+                    "ON CONFLICT(account_id, code) DO UPDATE SET "
+                    "count = count + 1, title = excluded.title, updated_at = excluded.updated_at",
+                    (account_id, code, title, played_at),
+                )
         self.db.execute(
             "DELETE FROM matches WHERE id NOT IN (SELECT DISTINCT match_id FROM account_matches)"
         )
+
+    def _awards(self, account_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT code, title, count FROM account_awards "
+            "WHERE account_id = ? AND count > 0 "
+            "ORDER BY count DESC, updated_at DESC, code ASC",
+            (account_id,),
+        ).fetchall()
+        return [{"code": r[0], "title": r[1], "count": int(r[2])} for r in rows]
 
     def _recent_matches(self, account_id: str) -> list[dict[str, Any]]:
         rows = self.db.execute(

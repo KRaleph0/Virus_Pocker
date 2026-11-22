@@ -23,6 +23,12 @@ public final class AiMatchResult {
         for (Map<String, Object> seat : AiJson.objList(data, "ai_stats")) {
             details.put(AiJson.str(seat, "ai_id", ""), new Detail(seat));
         }
+        for (Map<String, Object> seat : AiJson.objList(data, "player_stats")) {
+            String aiId = AiJson.str(seat, "ai_id", "");
+            if (!aiId.isEmpty() && !details.containsKey(aiId)) {
+                details.put(aiId, new Detail(seat));
+            }
+        }
     }
 
     public Detail detail(String aiId) {

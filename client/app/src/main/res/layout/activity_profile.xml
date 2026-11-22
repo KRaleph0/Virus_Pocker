@@ -60,14 +60,14 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/btnBack">
 
-            <!-- 좌측(40%): 내 프로필 · 닉네임 변경 · 누적 전적 -->
+            <!-- 좌측(40%): 내 프로필 · 닉네임 변경 · 누적 전적 · 수집한 칭호 -->
             <LinearLayout
                 android:id="@+id/panel"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.40"
+                android:layout_weight="0.41"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="10dp">
 
                 <!-- 아바타 + 닉네임 + 계정 버튼 -->
                 <LinearLayout
@@ -78,16 +78,16 @@
 
                     <TextView
                         android:id="@+id/avatar"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
                         android:gravity="center"
                         android:textColor="#FF0B1014"
-                        android:textSize="20sp" />
+                        android:textSize="18sp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="9dp"
+                        android:layout_marginStart="8dp"
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
@@ -100,7 +100,7 @@
                             android:includeFontPadding="false"
                             android:maxLines="1"
                             android:textColor="@color/text"
-                            android:textSize="16sp" />
+                            android:textSize="15sp" />
 
                         <TextView
                             android:id="@+id/accountType"
@@ -109,7 +109,7 @@
                             android:layout_marginTop="2dp"
                             android:ellipsize="end"
                             android:maxLines="1"
-                            android:textSize="10sp" />
+                            android:textSize="9.5sp" />
                     </LinearLayout>
 
                     <Button
@@ -117,19 +117,19 @@
                         style="@style/MenuButton"
                         android:layout_margin="0dp"
                         android:minWidth="0dp"
-                        android:minHeight="34dp"
+                        android:minHeight="32dp"
                         android:paddingStart="10dp"
-                        android:paddingTop="4dp"
+                        android:paddingTop="3dp"
                         android:paddingEnd="10dp"
-                        android:paddingBottom="4dp"
-                        android:textSize="11sp" />
+                        android:paddingBottom="3dp"
+                        android:textSize="10.5sp" />
                 </LinearLayout>
 
                 <TextView
                     style="@style/MenuLabel"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="7dp"
                     android:text="닉네임"
-                    android:textSize="11sp" />
+                    android:textSize="10.5sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -142,17 +142,17 @@
                         android:id="@+id/nickname"
                         style="@style/MenuInput"
                         android:layout_width="0dp"
-                        android:layout_height="36dp"
+                        android:layout_height="33dp"
                         android:layout_weight="1"
                         android:hint="1~12자"
                         android:imeOptions="actionDone"
                         android:inputType="text"
                         android:maxLength="12"
                         android:paddingStart="8dp"
-                        android:paddingTop="4dp"
+                        android:paddingTop="3dp"
                         android:paddingEnd="8dp"
-                        android:paddingBottom="4dp"
-                        android:textSize="13sp" />
+                        android:paddingBottom="3dp"
+                        android:textSize="12.5sp" />
 
                     <Button
                         android:id="@+id/btnNickname"
@@ -162,46 +162,81 @@
                         android:layout_marginEnd="0dp"
                         android:layout_marginBottom="0dp"
                         android:minWidth="0dp"
-                        android:minHeight="36dp"
-                        android:paddingStart="12dp"
-                        android:paddingTop="4dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="4dp"
+                        android:minHeight="33dp"
+                        android:paddingStart="11dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="11dp"
+                        android:paddingBottom="3dp"
                         android:text="변경"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp" />
                 </LinearLayout>
 
                 <TextView
                     style="@style/MenuLabel"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="7dp"
                     android:text="누적 전적"
-                    android:textSize="11sp" />
+                    android:textSize="10.5sp" />
 
                 <!-- 판 수 / 승률 / 패배 -->
                 <LinearLayout
                     android:id="@+id/statsRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="3dp"
                     android:orientation="horizontal" />
 
                 <TextView
                     android:id="@+id/statsDetail"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:lineSpacingExtra="2dp"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:textColor="@color/text_dim"
-                    android:textSize="11sp" />
+                    android:textSize="10sp" />
+
+                <!-- 수집한 칭호 및 획득 횟수 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/awardsTitle"
+                        style="@style/MenuLabel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="0dp"
+                        android:layout_weight="1"
+                        android:text="수집한 칭호"
+                        android:textSize="10.5sp" />
+
+                    <TextView
+                        android:id="@+id/awardsSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/hint"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/awardsGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
             </LinearLayout>
 
-            <!-- 우측(60%): 최근 5판 전적 카드 목록 -->
+            <!-- 우측(59%): 최근 5판 전적 카드 목록 -->
             <LinearLayout
                 android:id="@+id/historyPanel"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="8dp"
-                android:layout_weight="0.60"
+                android:layout_weight="0.59"
                 android:orientation="vertical"
                 android:padding="10dp">
 

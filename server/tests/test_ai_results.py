@@ -164,3 +164,84 @@ class TestAiResults(AiLobbyTestBase):
             self.assertEqual(sum(1 for p in m1["participants"] if p["kind"] == "npc"), 4)
             self.assertEqual(sum(1 for p in m1["participants"] if p["kind"] == "human"), 2)
             self.assertTrue(all(p["npc_id"] for p in m1["participants"] if p["kind"] == "npc"))
+            # 0장 격리소 즉시 항복 시 철벽 방어(IRON_DEFENSE)가 남발되지 않아야 한다.
+            self.assertEqual(len(room_msg["last_result"]["player_stats"]), 6)
+            self.assertNotIn("IRON_DEFENSE", {a["code"] for a in room_msg["last_result"]["awards"]})
+
+    def test_human_and_npc_equal_awards_and_account_award_accumulation(self):
+        """블록 17: 사람·NPC 동등 통계·칭호(철벽 방어 포함) 산출 및 계정의 누적 칭호 횟수 집계를 검증한다."""
+        import tempfile
+        from pathlib import Path
+        from virus_poker.accounts import AccountStore
+        from virus_poker.ai.credentials import JsonFileCredentialStore
+        from virus_poker.ai.hooks import AiLobbyHooks
+        from virus_poker.cards import Virus
+        from virus_poker.lobby import Lobby
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = AccountStore(":memory:", clock=lambda: 1_800_000_000.0)
+            hooks = AiLobbyHooks(
+                catalog=self.hooks.catalog,
+                credential_store=JsonFileCredentialStore(master_key=b"\x02" * 32, path=Path(tmp) / "wallets.json"),
+                provider_for=self.hooks._custom_provider_for,
+                registry=self.hooks.registry,
+            )
+            lobby = Lobby(hooks=hooks, accounts=store)
+            hooks.build_runner()
+
+            p1, _ = lobby.hello("사람1", google_sub="g-p1")
+            p2, _ = lobby.hello("사람2", google_sub="g-p2")
+            code = next(m for _, m in lobby.handle(p1, {"type": "create_room", "exploits": False}) if m["type"] == "room")["code"]
+            lobby.handle(p2, {"type": "join_room", "code": code})
+
+            # 2판 연속 플레이해 누적 칭호 횟수가 +1씩 쌓이는지 검증
+            for _round in range(2):
+                lobby.handle(p1, {"type": "start_game"})
+                room = lobby.rooms[code]
+                game = room.game
+                s1 = room.seats.index(p1)
+                s2 = room.seats.index(p2)
+
+                # s1이 두 번 블러핑에 성공하게 유도 (POKER_FACE + BEST_BLUFFER) + s2가 격리소 2장 누적, s1은 0장(IRON_DEFENSE)
+                for _ in range(2):
+                    if game.active != s1:
+                        # s2 차례면 진실 카드 → s1이 진짜 선언해 s2가 격리소 회수 후 s1이 차례 잡도록 유도할 필요 없이
+                        # s2가 블러핑 → s1이 가짜 선언(SHARP_DETECTIVE) → s2가 먹고 s2 차례 반복,
+                        # 또는 s2가 진실 → s1이 가짜 선언하면 s1이 먹으므로 여기서는 s1이 직접 블러핑하도록 active 맞춤
+                        game.active = s1
+                    c = game.players[s1].hand[0]
+                    fake = next(v.value for v in Virus if v != c.virus)
+                    lobby.handle(p1, {"type": "play", "card_id": c.id, "target": s2, "claim": fake})
+                    lobby.handle(p2, {"type": "declare", "says_true": True})
+
+                # s2가 블러핑하면 s1이 가짜 선언으로 간파 (SHARP_DETECTIVE)
+                game.active = s2
+                c2 = game.players[s2].hand[0]
+                fake2 = next(v.value for v in Virus if v != c2.virus)
+                lobby.handle(p2, {"type": "play", "card_id": c2.id, "target": s1, "claim": fake2})
+                lobby.handle(p1, {"type": "declare", "says_true": False})
+
+                # s2 항복으로 종료 (격리소 카드가 이미 존재하므로 s1은 IRON_DEFENSE 획득)
+                final = lobby.handle(p2, {"type": "surrender"})
+                lr = last(final, p1, "room")["last_result"]
+                self.assertEqual(len(lr["player_stats"]), 2)
+                self.assertEqual(len(lr["ai_stats"]), 0)
+                p1_stat = next(s for s in lr["player_stats"] if s["seat"] == s1)
+                self.assertEqual(p1_stat["kind"], "human")
+                self.assertEqual(p1_stat["bluff_attempts"], 2)
+                self.assertEqual(p1_stat["bluff_successes"], 2)
+                self.assertEqual(p1_stat["challenge_hits"], 1)
+                earned_codes = {a["code"] for a in p1_stat["awards"]}
+                self.assertEqual(earned_codes, {"BEST_BLUFFER", "SHARP_DETECTIVE", "POKER_FACE", "IRON_DEFENSE"})
+
+            acc1 = store.get(lobby.sessions[p1].account_id)
+            award_counts = {a["code"]: a["count"] for a in acc1.profile()["awards"]}
+            self.assertEqual(award_counts.get("BEST_BLUFFER"), 2)
+            self.assertEqual(award_counts.get("SHARP_DETECTIVE"), 2)
+            self.assertEqual(award_counts.get("POKER_FACE"), 2)
+            self.assertEqual(award_counts.get("IRON_DEFENSE"), 2)
+            # 최근 전적 참가자 항목에도 사람 칭호가 저장된다.
+            m_latest = acc1.recent_matches[0]
+            me_part = next(p for p in m_latest["participants"] if p["seat"] == m_latest["my_seat"])
+            self.assertIn("오늘의 사기꾼", me_part["awards"])
+            self.assertIn("철벽 방어", me_part["awards"])

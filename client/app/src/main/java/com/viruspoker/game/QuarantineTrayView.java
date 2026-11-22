@@ -83,9 +83,9 @@ public class QuarantineTrayView extends View {
         cardW = widthDp * d;
         cardH = Math.round(cardW * 1.4f);
         stepX = Math.max(2f * d, cardW * 0.2f);
-        stepY = Math.max(2f * d, cardH * 0.13f);
+        stepY = Math.max(1.5f * d, cardH * 0.11f);
         gap = 1.5f * d;
-        pad = 3f * d;
+        pad = 2.5f * d;
         numH = Math.max(7.5f * d, cardW * 0.55f);
         requestLayout();
         invalidate();

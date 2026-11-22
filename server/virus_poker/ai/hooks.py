@@ -1414,11 +1414,12 @@ class AiLobbyHooks(NullHooks):
         num_players = len(room.seats)
 
         for idx, sid in enumerate(room.seats):
+            # 사람·NPC 구분 없이 전 좌석의 블러핑·의심 통계를 동등하게 집계한다.
+            tracker.stats[idx] = AiSeatStats()
             ai_seat = by_sid.get(sid)
             if ai_seat is None:
                 continue
             ai_seat.status = AiSeatStatus.READY
-            tracker.stats[idx] = AiSeatStats()
             npc_state = init_npc_game_state(
                 npc_id=ai_seat.npc_id,
                 seat=idx,
@@ -1939,6 +1940,7 @@ class AiLobbyHooks(NullHooks):
         ai_seats = self._room_ai_seats.get(room.code, [])
         by_sid = {st.session_id: st for st in ai_seats}
 
+        player_stats_list: list[dict[str, Any]] = []
         ai_stats_list: list[dict[str, Any]] = []
         owner_usage_items: dict[str, list[dict[str, Any]]] = {}
 
@@ -1948,9 +1950,15 @@ class AiLobbyHooks(NullHooks):
 
         for idx, sid in enumerate(room.seats):
             ai_seat = by_sid.get(sid)
-            if ai_seat is None:
-                continue
             tracked = tracker.stats.get(idx) if tracker is not None else None
+            if ai_seat is None:
+                seat_merged_stats[idx] = AiSeatStats(
+                    bluff_attempts=tracked.bluff_attempts if tracked is not None else 0,
+                    bluff_successes=tracked.bluff_successes if tracked is not None else 0,
+                    challenge_attempts=tracked.challenge_attempts if tracked is not None else 0,
+                    challenge_hits=tracked.challenge_hits if tracked is not None else 0,
+                )
+                continue
             runner_st = self.runner.get_stats(sid) if self.runner is not None else None
             use_runner_calls = runner_st is not None and runner_st.calls > 0
 
@@ -1972,11 +1980,44 @@ class AiLobbyHooks(NullHooks):
             )
 
         for idx, sid in enumerate(room.seats):
+            player = game.players[idx]
+            quarantine: dict[str, int] = {}
+            for card in player.quarantine:
+                key = card.virus.value
+                quarantine[key] = quarantine.get(key, 0) + 1
+            quarantine_count = len(player.quarantine)
+            hand_count = len(player.hand)
+            is_loser = idx == game.loser
+            merged = seat_merged_stats[idx]
+
             ai_seat = by_sid.get(sid)
             if ai_seat is None:
+                human_dict = {
+                    "seat": idx,
+                    "kind": "human",
+                    "ai_id": "",
+                    "nickname": room.seat_names[idx],
+                    "left_bot": idx in room.bots,
+                    "loser": is_loser,
+                    "hand_count": hand_count,
+                    "quarantine_count": quarantine_count,
+                    "quarantine": quarantine,
+                    "bluff_attempts": merged.bluff_attempts,
+                    "bluff_successes": merged.bluff_successes,
+                    "challenge_attempts": merged.challenge_attempts,
+                    "challenge_hits": merged.challenge_hits,
+                    "awards": [],
+                }
+                player_stats_list.append(human_dict)
                 continue
-            merged = seat_merged_stats[idx]
+
             stat_dict = merged.to_dict(idx, ai_seat)
+            stat_dict["kind"] = "npc"
+            stat_dict["left_bot"] = idx in room.bots
+            stat_dict["loser"] = is_loser
+            stat_dict["hand_count"] = hand_count
+            stat_dict["quarantine_count"] = quarantine_count
+            stat_dict["quarantine"] = quarantine
             stat_dict["model_key"] = ai_seat.model_key
             stat_dict["icon_key"] = ai_seat.icon_key
             # 실제 성공 장면을 우선하고, 없으면 마지막 속마음임을 명시한다. 종료 응답에만 공개한다.
@@ -1986,6 +2027,7 @@ class AiLobbyHooks(NullHooks):
             if highlight:
                 stat_dict["highlight_reason"] = highlight["reason"]
                 stat_dict["highlight_label"] = highlight["label"]
+            player_stats_list.append(stat_dict)
             ai_stats_list.append(stat_dict)
 
             g_usage = self.usage.get_game_usage(ai_seat.credential_id, game_id)
@@ -2015,9 +2057,11 @@ class AiLobbyHooks(NullHooks):
                 }
             )
 
-        awards = compute_post_game_awards(ai_stats_list)
+        awards = compute_post_game_awards(player_stats_list)
         if room.last_result is not None:
             room.last_result["result_id"] = result_id
+            room.last_result["player_stats"] = player_stats_list
+            room.last_result["awards"] = awards
             room.last_result["ai_stats"] = ai_stats_list
             room.last_result["ai_awards"] = awards
 

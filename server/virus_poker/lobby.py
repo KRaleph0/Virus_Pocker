@@ -486,7 +486,9 @@ class Lobby:
             "bot": game.loser in room.bots,
             "reason": game.loss_reason,
         }
-        extra_out = self.hooks.on_game_finish(room, game) + self._record_result(room, game)
+        extra_out = self.hooks.on_game_finish(room, game)
+        self._ensure_basic_player_stats(room, game)
+        extra_out = extra_out + self._record_result(room, game)
         room.game = None
         room.started_at = 0.0
         room.seats, room.seat_names, room.bots, room.reserve = [], [], set(), []
@@ -498,6 +500,54 @@ class Lobby:
                 m.deadline = now + self.room_grace
         return self._room_update(room) + extra_out
 
+    @staticmethod
+    def _ensure_basic_player_stats(room: Room, game: Game) -> None:
+        """AI Hook이 연결되지 않은 기본 로비에서도 게임 결산에 전 좌석 기록·철벽 방어 칭호를 채운다."""
+        lr = room.last_result
+        if lr is None or lr.get("player_stats"):
+            return
+        lr.setdefault("result_id", secrets.token_hex(12))
+        entries: list[dict[str, Any]] = []
+        any_quarantine = any(len(p.quarantine) > 0 for p in game.players)
+        awards_out: list[dict[str, Any]] = []
+        for idx, sid in enumerate(room.seats):
+            p = game.players[idx]
+            q_counts: dict[str, int] = {}
+            for card in p.quarantine:
+                k = card.virus.value
+                q_counts[k] = q_counts.get(k, 0) + 1
+            is_loser = idx == game.loser
+            seat_awards: list[dict[str, str]] = []
+            if any_quarantine and len(p.quarantine) == 0 and not is_loser:
+                badge = {"code": "IRON_DEFENSE", "title": "철벽 방어", "detail": "격리소 0장 무감염 생존"}
+                seat_awards.append(badge)
+                awards_out.append({
+                    "seat": idx,
+                    "kind": "human",
+                    "ai_id": "",
+                    "nickname": room.seat_names[idx],
+                    **badge,
+                })
+            entries.append({
+                "seat": idx,
+                "kind": "human",
+                "ai_id": "",
+                "nickname": room.seat_names[idx],
+                "left_bot": idx in room.bots,
+                "loser": is_loser,
+                "hand_count": len(p.hand),
+                "quarantine_count": len(p.quarantine),
+                "quarantine": q_counts,
+                "bluff_attempts": 0,
+                "bluff_successes": 0,
+                "challenge_attempts": 0,
+                "challenge_hits": 0,
+                "awards": seat_awards,
+            })
+        lr["player_stats"] = entries
+        lr.setdefault("awards", awards_out)
+        lr.setdefault("ai_awards", awards_out)
+
     def _record_result(self, room: Room, game: Game) -> Outbox:
         """로그인한 참가자의 전적·최근 5판 상세 기록 저장 (중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다) → 새 프로필 전송."""
         if self.accounts is None:
@@ -507,32 +557,50 @@ class Lobby:
         if not players:
             return []
         loser = next((m.account_id for seat, m in players if seat == game.loser), None)
-        ai_stats_by_seat = {
+        raw_stats = (room.last_result or {}).get("player_stats") or (room.last_result or {}).get("ai_stats") or []
+        stats_by_seat = {
             item.get("seat"): item
-            for item in ((room.last_result or {}).get("ai_stats") or [])
+            for item in raw_stats
             if isinstance(item, dict)
         }
         participants: list[dict[str, Any]] = []
+        seat_awards: dict[int, list[dict[str, str]]] = {}
         for seat, sid in enumerate(room.seats):
             p = game.players[seat]
             quarantine: dict[str, int] = {}
             for card in p.quarantine:
                 key = card.virus.value
                 quarantine[key] = quarantine.get(key, 0) + 1
-            ai_stat = ai_stats_by_seat.get(seat)
-            is_ai = ai_stat is not None or self.hooks.is_ai_seat(sid)
+            seat_stat = stats_by_seat.get(seat)
+            is_ai = (
+                (seat_stat is not None and seat_stat.get("kind") == "npc")
+                or self.hooks.is_ai_seat(sid)
+            )
             npc_id = None
             npc_trait = None
             awards: list[str] = []
-            if ai_stat is not None:
-                npc_id = ai_stat.get("npc_id")
-                npc_trait = ai_stat.get("npc_trait")
-                awards = [
-                    str(a.get("title"))
-                    for a in (ai_stat.get("awards") or [])
-                    if isinstance(a, dict) and a.get("title")
-                ]
-            elif is_ai:
+            bluff_attempts = 0
+            bluff_successes = 0
+            challenge_attempts = 0
+            challenge_hits = 0
+            if seat_stat is not None:
+                if is_ai:
+                    npc_id = seat_stat.get("npc_id")
+                    npc_trait = seat_stat.get("npc_trait")
+                bluff_attempts = int(seat_stat.get("bluff_attempts", 0))
+                bluff_successes = int(seat_stat.get("bluff_successes", 0))
+                challenge_attempts = int(seat_stat.get("challenge_attempts", 0))
+                challenge_hits = int(seat_stat.get("challenge_hits", 0))
+                award_entries: list[dict[str, str]] = []
+                for a in (seat_stat.get("awards") or []):
+                    if isinstance(a, dict) and a.get("title"):
+                        title = str(a["title"])
+                        code = str(a.get("code") or title)
+                        awards.append(title)
+                        award_entries.append({"code": code, "title": title})
+                if award_entries:
+                    seat_awards[seat] = award_entries
+            if is_ai and not npc_id:
                 sd = self.hooks.seat_dict(room, seat)
                 ai_info = sd.get("ai") if isinstance(sd, dict) else None
                 if isinstance(ai_info, dict):
@@ -548,10 +616,15 @@ class Lobby:
                 "hand_count": len(p.hand),
                 "quarantine": quarantine,
                 "awards": awards,
+                "bluff_attempts": bluff_attempts,
+                "bluff_successes": bluff_successes,
+                "challenge_attempts": challenge_attempts,
+                "challenge_hits": challenge_hits,
             })
         duration_s = max(0, int(round(self.clock() - room.started_at))) if room.started_at > 0 else 0
         match_snapshot = {
             "seat_accounts": {seat: m.account_id for seat, m in players},
+            "seat_awards": seat_awards,
             "duration_s": duration_s,
             "room_name": room.name,
             "num_players": len(room.seats),

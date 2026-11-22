@@ -93,4 +93,24 @@ public class AiResultStoreTest {
         assertEquals("byte", store.result().detail("s2").npcId);
         assertEquals("허풍쟁이", store.result().detail("s2").npcTrait);
     }
+
+    @Test public void parsesUnifiedPlayerStatsWithHumansAndNpcsEqually() {
+        receive("{\"type\":\"room\",\"code\":\"R2\",\"state\":\"WAITING\",\"last_result\":{"
+                + "\"result_id\":\"r_all\",\"nickname\":\"루크\",\"reason\":\"SAME_VIRUS\","
+                + "\"player_stats\":["
+                + "  {\"seat\":0,\"kind\":\"human\",\"nickname\":\"semplice\",\"loser\":false,\"hand_count\":5,\"quarantine_count\":0,\"bluff_attempts\":2,\"bluff_successes\":2,\"challenge_attempts\":1,\"challenge_hits\":1,\"awards\":[{\"code\":\"BEST_BLUFFER\",\"title\":\"오늘의 사기꾼\",\"detail\":\"블러핑 성공 2/2회\"},{\"code\":\"IRON_DEFENSE\",\"title\":\"철벽 방어\",\"detail\":\"격리소 0장 무감염 생존\"}]},"
+                + "  {\"seat\":1,\"kind\":\"npc\",\"ai_id\":\"s1\",\"npc_id\":\"luke\",\"npc_trait\":\"원칙주의자\",\"nickname\":\"루크\",\"loser\":true,\"hand_count\":2,\"quarantine_count\":4,\"bluff_attempts\":1,\"bluff_successes\":0,\"challenge_attempts\":2,\"challenge_hits\":1,\"awards\":[]}"
+                + "],"
+                + "\"awards\":[{\"seat\":0,\"kind\":\"human\",\"nickname\":\"semplice\",\"code\":\"BEST_BLUFFER\",\"title\":\"오늘의 사기꾼\",\"detail\":\"블러핑 성공 2/2회\"}]"
+                + "}}");
+        assertEquals(2, store.result().summary.items.size());
+        assertTrue(store.result().summary.items.get(0).human);
+        assertEquals("semplice", store.result().summary.items.get(0).nickname);
+        assertEquals(0, store.result().summary.items.get(0).quarantineCount);
+        assertEquals(2, store.result().summary.items.get(0).awards.size());
+        assertFalse(store.result().summary.items.get(1).human);
+        assertTrue(store.result().summary.items.get(1).loser);
+        assertEquals("luke", store.result().summary.items.get(1).npcId);
+        assertEquals(1, store.result().summary.awards.size());
+    }
 }

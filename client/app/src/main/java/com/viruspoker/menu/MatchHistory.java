@@ -36,6 +36,71 @@ public final class MatchHistory {
         }
     }
 
+    /** 프로필 좌측 "수집한 칭호" 항목 (칭호 코드·이름·누적 획득 횟수·대표 색상). */
+    public static final class AwardCount {
+        public final String code;
+        public final String title;
+        public final int count;
+        public final int color;
+
+        public AwardCount(String code, String title, int count, int color) {
+            this.code = code;
+            this.title = title;
+            this.count = Math.max(0, count);
+            this.color = color;
+        }
+    }
+
+    private static final String[][] CANONICAL_AWARDS = {
+            {"BEST_BLUFFER", "오늘의 사기꾼"},
+            {"SHARP_DETECTIVE", "거짓말 탐지기"},
+            {"POKER_FACE", "무결점 포커페이스"},
+            {"IRON_DEFENSE", "철벽 방어"},
+    };
+
+    /** 칭호 코드 또는 한글 칭호명에 대응하는 포인트 색상을 돌려준다. */
+    public static int awardColor(String codeOrTitle) {
+        if ("SHARP_DETECTIVE".equals(codeOrTitle) || "거짓말 탐지기".equals(codeOrTitle)) return 0xFF4FC3F7;
+        if ("POKER_FACE".equals(codeOrTitle) || "무결점 포커페이스".equals(codeOrTitle)) return 0xFFCE93D8;
+        if ("IRON_DEFENSE".equals(codeOrTitle) || "철벽 방어".equals(codeOrTitle)) return 0xFF69F0AE;
+        return 0xFFFFD54F;
+    }
+
+    /** 계정 프로필 JSON에서 4종 대표 칭호의 누적 획득 횟수를 고정 순서로 파싱한다. */
+    public static List<AwardCount> parseAwards(JSONObject account) {
+        java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        java.util.Map<String, String> titles = new java.util.LinkedHashMap<>();
+        if (account != null) {
+            JSONArray arr = account.optJSONArray("awards");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject obj = arr.optJSONObject(i);
+                    if (obj == null) continue;
+                    String code = obj.optString("code", "").trim();
+                    String title = obj.optString("title", "").trim();
+                    int cnt = obj.optInt("count", 0);
+                    if (!code.isEmpty() && cnt > 0) {
+                        counts.put(code, cnt);
+                        if (!title.isEmpty()) titles.put(code, title);
+                    }
+                }
+            }
+        }
+        List<AwardCount> out = new ArrayList<>();
+        for (String[] def : CANONICAL_AWARDS) {
+            String code = def[0];
+            String title = titles.containsKey(code) ? titles.get(code) : def[1];
+            Integer cnt = counts.remove(code);
+            out.add(new AwardCount(code, title, cnt == null ? 0 : cnt, awardColor(code)));
+        }
+        for (Map.Entry<String, Integer> extra : counts.entrySet()) {
+            String code = extra.getKey();
+            String title = titles.containsKey(code) ? titles.get(code) : code;
+            out.add(new AwardCount(code, title, extra.getValue(), awardColor(code)));
+        }
+        return out;
+    }
+
     /** 경기 참가자 1명의 종료 시점 스냅샷. */
     public static final class Participant {
         public final int seat;
@@ -47,9 +112,19 @@ public final class MatchHistory {
         public final int handCount;
         public final Map<Virus, Integer> quarantine;
         public final List<String> awards;
+        public final int bluffAttempts;
+        public final int bluffSuccesses;
+        public final int challengeAttempts;
+        public final int challengeHits;
 
         public Participant(int seat, String nickname, boolean npc, String npcId, String npcTrait,
                            boolean leftBot, int handCount, Map<Virus, Integer> quarantine, List<String> awards) {
+            this(seat, nickname, npc, npcId, npcTrait, leftBot, handCount, quarantine, awards, 0, 0, 0, 0);
+        }
+
+        public Participant(int seat, String nickname, boolean npc, String npcId, String npcTrait,
+                           boolean leftBot, int handCount, Map<Virus, Integer> quarantine, List<String> awards,
+                           int bluffAttempts, int bluffSuccesses, int challengeAttempts, int challengeHits) {
             this.seat = seat;
             this.nickname = nickname;
             this.npc = npc;
@@ -59,6 +134,10 @@ public final class MatchHistory {
             this.handCount = Math.max(0, handCount);
             this.quarantine = Collections.unmodifiableMap(quarantine);
             this.awards = Collections.unmodifiableList(awards);
+            this.bluffAttempts = Math.max(0, bluffAttempts);
+            this.bluffSuccesses = Math.max(0, bluffSuccesses);
+            this.challengeAttempts = Math.max(0, challengeAttempts);
+            this.challengeHits = Math.max(0, challengeHits);
         }
 
         public int totalQuarantineCards() {
@@ -181,13 +260,34 @@ public final class MatchHistory {
             }
         }
 
-        /** 카드 하단에 붙는 캐주얼 필 배지 (최대 3개). 패배 사유는 우상단 칩에 이미 표시하므로 중복하지 않는다. */
+        /** 카드 하단에 붙는 캐주얼 필 배지 (최대 2개, 한글 칭호 겹침·압축 방지). 본인이 획득한 칭호를 최우선으로 표시한다. */
         public List<Badge> casualBadges() {
             List<Badge> out = new ArrayList<>();
+            Participant me = me();
+            if (me != null && !me.awards.isEmpty()) {
+                String first = me.awards.get(0);
+                out.add(new Badge("★ " + first, awardColor(first)));
+                if (me.awards.size() == 2) {
+                    String second = me.awards.get(1);
+                    // 두 칭호 모두 짧으면 둘 다, 매우 길면 +1 요약으로 잘림을 방지한다.
+                    if (first.length() + second.length() <= 16) {
+                        out.add(new Badge("★ " + second, awardColor(second)));
+                    } else {
+                        out.add(new Badge("칭호 +1", 0xFFFFD54F));
+                    }
+                    return out;
+                } else if (me.awards.size() > 2) {
+                    out.add(new Badge("칭호 +" + (me.awards.size() - 1), 0xFFFFD54F));
+                    return out;
+                }
+                if (exploits) {
+                    out.add(new Badge("EX", 0xFFB388FF));
+                }
+                return out;
+            }
             if (exploits) {
                 out.add(new Badge("EX", 0xFFB388FF));
             }
-            Participant me = me();
             if (won && me != null) {
                 if (me.totalQuarantineCards() == 0) {
                     out.add(new Badge("무감염", 0xFF69F0AE));
@@ -277,7 +377,11 @@ public final class MatchHistory {
                     p.optBoolean("left_bot", false),
                     p.optInt("hand_count", 0),
                     quarantine,
-                    awards
+                    awards,
+                    p.optInt("bluff_attempts", 0),
+                    p.optInt("bluff_successes", 0),
+                    p.optInt("challenge_attempts", 0),
+                    p.optInt("challenge_hits", 0)
             ));
         }
         return out;

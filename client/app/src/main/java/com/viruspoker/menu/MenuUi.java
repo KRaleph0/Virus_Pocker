@@ -51,12 +51,12 @@ public final class MenuUi {
     private static final int[] AVATAR_COLORS = {0xFFFFD54F, 0xFF69F0AE, 0xFF4FC3F7, 0xFFFF8A65, 0xFFBA68C8, 0xFFF06292};
 
     /** 이니셜 아바타: 닉네임 첫 글자, 닉네임마다 고정된 색. 구글 계정이면 초록 테두리. */
-    static void avatar(TextView v, String nickname, boolean google) {
+    public static void avatar(TextView v, String nickname, boolean google) {
         avatar(v, nickname, google, 6f);
     }
 
-    /** 크기·모서리 반경 지정 이니셜 아바타 (프로필·전적 카드·상세 창 공용). */
-    static void avatar(TextView v, String nickname, boolean google, float cornerRadiusDp) {
+    /** 크기·모서리 반경 지정 이니셜 아바타 (프로필·전적 카드·상세 창·게임 결산 공용). */
+    public static void avatar(TextView v, String nickname, boolean google, float cornerRadiusDp) {
         String nick = nickname == null ? "" : nickname.trim();
         v.setText(nick.isEmpty() ? "?" : new String(Character.toChars(nick.codePointAt(0))).toUpperCase());
         GradientDrawable bg = new GradientDrawable();

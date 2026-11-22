@@ -3,10 +3,14 @@ package com.viruspoker.ai.result;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -24,13 +28,20 @@ import com.viruspoker.ai.model.UsageSummary;
 import com.viruspoker.ai.session.AiConnection;
 import com.viruspoker.game.EventText;
 import com.viruspoker.game.PixelUi;
+import com.viruspoker.menu.MenuUi;
 import com.viruspoker.menu.RoomActivity;
 import com.viruspoker.net.ServerConnection;
 import java.util.List;
 import org.json.JSONObject;
 
-/** 판 종료 NPC 대국 결산. 공개 NPC 기록과 소유자 전용 AI 사용량을 구분해 표시한다. */
+/** 판 종료 게임 결산. 사람과 NPC를 동등한 참가자로 표시하며, 소유자 전용 AI 사용량은 별도로 접어 제공한다. */
 public final class AiResultActivity extends AppCompatActivity implements ServerConnection.Listener {
+    private static final int WIN_ACCENT = 0xFF4FC3F7;
+    private static final int LOSS_ACCENT = 0xFFFF5252;
+    private static final int GOLD = 0xFFFFD54F;
+    private static final int MINT = 0xFF69F0AE;
+    private static final int VIOLET = 0xFFCE93D8;
+
     private ServerConnection connection;
     private AiResultStore store;
     private ScrollView scroll;
@@ -66,10 +77,10 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        title = text(getString(R.string.ai_result_title), 21, 0xFFFFD54F);
+        title = text(getString(R.string.ai_result_title), 20, GOLD);
         title.setTypeface(PixelUi.bold(this));
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setMinHeight(dp(46));
+        title.setMinHeight(dp(42));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1);
         titleLp.rightMargin = dp(12);
         toolbar.addView(title, titleLp);
@@ -78,9 +89,9 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         back.setText(R.string.ai_result_return);
         back.setTextColor(0xFFFFFFFF);
         back.setTypeface(PixelUi.bold(this));
-        back.setMinWidth(dp(132));
-        back.setMinHeight(dp(46));
-        back.setPadding(dp(16), dp(8), dp(16), dp(8));
+        back.setMinWidth(dp(124));
+        back.setMinHeight(dp(42));
+        back.setPadding(dp(16), dp(6), dp(16), dp(6));
         PixelUi.apply(back, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         back.setOnClickListener(v -> returnToRoom());
         toolbar.addView(back, new LinearLayout.LayoutParams(-2, -2));
@@ -89,7 +100,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         scroll = new ScrollView(this);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, dp(8), 0, dp(12));
+        content.setPadding(0, dp(6), 0, dp(12));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
@@ -129,7 +140,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         AiMatchResult result = store.result();
         if (result == null || (expectedId != null && !expectedId.equals(result.id))) {
             title.setText(R.string.ai_result_title);
-            content.addView(text(getString(R.string.ai_result_waiting), 15, 0xFFB0BEC5));
+            content.addView(text(getString(R.string.ai_result_waiting), 14, 0xFFB0BEC5));
             return;
         }
         if (!result.id.equals(expectedId)) {
@@ -137,12 +148,14 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
             expectedId = result.id;
         }
         title.setText(getString(R.string.ai_result_loss, result.loser));
-        content.addView(text(EventText.lossReason(result.lossReason), 14, 0xFFB0BEC5));
+        content.addView(text(EventText.lossReason(result.lossReason), 13, 0xFFB0BEC5));
         if (result.summary.items.isEmpty()) {
-            content.addView(text(getString(R.string.ai_result_no_ai), 15, 0xFFECEFF1));
+            content.addView(text(getString(R.string.ai_result_no_ai), 14, 0xFFECEFF1));
             return;
         }
-        TextView awardsHeader = text(getString(R.string.ai_result_awards), 16, 0xFFFFD54F);
+        String myNick = connection.nickname();
+
+        TextView awardsHeader = text(getString(R.string.ai_result_awards), 15, GOLD);
         awardsHeader.setTypeface(PixelUi.bold(this));
         awardsHeader.setPadding(0, dp(8), 0, dp(4));
         content.addView(awardsHeader);
@@ -154,12 +167,17 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
             LinearLayout awards = new LinearLayout(this);
             for (UsageSummary.Award award : result.summary.awards) {
                 LinearLayout badge = panel(PixelUi.PanelTone.GOLD);
-                badge.setMinimumWidth(dp(205));
-                TextView awardTitle = text(award.title, 15, 0xFFFFD54F);
+                badge.setMinimumWidth(dp(196));
+                int accent = awardAccent(award.code);
+                TextView awardTitle = text("★ " + award.title, 14, accent);
                 awardTitle.setTypeface(PixelUi.bold(this));
                 badge.addView(awardTitle);
-                badge.addView(text(award.nickname, 14, 0xFFFFFFFF));
-                badge.addView(text(award.detail, 12, 0xFFB0BEC5));
+                boolean isMeAward = myNick != null && !myNick.isEmpty() && myNick.equals(award.nickname);
+                String winnerName = isMeAward ? award.nickname + " (나)" : award.nickname;
+                TextView winnerTv = text(winnerName, 13, isMeAward ? WIN_ACCENT : 0xFFFFFFFF);
+                winnerTv.setTypeface(PixelUi.bold(this));
+                badge.addView(winnerTv);
+                badge.addView(text(award.detail, 11, 0xFFB0BEC5));
                 LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
                 size.rightMargin = dp(8);
                 awards.addView(badge, size);
@@ -167,22 +185,27 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
             awardScroll.addView(awards);
             content.addView(awardScroll);
         }
-        TextView recordsHeader = text(getString(R.string.ai_result_records), 16, 0xFFFFFFFF);
+
+        TextView recordsHeader = text(getString(R.string.ai_result_records), 15, 0xFFFFFFFF);
         recordsHeader.setTypeface(PixelUi.bold(this));
-        recordsHeader.setPadding(0, dp(8), 0, dp(4));
+        recordsHeader.setPadding(0, dp(10), 0, dp(4));
         content.addView(recordsHeader);
-        renderSeatCards(result);
+        renderSeatCards(result, myNick);
         renderOwnerUsageSection(store.usage());
     }
 
-    private void renderSeatCards(AiMatchResult result) {
+    private void renderSeatCards(AiMatchResult result, String myNick) {
         List<UsageSummary.SeatUsage> items = result.summary.items;
+        boolean hasExplicitLoser = false;
+        for (UsageSummary.SeatUsage item : items) {
+            if (item.loser) { hasExplicitLoser = true; break; }
+        }
         boolean twoColumns = getResources().getConfiguration().screenWidthDp >= 560 && items.size() >= 2;
         if (!twoColumns) {
             for (UsageSummary.SeatUsage seat : items) {
                 LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
                 size.bottomMargin = dp(8);
-                content.addView(createSeatCard(result, seat), size);
+                content.addView(createSeatCard(result, seat, myNick, hasExplicitLoser), size);
             }
             return;
         }
@@ -194,11 +217,11 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
 
             LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
             leftLp.rightMargin = dp(8);
-            row.addView(createSeatCard(result, items.get(i)), leftLp);
+            row.addView(createSeatCard(result, items.get(i), myNick, hasExplicitLoser), leftLp);
 
             LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -1, 1f);
             if (i + 1 < items.size()) {
-                row.addView(createSeatCard(result, items.get(i + 1)), rightLp);
+                row.addView(createSeatCard(result, items.get(i + 1), myNick, hasExplicitLoser), rightLp);
             } else {
                 View spacer = new View(this);
                 row.addView(spacer, rightLp);
@@ -207,41 +230,135 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         }
     }
 
-    private LinearLayout createSeatCard(AiMatchResult result, UsageSummary.SeatUsage seat) {
-        AiMatchResult.Detail detail = result.detail(seat.aiId);
-        NpcProfile profile = seat.npcProfile();
-        String trait = seat.npcTrait == null || seat.npcTrait.trim().isEmpty() ? profile.trait : seat.npcTrait;
+    private LinearLayout createSeatCard(
+            AiMatchResult result,
+            UsageSummary.SeatUsage seat,
+            String myNick,
+            boolean hasExplicitLoser
+    ) {
+        boolean isLoser = seat.loser || (!hasExplicitLoser && result.loser.equals(seat.nickname));
+        boolean isMe = seat.human && myNick != null && !myNick.isEmpty() && myNick.equals(seat.nickname);
 
-        LinearLayout panel = panel(PixelUi.PanelTone.BLACK);
+        LinearLayout card = panel(PixelUi.PanelTone.BLACK);
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView portrait = new ImageView(this);
-        portrait.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        portrait.setContentDescription("NPC " + seat.nickname);
-        Drawable avatar = PixelUi.pixelDrawable(getResources(), profile.portraitRes);
-        if (avatar != null) {
-            portrait.setImageDrawable(avatar);
+
+        if (seat.human) {
+            TextView av = new TextView(this);
+            av.setGravity(Gravity.CENTER);
+            av.setTextColor(0xFF0B1014);
+            av.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            PixelUi.boldText(av);
+            MenuUi.avatar(av, seat.nickname, isMe, 6f);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            iconLp.rightMargin = dp(10);
+            heading.addView(av, iconLp);
         } else {
-            portrait.setImageResource(profile.portraitRes);
+            NpcProfile profile = seat.npcProfile();
+            FrameLayout frame = new FrameLayout(this);
+            frame.setBackground(pillBg(withAlpha(profile.accentColor, 0x26), withAlpha(profile.accentColor, 0x99), dp(6)));
+            ImageView portrait = new ImageView(this);
+            portrait.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            portrait.setContentDescription("NPC " + seat.nickname);
+            Drawable avatar = PixelUi.pixelDrawable(getResources(), profile.portraitRes);
+            if (avatar != null) portrait.setImageDrawable(avatar);
+            else portrait.setImageResource(profile.portraitRes);
+            frame.addView(portrait, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            iconLp.rightMargin = dp(10);
+            heading.addView(frame, iconLp);
         }
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        iconLp.rightMargin = dp(10);
-        heading.addView(portrait, iconLp);
 
-        TextView name = text(getString(R.string.ai_result_identity, seat.nickname, trait), 15, 0xFFFFFFFF);
-        name.setTypeface(PixelUi.bold(this));
-        heading.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        panel.addView(heading);
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
 
+        TextView nameTv = text(seat.nickname, 15, isLoser ? 0xFFFFCDD2 : 0xFFFFFFFF);
+        nameTv.setTypeface(PixelUi.bold(this));
+        nameTv.setMaxLines(1);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        nameTv.setPadding(0, 0, 0, 0);
+        nameCol.addView(nameTv);
+
+        String roleText;
+        int roleColor;
+        if (seat.human) {
+            if (isMe) {
+                roleText = seat.leftBot
+                        ? getString(R.string.ai_result_identity, getString(R.string.ai_result_role_me), getString(R.string.ai_result_role_left_bot))
+                        : getString(R.string.ai_result_role_me);
+                roleColor = GOLD;
+            } else if (seat.leftBot) {
+                roleText = getString(R.string.ai_result_role_left_bot);
+                roleColor = 0xFFFFB74D;
+            } else {
+                roleText = getString(R.string.ai_result_role_human);
+                roleColor = WIN_ACCENT;
+            }
+        } else {
+            NpcProfile profile = seat.npcProfile();
+            String trait = seat.npcTrait == null || seat.npcTrait.trim().isEmpty() ? profile.trait : seat.npcTrait;
+            roleText = "NPC · " + trait;
+            roleColor = profile.accentColor;
+        }
+        TextView roleTv = text(roleText, 11, roleColor);
+        roleTv.setMaxLines(1);
+        roleTv.setEllipsize(TextUtils.TruncateAt.END);
+        roleTv.setPadding(0, dp(1), 0, 0);
+        nameCol.addView(roleTv);
+
+        LinearLayout.LayoutParams nameColLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        nameColLp.rightMargin = dp(6);
+        heading.addView(nameCol, nameColLp);
+
+        // 승리 / 패배 배지
+        TextView outcome = text(isLoser ? "패배" : "승리", 11, isLoser ? 0xFFFF8A80 : WIN_ACCENT);
+        outcome.setTypeface(PixelUi.bold(this));
+        outcome.setPadding(dp(8), dp(2), dp(8), dp(2));
+        outcome.setBackground(pillBg(
+                isLoser ? 0x44FF5252 : 0x334FC3F7,
+                isLoser ? 0xAAFF5252 : 0xAA4FC3F7,
+                dp(4)));
+        heading.addView(outcome, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(heading);
+
+        // 획득한 칭호 배지 줄 (사람·NPC 동일하게 표시, 2개씩 줄바꿈해 다관왕도 잘리지 않음)
+        if (!seat.awards.isEmpty()) {
+            for (int i = 0; i < seat.awards.size(); i += 2) {
+                LinearLayout awardRow = new LinearLayout(this);
+                awardRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams awRowLp = new LinearLayout.LayoutParams(-1, -2);
+                awRowLp.topMargin = i == 0 ? dp(6) : dp(4);
+                for (int j = i; j < Math.min(i + 2, seat.awards.size()); j++) {
+                    UsageSummary.Award aw = seat.awards.get(j);
+                    int accent = awardAccent(aw.code);
+                    TextView chip = text("★ " + aw.title, 10, accent);
+                    chip.setTypeface(PixelUi.bold(this));
+                    chip.setPadding(dp(6), dp(2), dp(6), dp(2));
+                    chip.setBackground(pillBg(withAlpha(accent, 0x26), withAlpha(accent, 0x99), dp(4)));
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                    if (j > i) clp.leftMargin = dp(5);
+                    awardRow.addView(chip, clp);
+                }
+                card.addView(awardRow, awRowLp);
+            }
+        }
+
+        // 핵심 심리전 통계 (사람·NPC 동일)
         String bluff = rate(seat.bluffSuccesses, seat.bluffAttempts, seat.bluffSuccessRatePercent());
         String challenge = rate(seat.challengeHits, seat.challengeAttempts, seat.challengeHitRatePercent());
-        panel.addView(text(getString(R.string.ai_result_performance, bluff, challenge), 13, 0xFF69F0AE));
-        if (!detail.reason.isEmpty()) {
-            panel.addView(text(getString(R.string.ai_result_thought, detail.label, detail.reason), 13, 0xFFFFD54F));
-        } else {
-            panel.addView(text(getString(R.string.ai_result_no_thought), 12, 0xFFB0BEC5));
+        TextView perf = text(getString(R.string.ai_result_performance, bluff, challenge), 12, MINT);
+        perf.setPadding(0, dp(6), 0, dp(2));
+        card.addView(perf);
+
+        // 최종 격리소·남은 손패 요약 (사람·NPC 동일)
+        if (seat.quarantineCount >= 0 && seat.handCount >= 0) {
+            TextView board = text(
+                    getString(R.string.ai_result_board_summary, seat.quarantineCount, seat.handCount),
+                    11, 0xFFB0BEC5);
+            board.setPadding(0, dp(1), 0, 0);
+            card.addView(board);
         }
-        return panel;
+        return card;
     }
 
     private void renderOwnerUsageSection(UsageSummary usage) {
@@ -254,7 +371,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         toggle.setTextColor(0xFFCFD8DC);
         toggle.setTypeface(PixelUi.regular(this));
         toggle.setGravity(Gravity.CENTER);
-        toggle.setMinHeight(dp(46));
+        toggle.setMinHeight(dp(44));
         toggle.setPadding(dp(14), dp(8), dp(14), dp(8));
         PixelUi.apply(toggle, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(-1, -2);
@@ -294,6 +411,25 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         });
     }
 
+    private static int awardAccent(String code) {
+        if ("SHARP_DETECTIVE".equals(code)) return WIN_ACCENT;
+        if ("POKER_FACE".equals(code)) return VIOLET;
+        if ("IRON_DEFENSE".equals(code)) return MINT;
+        return GOLD;
+    }
+
+    private static GradientDrawable pillBg(int fill, int stroke, int radiusPx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(radiusPx);
+        d.setStroke(Math.max(1, radiusPx / 4), stroke);
+        return d;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
     private String rate(int hits, int attempts, int percent) {
         return attempts == 0 ? getString(R.string.ai_result_no_attempt)
                 : getString(R.string.ai_result_rate, hits, attempts, percent);
@@ -319,6 +455,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         view.setTextSize(size);
         view.setTextColor(color);
         view.setTypeface(PixelUi.regular(this));
+        view.setIncludeFontPadding(false);
         view.setPadding(0, dp(3), 0, dp(3));
         return view;
     }

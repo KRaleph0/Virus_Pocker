@@ -1728,10 +1728,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (v.phase == Phase.GAME_OVER) return "게임 종료";
         if (isSpectator()) {
             int actor = v.actor();
-            if (isThinkingNpc(actor, actor, !busy() && foreground)) {
-                String aiHint = presentation.hint(actor);
-                if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
-                return nameOf(actor) + " · 고민 중…";
+            if (actor >= 0) {
+                return v.phase == Phase.CHOOSE_EXPLOIT
+                        ? nameOf(actor) + " 익스플로잇 고르는 중…"
+                        : nameOf(actor) + " 고민 중…";
             }
             return getString(R.string.spectator_follow_help);
         }
@@ -1749,15 +1749,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         int actor = v.actor();
         if (v.phase == Phase.CHOOSE_EXPLOIT) {
-            if (!busy() && actor >= 0 && presentation.thinking(actor)) {
-                String aiHint = presentation.hint(actor);
-                if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
-            }
             return actor >= 0 ? nameOf(actor) + " 익스플로잇 고르는 중…" : "익스플로잇 고르는 중…";
-        }
-        if (!busy() && actor >= 0 && presentation.thinking(actor)) {
-            String aiHint = presentation.hint(actor);
-            if (!aiHint.isEmpty()) return nameOf(actor) + " · " + aiHint;
         }
         return actor >= 0 ? nameOf(actor) + " 고민 중…" : "";
     }
@@ -2267,10 +2259,6 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (p.hasExploit) sb.append(" · 익스플로잇 1장");
         sb.append(FirewallBadge.describe(p));
         if (npc != null && !npc.intro.isEmpty()) sb.append("\n“").append(npc.intro).append("”");
-        if (ai != null) {
-            String hintText = presentation.hint(id);
-            if (!hintText.isEmpty()) sb.append("\n").append(hintText);
-        }
         String speech = presentation.speech(id, SystemClock.elapsedRealtime());
         if (!speech.isEmpty()) sb.append("\n“").append(speech).append("”");
         sb.append("\n\n격리소: ");
@@ -2308,12 +2296,10 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         String who = iLost ? "패배" : nameOf(view.loser) + " 패배";
         GameOverlay.Banner banner = iLost ? GameOverlay.Banner.RED : GameOverlay.Banner.GREEN;
         if (online) {
-            // 서버는 판이 끝나면 방을 대기실로 돌려놓는다 — 다음 판은 대기실에서 방장이 시작
+            // 서버는 판이 끝나면 방을 대기실로 돌려놓는다 — 사람·NPC 동등 게임 결산을 항상 열 수 있다.
             List<GameOverlay.Choice> choices = new ArrayList<>();
-            if (seatInfos != null && seatInfos.stream().anyMatch(seat -> seat.ai != null)) {
-                choices.add(new GameOverlay.Choice(getString(R.string.ai_result_open), PixelUi.Tone.BLUE,
-                        () -> com.viruspoker.ai.result.AiResultActivity.open(this)));
-            }
+            choices.add(new GameOverlay.Choice(getString(R.string.ai_result_open), PixelUi.Tone.BLUE,
+                    () -> com.viruspoker.ai.result.AiResultActivity.open(this)));
             choices.add(new GameOverlay.Choice("대기실로", PixelUi.Tone.WHITE, this::finish));
             overlay.show(banner, who, null, EventText.lossReason(view.lossReason), false,
                     choices.toArray(new GameOverlay.Choice[0]));
