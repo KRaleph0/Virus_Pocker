@@ -12,7 +12,7 @@
     <string name="ai_result_role_human">플레이어</string>
     <string name="ai_result_role_me">나</string>
     <string name="ai_result_role_left_bot">이탈 대리봇</string>
-    <string name="ai_result_performance">블러핑 성공 %1$s · 의심 적중 %2$s</string>
+    <string name="ai_result_performance">심리전 성공 %1$s · 판정 적중 %2$s</string>
     <string name="ai_result_board_summary">최종 격리소 %1$d장 · 남은 손패 %2$d장</string>
     <string name="ai_result_latency">%1$.1f초</string>
     <string name="ai_result_no_measurement">측정 없음</string>

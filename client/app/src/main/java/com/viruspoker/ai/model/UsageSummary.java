@@ -110,6 +110,11 @@ public final class UsageSummary {
         public final int bluffSuccesses;
         public final int challengeAttempts;
         public final int challengeHits;
+        public final int mindgameAttempts;
+        public final int mindgameSuccesses;
+        public final int declareAttempts;
+        public final int declareHits;
+        public final boolean finisher;
         public final List<Award> awards;
 
         public SeatUsage(
@@ -139,7 +144,8 @@ public final class UsageSummary {
                             : (persona != null ? persona.label : AiPersona.BALANCED.label)),
                     modelLabel, reasoning, persona, personaLabel,
                     calls, inputTokens, outputTokens, totalTokens, avgLatencyMs,
-                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits, awards
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits, false, awards
             );
         }
 
@@ -168,7 +174,8 @@ public final class UsageSummary {
                     aiId, seat, nickname, false, false, false, -1, -1,
                     npcId, npcTrait, modelLabel, reasoning, persona, personaLabel,
                     calls, inputTokens, outputTokens, totalTokens, avgLatencyMs,
-                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits, awards
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits, false, awards
             );
         }
 
@@ -198,6 +205,46 @@ public final class UsageSummary {
                 int challengeHits,
                 List<Award> awards
         ) {
+            this(
+                    aiId, seat, nickname, human, leftBot, loser, handCount, quarantineCount,
+                    npcId, npcTrait, modelLabel, reasoning, persona, personaLabel,
+                    calls, inputTokens, outputTokens, totalTokens, avgLatencyMs,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits, false, awards
+            );
+        }
+
+        public SeatUsage(
+                String aiId,
+                int seat,
+                String nickname,
+                boolean human,
+                boolean leftBot,
+                boolean loser,
+                int handCount,
+                int quarantineCount,
+                String npcId,
+                String npcTrait,
+                String modelLabel,
+                ReasoningLevel reasoning,
+                AiPersona persona,
+                String personaLabel,
+                int calls,
+                int inputTokens,
+                int outputTokens,
+                int totalTokens,
+                int avgLatencyMs,
+                int bluffAttempts,
+                int bluffSuccesses,
+                int challengeAttempts,
+                int challengeHits,
+                int mindgameAttempts,
+                int mindgameSuccesses,
+                int declareAttempts,
+                int declareHits,
+                boolean finisher,
+                List<Award> awards
+        ) {
             this.aiId = aiId != null ? aiId : "";
             this.seat = seat;
             this.nickname = nickname != null ? nickname : "";
@@ -223,6 +270,11 @@ public final class UsageSummary {
             this.bluffSuccesses = bluffSuccesses;
             this.challengeAttempts = challengeAttempts;
             this.challengeHits = challengeHits;
+            this.mindgameAttempts = mindgameAttempts;
+            this.mindgameSuccesses = mindgameSuccesses;
+            this.declareAttempts = declareAttempts;
+            this.declareHits = declareHits;
+            this.finisher = finisher;
             this.awards = awards != null
                     ? Collections.unmodifiableList(new ArrayList<>(awards))
                     : Collections.emptyList();
@@ -245,6 +297,18 @@ public final class UsageSummary {
             return Math.round((challengeHits * 100.0f) / challengeAttempts);
         }
 
+        /** 심리전(블러핑+진실 역심리전) 성공률(0~100%)을 반환한다. */
+        public int mindgameSuccessRatePercent() {
+            if (mindgameAttempts <= 0) return 0;
+            return Math.round((mindgameSuccesses * 100.0f) / mindgameAttempts);
+        }
+
+        /** 판정(진짜+가짜 통합) 적중률(0~100%)을 반환한다. */
+        public int declareHitRatePercent() {
+            if (declareAttempts <= 0) return 0;
+            return Math.round((declareHits * 100.0f) / declareAttempts);
+        }
+
         public static SeatUsage fromMap(Map<String, Object> map) {
             String aiId = AiJson.str(map, "ai_id", "");
             int seat = AiJson.intVal(map, "seat", -1);
@@ -258,6 +322,7 @@ public final class UsageSummary {
                     && AiJson.str(map, "persona", "").isEmpty());
             boolean leftBot = AiJson.bool(map, "left_bot", false);
             boolean loser = AiJson.bool(map, "loser", false);
+            boolean finisher = AiJson.bool(map, "finisher", false);
             int handCount = AiJson.intVal(map, "hand_count", -1);
             int quarantineCount = AiJson.intVal(map, "quarantine_count", -1);
             String modelLabel = AiJson.str(map, "model_label", "");
@@ -275,6 +340,14 @@ public final class UsageSummary {
             int bluffSucc = AiJson.intVal(map, "bluff_successes", 0);
             int chalAtt = AiJson.intVal(map, "challenge_attempts", 0);
             int chalHits = AiJson.intVal(map, "challenge_hits", 0);
+            int mgAtt = map != null && map.containsKey("mindgame_attempts")
+                    ? AiJson.intVal(map, "mindgame_attempts", 0) : bluffAtt;
+            int mgSucc = map != null && map.containsKey("mindgame_successes")
+                    ? AiJson.intVal(map, "mindgame_successes", 0) : bluffSucc;
+            int decAtt = map != null && map.containsKey("declare_attempts")
+                    ? AiJson.intVal(map, "declare_attempts", 0) : chalAtt;
+            int decHits = map != null && map.containsKey("declare_hits")
+                    ? AiJson.intVal(map, "declare_hits", 0) : chalHits;
 
             List<Award> awards = new ArrayList<>();
             for (Map<String, Object> awMap : AiJson.objList(map, "awards")) {
@@ -284,7 +357,8 @@ public final class UsageSummary {
                     aiId, seat, nickname, human, leftBot, loser, handCount, quarantineCount,
                     npcId, npcTrait, modelLabel, reasoning, persona, personaLabel,
                     calls, inTok, outTok, totalTok, avgLatency,
-                    bluffAtt, bluffSucc, chalAtt, chalHits, awards
+                    bluffAtt, bluffSucc, chalAtt, chalHits,
+                    mgAtt, mgSucc, decAtt, decHits, finisher, awards
             );
         }
     }

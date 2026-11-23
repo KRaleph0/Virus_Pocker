@@ -147,6 +147,17 @@ public class GameOverlay extends FrameLayout {
         rows.removeAllViews();
         rows.setVisibility(GONE);
         panel.setMinimumWidth(0);
+        LayoutParams plp = (LayoutParams) panel.getLayoutParams();
+        if (plp != null && plp.width != LayoutParams.WRAP_CONTENT) {
+            plp.width = LayoutParams.WRAP_CONTENT;
+            panel.setLayoutParams(plp);
+        }
+        panel.setPadding(dp(22), dp(18), dp(22), dp(18));
+        LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) bodyScroll.getLayoutParams();
+        if (blp != null) {
+            blp.bottomMargin = dp(12);
+            bodyScroll.setLayoutParams(blp);
+        }
         this.dismissOnOutside = dismissOnOutside;
         setPart(title, titleText);
         setPart(body, bodyText);
@@ -192,6 +203,11 @@ public class GameOverlay extends FrameLayout {
             buttons.addView(b, lp);
         }
         buttons.setVisibility(list.isEmpty() ? GONE : VISIBLE);
+        LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) rows.getLayoutParams();
+        if (rlp != null) {
+            rlp.bottomMargin = list.isEmpty() ? 0 : dp(12);
+            rows.setLayoutParams(rlp);
+        }
 
         setVisibility(VISIBLE);
         setAlpha(0f);
@@ -211,10 +227,29 @@ public class GameOverlay extends FrameLayout {
 
     /** 방금 띄운 안내창의 본문 아래에 설정 줄을 하나 더한다 (show 다음에 부른다). */
     public void addRow(View row) {
+        addWideRow(row, 480, false);
+    }
+
+    /** 좌·우 2열 카드 선택 창처럼 폭이 넓고 세로 여유가 필요한 커스텀 줄을 추가한다. */
+    public void addWideRow(View row, int minWidthDp, boolean compactVertical) {
         rows.addView(row);
         rows.setVisibility(VISIBLE);
-        // 설정 창은 가로로 넉넉하게 — 나중에 소리 크기 막대 같은 긴 줄도 들어갈 수 있게
-        panel.setMinimumWidth(Math.min(dp(480), getResources().getDisplayMetrics().widthPixels - dp(32)));
+        int maxW = getResources().getDisplayMetrics().widthPixels - dp(32);
+        int targetW = Math.min(dp(minWidthDp), maxW);
+        panel.setMinimumWidth(targetW);
+        if (compactVertical) {
+            LayoutParams plp = (LayoutParams) panel.getLayoutParams();
+            if (plp != null) {
+                plp.width = targetW;
+                panel.setLayoutParams(plp);
+            }
+            panel.setPadding(dp(18), dp(12), dp(18), dp(14));
+            LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) bodyScroll.getLayoutParams();
+            if (blp != null) {
+                blp.bottomMargin = dp(8);
+                bodyScroll.setLayoutParams(blp);
+            }
+        }
     }
 
     public void setOnHidden(Runnable onHidden) {

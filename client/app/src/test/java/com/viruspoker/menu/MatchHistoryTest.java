@@ -111,7 +111,8 @@ public class MatchHistoryTest {
         String raw = "{"
                 + "\"awards\":["
                 + "  {\"code\":\"BEST_BLUFFER\",\"title\":\"오늘의 사기꾼\",\"count\":3},"
-                + "  {\"code\":\"IRON_DEFENSE\",\"title\":\"철벽 방어\",\"count\":1}"
+                + "  {\"code\":\"IRON_DEFENSE\",\"title\":\"철벽 방어\",\"count\":1},"
+                + "  {\"code\":\"FINISHER\",\"title\":\"결정타\",\"count\":2}"
                 + "],"
                 + "\"recent_matches\":[{"
                 + "  \"match_id\":\"m3\","
@@ -125,13 +126,13 @@ public class MatchHistoryTest {
                 + "  \"loser_seat\":1,"
                 + "  \"loss_reason\":\"SAME_VIRUS\","
                 + "  \"participants\":["
-                + "    {\"seat\":0,\"nickname\":\"semplice\",\"kind\":\"human\",\"hand_count\":5,\"quarantine\":{},\"awards\":[\"오늘의 사기꾼\",\"철벽 방어\"],\"bluff_attempts\":2,\"bluff_successes\":2,\"challenge_attempts\":1,\"challenge_hits\":1},"
-                + "    {\"seat\":1,\"nickname\":\"루크\",\"kind\":\"npc\",\"npc_id\":\"luke\",\"hand_count\":1,\"quarantine\":{\"CIH\":4},\"awards\":[]}"
+                + "    {\"seat\":0,\"nickname\":\"semplice\",\"kind\":\"human\",\"hand_count\":5,\"quarantine\":{},\"awards\":[\"오늘의 사기꾼\",\"결정타\"],\"bluff_attempts\":2,\"bluff_successes\":2,\"challenge_attempts\":1,\"challenge_hits\":1,\"mindgame_attempts\":4,\"mindgame_successes\":3,\"declare_attempts\":2,\"declare_hits\":2},"
+                + "    {\"seat\":1,\"nickname\":\"루크\",\"kind\":\"npc\",\"npc_id\":\"luke\",\"hand_count\":1,\"quarantine\":{\"CIH\":4},\"awards\":[],\"bluff_attempts\":1,\"bluff_successes\":1,\"challenge_attempts\":2,\"challenge_hits\":1}"
                 + "  ]"
                 + "}]}";
         JSONObject acc = new JSONObject(raw);
         List<MatchHistory.AwardCount> awards = MatchHistory.parseAwards(acc);
-        assertEquals(4, awards.size());
+        assertEquals(5, awards.size());
         assertEquals("BEST_BLUFFER", awards.get(0).code);
         assertEquals(3, awards.get(0).count);
         assertEquals("SHARP_DETECTIVE", awards.get(1).code);
@@ -140,14 +141,28 @@ public class MatchHistoryTest {
         assertEquals(0, awards.get(2).count);
         assertEquals("IRON_DEFENSE", awards.get(3).code);
         assertEquals(1, awards.get(3).count);
+        assertEquals("FINISHER", awards.get(4).code);
+        assertEquals("결정타", awards.get(4).title);
+        assertEquals(2, awards.get(4).count);
+        assertEquals(0xFFFF7043, awards.get(4).color);
 
         MatchHistory.Record r = MatchHistory.parseAccount(acc).get(0);
         assertEquals(2, r.me().bluffAttempts);
         assertEquals(2, r.me().bluffSuccesses);
         assertEquals(1, r.me().challengeHits);
+        assertEquals(4, r.me().mindgameAttempts);
+        assertEquals(3, r.me().mindgameSuccesses);
+        assertEquals(2, r.me().declareAttempts);
+        assertEquals(2, r.me().declareHits);
+        // 구 포맷 참가자는 bluff_*/challenge_*로 폴백
+        assertEquals(1, r.loser().mindgameAttempts);
+        assertEquals(1, r.loser().mindgameSuccesses);
+        assertEquals(2, r.loser().declareAttempts);
+        assertEquals(1, r.loser().declareHits);
+
         List<MatchHistory.Badge> badges = r.casualBadges();
         assertEquals(2, badges.size());
         assertEquals("★ 오늘의 사기꾼", badges.get(0).label);
-        assertEquals("★ 철벽 방어", badges.get(1).label);
+        assertEquals("★ 결정타", badges.get(1).label);
     }
 }

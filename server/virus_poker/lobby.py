@@ -542,6 +542,10 @@ class Lobby:
                 "bluff_successes": 0,
                 "challenge_attempts": 0,
                 "challenge_hits": 0,
+                "mindgame_attempts": 0,
+                "mindgame_successes": 0,
+                "declare_attempts": 0,
+                "declare_hits": 0,
                 "awards": seat_awards,
             })
         lr["player_stats"] = entries
@@ -583,6 +587,10 @@ class Lobby:
             bluff_successes = 0
             challenge_attempts = 0
             challenge_hits = 0
+            mindgame_attempts = 0
+            mindgame_successes = 0
+            declare_attempts = 0
+            declare_hits = 0
             if seat_stat is not None:
                 if is_ai:
                     npc_id = seat_stat.get("npc_id")
@@ -591,6 +599,10 @@ class Lobby:
                 bluff_successes = int(seat_stat.get("bluff_successes", 0))
                 challenge_attempts = int(seat_stat.get("challenge_attempts", 0))
                 challenge_hits = int(seat_stat.get("challenge_hits", 0))
+                mindgame_attempts = int(seat_stat.get("mindgame_attempts", bluff_attempts))
+                mindgame_successes = int(seat_stat.get("mindgame_successes", bluff_successes))
+                declare_attempts = int(seat_stat.get("declare_attempts", challenge_attempts))
+                declare_hits = int(seat_stat.get("declare_hits", challenge_hits))
                 award_entries: list[dict[str, str]] = []
                 for a in (seat_stat.get("awards") or []):
                     if isinstance(a, dict) and a.get("title"):
@@ -620,6 +632,10 @@ class Lobby:
                 "bluff_successes": bluff_successes,
                 "challenge_attempts": challenge_attempts,
                 "challenge_hits": challenge_hits,
+                "mindgame_attempts": mindgame_attempts,
+                "mindgame_successes": mindgame_successes,
+                "declare_attempts": declare_attempts,
+                "declare_hits": declare_hits,
             })
         duration_s = max(0, int(round(self.clock() - room.started_at))) if room.started_at > 0 else 0
         match_snapshot = {

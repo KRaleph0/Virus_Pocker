@@ -245,3 +245,87 @@ class TestAiResults(AiLobbyTestBase):
             me_part = next(p for p in m_latest["participants"] if p["seat"] == m_latest["my_seat"])
             self.assertIn("오늘의 사기꾼", me_part["awards"])
             self.assertIn("철벽 방어", me_part["awards"])
+
+    def test_block18_mindgame_truth_bait_true_declare_and_finisher_award(self):
+        """블록 18: 진실 역심리전·진짜 판정 적중·정상 결판 결정타(FINISHER) 칭호(일반/핫픽스)를 검증한다."""
+        import tempfile
+        from pathlib import Path
+        from virus_poker.accounts import AccountStore
+        from virus_poker.ai.credentials import JsonFileCredentialStore
+        from virus_poker.ai.hooks import AiLobbyHooks
+        from virus_poker.cards import Card, Exploit, ExploitCard, Virus
+        from virus_poker.lobby import Lobby
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = AccountStore(":memory:", clock=lambda: 1_800_000_000.0)
+            hooks = AiLobbyHooks(
+                catalog=self.hooks.catalog,
+                credential_store=JsonFileCredentialStore(master_key=b"\x03" * 32, path=Path(tmp) / "wallets.json"),
+                provider_for=self.hooks._custom_provider_for,
+                registry=self.hooks.registry,
+            )
+            lobby = Lobby(hooks=hooks, accounts=store)
+            hooks.build_runner()
+
+            p1, _ = lobby.hello("캐리플레이어", google_sub="g-carry")
+            p2, _ = lobby.hello("바이트역", google_sub="g-victim")
+            code = next(m for _, m in lobby.handle(p1, {"type": "create_room", "exploits": True}) if m["type"] == "room")["code"]
+            lobby.handle(p2, {"type": "join_room", "code": code})
+
+            # 시나리오 1: 진실 역심리전(거짓 0회) + '진짜' 선언 적중 + 마지막 치명타(SAME_VIRUS 4장)로 종료
+            lobby.handle(p1, {"type": "start_game"})
+            room = lobby.rooms[code]
+            game = room.game
+            s1 = room.seats.index(p1)
+            s2 = room.seats.index(p2)
+
+            # 1) s2가 진실 카드를 내고, s1이 '진짜' 선언으로 정확히 적중 → s2가 먹음 (declare_hits +1)
+            game.active = s2
+            c_truth = game.players[s2].hand[0]
+            lobby.handle(p2, {"type": "play", "card_id": c_truth.id, "target": s1, "claim": c_truth.virus.value})
+            lobby.handle(p1, {"type": "declare", "says_true": True})
+
+            # 2) s2의 격리소에 CIH 3장을 미리 두고, s1이 CIH 카드를 '진실'로 제출 → s2가 '가짜' 오판해 4장째 즉사!
+            game.players[s2].quarantine = [Card(901, Virus.CIH), Card(902, Virus.CIH), Card(903, Virus.CIH)]
+            kill_card = Card(904, Virus.CIH)
+            game.players[s1].hand.append(kill_card)
+            game.active = s1
+            lobby.handle(p1, {"type": "play", "card_id": kill_card.id, "target": s2, "claim": Virus.CIH.value})
+            final1 = lobby.handle(p2, {"type": "declare", "says_true": False})
+
+            lr1 = last(final1, p1, "room")["last_result"]
+            p1_s = next(s for s in lr1["player_stats"] if s["seat"] == s1)
+            self.assertEqual(p1_s["bluff_attempts"], 0)
+            self.assertEqual(p1_s["mindgame_attempts"], 1)
+            self.assertEqual(p1_s["mindgame_successes"], 1)
+            self.assertEqual(p1_s["declare_attempts"], 1)
+            self.assertEqual(p1_s["declare_hits"], 1)
+            self.assertTrue(p1_s["finisher"])
+            codes1 = {a["code"] for a in p1_s["awards"]}
+            self.assertIn("BEST_BLUFFER", codes1)
+            self.assertIn("SHARP_DETECTIVE", codes1)
+            self.assertIn("IRON_DEFENSE", codes1)
+            self.assertIn("FINISHER", codes1)
+
+            # 시나리오 2: 핫픽스로 4장째 치명타를 떠넘겨 종료 시에도 FINISHER 부여
+            lobby.handle(p1, {"type": "start_game"})
+            room = lobby.rooms[code]
+            game = room.game
+            s1 = room.seats.index(p1)
+            s2 = room.seats.index(p2)
+            hf_card = Card(910, Virus.MEMZ)
+            game.players[s1].quarantine = [hf_card]
+            game.players[s2].quarantine = [Card(911, Virus.MEMZ), Card(912, Virus.MEMZ), Card(913, Virus.MEMZ)]
+            game.players[s1].exploit = ExploitCard(999, Exploit.HOTFIX)
+            game.active = s1
+            final2 = lobby.handle(p1, {"type": "use_exploit", "target": s2, "card_id": hf_card.id})
+            lr2 = last(final2, p1, "room")["last_result"]
+            p1_s2 = next(s for s in lr2["player_stats"] if s["seat"] == s1)
+            self.assertTrue(p1_s2["finisher"])
+            self.assertIn("FINISHER", {a["code"] for a in p1_s2["awards"]})
+
+            acc1 = store.get(lobby.sessions[p1].account_id)
+            award_counts = {a["code"]: a["count"] for a in acc1.profile()["awards"]}
+            self.assertEqual(award_counts.get("FINISHER"), 2)
+            me_latest = next(p for p in acc1.recent_matches[0]["participants"] if p["seat"] == acc1.recent_matches[0]["my_seat"])
+            self.assertIn("결정타", me_latest["awards"])

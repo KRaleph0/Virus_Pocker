@@ -2080,7 +2080,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         hotfixCardId = -1;
     }
 
-    /** 보유 한도(1장) 초과 — 둘 중 남길 1장. 닫을 수 없다. */
+    /** 보유 한도(1장) 초과 — 좌·우 2장의 익스플로잇 카드와 설명을 보고 남길 1장을 고른다. 닫을 수 없다. */
     private void showChooseExploit(List<ExploitCard> pending) {
         ExploitCard kept = pending.get(0);
         ExploitCard drawn = pending.get(1);
@@ -2088,16 +2088,165 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         exitExploitMode();
         claimPicker.hide();
         overlay.show(GameOverlay.Banner.NONE, null, "익스플로잇은 1장만 가질 수 있습니다",
-                "가진 카드 · " + kept.kind.displayName + "\n" + kept.kind.description
-                        + "\n\n새 카드 · " + drawn.kind.displayName + "\n" + drawn.kind.description, false,
-                new GameOverlay.Choice(kept.kind.displayName + " 남기기", PixelUi.Tone.WHITE, () -> {
-                    chooseShown = false;
-                    send(Action.chooseExploit(kept.id));
-                }),
-                new GameOverlay.Choice(drawn.kind.displayName + " 남기기", PixelUi.Tone.PURPLE, () -> {
-                    chooseShown = false;
-                    send(Action.chooseExploit(drawn.id));
-                }));
+                "남길 카드 1장을 선택하세요", false);
+
+        // 좌·우 카드의 자연 높이를 각각 잰 뒤 더 큰 쪽에 맞춰 재측정해 하단 빈 공간 없이 버튼 높이를 일치시킨다.
+        LinearLayout cardsRow = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                int maxH = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    maxH = Math.max(maxH, getChildAt(i).getMeasuredHeight());
+                }
+                if (maxH > 0) {
+                    int hMode = MeasureSpec.getMode(heightMeasureSpec);
+                    int hSize = MeasureSpec.getSize(heightMeasureSpec);
+                    if (hMode == MeasureSpec.AT_MOST && hSize > 0) maxH = Math.min(maxH, hSize);
+                    int exactH = MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.EXACTLY);
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        child.measure(
+                                MeasureSpec.makeMeasureSpec(child.getMeasuredWidth(), MeasureSpec.EXACTLY),
+                                exactH);
+                    }
+                    setMeasuredDimension(getMeasuredWidth(), maxH);
+                }
+            }
+        };
+        cardsRow.setOrientation(LinearLayout.HORIZONTAL);
+        cardsRow.setGravity(android.view.Gravity.CENTER);
+        cardsRow.setClipChildren(false);
+        cardsRow.setClipToPadding(false);
+
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        leftLp.rightMargin = Math.round(dp(6));
+        cardsRow.addView(buildExploitChoiceCard(kept, "보유 중", false, () -> {
+            overlay.hide();
+            chooseShown = false;
+            send(Action.chooseExploit(kept.id));
+        }), leftLp);
+
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rightLp.leftMargin = Math.round(dp(6));
+        cardsRow.addView(buildExploitChoiceCard(drawn, "★ 새로 획득", true, () -> {
+            overlay.hide();
+            chooseShown = false;
+            send(Action.chooseExploit(drawn.id));
+        }), rightLp);
+
+        overlay.addWideRow(cardsRow, 560, true);
+    }
+
+    /** 익스플로잇 선택 창의 좌/우 카드 패널 1개 (배지 + 실제 CardView + 이름 + 효과 설명 + 남기기 버튼). */
+    private LinearLayout buildExploitChoiceCard(
+            ExploitCard card,
+            String badgeLabel,
+            boolean highlightNew,
+            Runnable onChoose
+    ) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        int padH = Math.round(dp(10));
+        int padV = Math.round(dp(7));
+        box.setPadding(padH, padV, padH, padV);
+        box.setClickable(true);
+        box.setFocusable(true);
+
+        int normalFill = highlightNew ? 0xE61C142B : 0xE60F1C26;
+        int pressedFill = highlightNew ? 0xF22B1E42 : 0xF2172B3A;
+        int strokeColor = highlightNew ? 0xCCB388FF : 0x88607D8B;
+        float radius = dp(8);
+        int strokeW = Math.max(2, Math.round(dp(1.5f)));
+
+        GradientDrawable normalBg = new GradientDrawable();
+        normalBg.setColor(normalFill);
+        normalBg.setCornerRadius(radius);
+        normalBg.setStroke(strokeW, strokeColor);
+
+        GradientDrawable pressedBg = new GradientDrawable();
+        pressedBg.setColor(pressedFill);
+        pressedBg.setCornerRadius(radius);
+        pressedBg.setStroke(strokeW, highlightNew ? 0xFFE1BEE7 : 0xFF90CAF9);
+
+        android.graphics.drawable.StateListDrawable stateBg = new android.graphics.drawable.StateListDrawable();
+        stateBg.addState(new int[]{android.R.attr.state_pressed}, pressedBg);
+        stateBg.addState(new int[]{}, normalBg);
+        box.setBackground(stateBg);
+
+        // 상단 상태 필 (보유 중 / ★ 새로 획득)
+        TextView tag = new TextView(this);
+        tag.setText(badgeLabel);
+        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        tag.setTextColor(highlightNew ? 0xFFE1BEE7 : 0xFFCFD8DC);
+        tag.setIncludeFontPadding(false);
+        PixelUi.boldText(tag);
+        tag.setPadding(Math.round(dp(8)), Math.round(dp(2f)), Math.round(dp(8)), Math.round(dp(2f)));
+        GradientDrawable tagBg = new GradientDrawable();
+        tagBg.setColor(highlightNew ? 0x33B388FF : 0x2990A4AE);
+        tagBg.setCornerRadius(dp(4));
+        tagBg.setStroke(Math.max(1, Math.round(dp(1))), highlightNew ? 0xBBB388FF : 0x8890A4AE);
+        tag.setBackground(tagBg);
+        box.addView(tag, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 실제 익스플로잇 픽셀 카드
+        CardView cv = new CardView(this);
+        cv.showExploit(card.kind);
+        cv.setPlayable(highlightNew);
+        LinearLayout.LayoutParams cvLp = new LinearLayout.LayoutParams(Math.round(dp(50)), Math.round(dp(70)));
+        cvLp.topMargin = Math.round(dp(5));
+        box.addView(cv, cvLp);
+
+        // 카드 이름
+        TextView name = new TextView(this);
+        name.setText(card.kind.displayName);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        name.setTextColor(highlightNew ? 0xFFE1BEE7 : 0xFFFFFFFF);
+        name.setGravity(android.view.Gravity.CENTER);
+        name.setIncludeFontPadding(false);
+        PixelUi.boldText(name);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.topMargin = Math.round(dp(4));
+        box.addView(name, nameLp);
+
+        // 효과 설명 (남는 세로 공간을 채워 좌·우 하단 버튼 높이를 동일하게 맞춘다)
+        TextView desc = new TextView(this);
+        desc.setText(card.kind.description);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+        desc.setTextColor(highlightNew ? 0xFFECEFF1 : 0xFFCFD8DC);
+        desc.setGravity(android.view.Gravity.CENTER);
+        desc.setLineSpacing(dp(1.5f), 1f);
+        LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        descLp.topMargin = Math.round(dp(3));
+        descLp.bottomMargin = Math.round(dp(6));
+        box.addView(desc, descLp);
+
+        // 하단 남기기 버튼
+        Button btn = new Button(this);
+        btn.setText(card.kind.displayName + " 남기기");
+        btn.setAllCaps(false);
+        btn.setSingleLine(true);
+        btn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        btn.setTextColor(0xFFFFFFFF);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btn.setMinHeight(Math.round(dp(34)));
+        btn.setMinimumHeight(Math.round(dp(34)));
+        btn.setPadding(Math.round(dp(8)), Math.round(dp(4)), Math.round(dp(8)), Math.round(dp(5)));
+        btn.setStateListAnimator(null);
+        PixelUi.boldText(btn);
+        PixelUi.apply(btn, PixelUi.button(getResources(), highlightNew ? PixelUi.Tone.PURPLE : PixelUi.Tone.WHITE));
+        btn.setOnClickListener(v -> onChoose.run());
+        box.setOnClickListener(v -> onChoose.run());
+        box.addView(btn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        return box;
     }
 
     /** 혼자 하기 판 시작 안내: 이번 판에 쓰는 익스플로잇과 로테이션으로 빠진 종류. */

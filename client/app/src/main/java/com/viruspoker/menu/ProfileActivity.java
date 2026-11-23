@@ -240,39 +240,45 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rowLp.topMargin = dp(4);
+            if (i > 0) rowLp.topMargin = dp(3);
 
-            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            leftLp.rightMargin = dp(4);
-            row.addView(awardBadgeCell(list.get(i)), leftLp);
-
-            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i + 1 < list.size()) {
-                row.addView(awardBadgeCell(list.get(i + 1)), rightLp);
+                LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                leftLp.rightMargin = dp(4);
+                row.addView(awardBadgeCell(list.get(i), false), leftLp);
+
+                LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                row.addView(awardBadgeCell(list.get(i + 1), false), rightLp);
             } else {
-                row.addView(new View(this), rightLp);
+                // 홀수 마지막 칭호(결정타)는 가로 전체 폭 대표 배지로 균형 있게 배치한다.
+                row.addView(awardBadgeCell(list.get(i), true), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
             awardsGrid.addView(row, rowLp);
         }
     }
 
-    private LinearLayout awardBadgeCell(MatchHistory.AwardCount aw) {
+    private LinearLayout awardBadgeCell(MatchHistory.AwardCount aw, boolean wide) {
         boolean earned = aw.count > 0;
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.HORIZONTAL);
         cell.setGravity(Gravity.CENTER_VERTICAL);
-        cell.setPadding(dp(7), dp(5), dp(6), dp(5));
+        cell.setPadding(dp(7), dp(4), dp(6), dp(4));
         int bg = earned ? withAlpha(aw.color, 0x24) : 0x77101A22;
         int border = earned ? withAlpha(aw.color, 0xAA) : 0x33546E7A;
         cell.setBackground(roundedBox(bg, border, dp(5), dp(1)));
 
-        TextView titleTv = text((earned ? "★ " : "☆ ") + aw.title, 9.8f,
+        String label = (earned ? "★ " : "☆ ") + aw.title;
+        if (wide && "FINISHER".equals(aw.code)) {
+            label += " · 마무리 일격";
+        }
+        TextView titleTv = text(label, 9.6f,
                 earned ? 0xFFF5F8FA : 0xFF78909C, earned);
         titleTv.setMaxLines(1);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         cell.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView countTv = text(earned ? "×" + aw.count : "0", 9.5f,
+        TextView countTv = text(earned ? "×" + aw.count : "0", 9.3f,
                 earned ? aw.color : 0xFF546E7A, true);
         countTv.setPadding(dp(5), dp(1), dp(5), dp(1));
         if (earned) {

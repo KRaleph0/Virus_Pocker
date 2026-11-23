@@ -282,8 +282,8 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `room.reveal_to_spectators` | 방 전원 | `bool` — 하위 호환용 필드(블록 11부터 항상 `true`, 모든 관전은 전체 공개로 동작) |
 | `room.estimated_wait_s` | 방 전원 | 같은 자격 증명·키를 공유하는 AI 수와 순차 호출 대기 기반 1수당 예상 대기 시간(초) |
 | `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
-| `room.last_result.player_stats` | 방 전원 | 판 종료 시 전 참가자(사람·NPC 동등) 좌석별 통계: `[{seat, kind("human"/"npc"), ai_id, nickname, left_bot, loser, hand_count, quarantine_count, quarantine, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards, npc_id?, npc_trait?}]` |
-| `room.last_result.awards` | 방 전원 | 판 종료 전 참가자(사람·NPC 동등) 칭호 배지 목록 (`BEST_BLUFFER`[오늘의 사기꾼], `SHARP_DETECTIVE`[거짓말 탐지기], `POKER_FACE`[무결점 포커페이스], `IRON_DEFENSE`[철벽 방어]) |
+| `room.last_result.player_stats` | 방 전원 | 판 종료 시 전 참가자(사람·NPC 동등) 좌석별 통계: `[{seat, kind("human"/"npc"), ai_id, nickname, left_bot, loser, hand_count, quarantine_count, quarantine, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, mindgame_attempts, mindgame_successes, declare_attempts, declare_hits, finisher, awards, npc_id?, npc_trait?}]` |
+| `room.last_result.awards` | 방 전원 | 판 종료 전 참가자(사람·NPC 동등) 5종 칭호 배지 목록 (`BEST_BLUFFER`[오늘의 사기꾼], `SHARP_DETECTIVE`[거짓말 탐지기], `POKER_FACE`[무결점 포커페이스], `IRON_DEFENSE`[철벽 방어], `FINISHER`[결정타]) |
 | `room.last_result.ai_stats` | 방 전원 | 하위 호환용 NPC 좌석별 통계 부분집합 (`player_stats` 중 NPC 항목) |
 | `room.last_result.ai_awards` | 방 전원 | 하위 호환용 칭호 배지 목록 (`awards`와 동일) |
 | `welcome.account.awards`, `profile.awards` | 본인 | 로그인 계정이 누적 획득한 칭호별 횟수 목록: `[{code, title, count}]` |

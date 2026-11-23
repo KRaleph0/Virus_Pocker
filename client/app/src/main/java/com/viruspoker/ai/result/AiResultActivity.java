@@ -41,6 +41,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
     private static final int GOLD = 0xFFFFD54F;
     private static final int MINT = 0xFF69F0AE;
     private static final int VIOLET = 0xFFCE93D8;
+    private static final int CORAL = 0xFFFF7043;
 
     private ServerConnection connection;
     private AiResultStore store;
@@ -343,10 +344,10 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
             }
         }
 
-        // 핵심 심리전 통계 (사람·NPC 동일)
-        String bluff = rate(seat.bluffSuccesses, seat.bluffAttempts, seat.bluffSuccessRatePercent());
-        String challenge = rate(seat.challengeHits, seat.challengeAttempts, seat.challengeHitRatePercent());
-        TextView perf = text(getString(R.string.ai_result_performance, bluff, challenge), 12, MINT);
+        // 핵심 심리전·판정 통계 (사람·NPC 동일)
+        String mindgame = rate(seat.mindgameSuccesses, seat.mindgameAttempts, seat.mindgameSuccessRatePercent());
+        String declare = rate(seat.declareHits, seat.declareAttempts, seat.declareHitRatePercent());
+        TextView perf = text(getString(R.string.ai_result_performance, mindgame, declare), 12, MINT);
         perf.setPadding(0, dp(6), 0, dp(2));
         card.addView(perf);
 
@@ -415,6 +416,7 @@ public final class AiResultActivity extends AppCompatActivity implements ServerC
         if ("SHARP_DETECTIVE".equals(code)) return WIN_ACCENT;
         if ("POKER_FACE".equals(code)) return VIOLET;
         if ("IRON_DEFENSE".equals(code)) return MINT;
+        if ("FINISHER".equals(code)) return CORAL;
         return GOLD;
     }
 

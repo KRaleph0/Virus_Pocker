@@ -56,6 +56,7 @@ public final class MatchHistory {
             {"SHARP_DETECTIVE", "거짓말 탐지기"},
             {"POKER_FACE", "무결점 포커페이스"},
             {"IRON_DEFENSE", "철벽 방어"},
+            {"FINISHER", "결정타"},
     };
 
     /** 칭호 코드 또는 한글 칭호명에 대응하는 포인트 색상을 돌려준다. */
@@ -63,10 +64,11 @@ public final class MatchHistory {
         if ("SHARP_DETECTIVE".equals(codeOrTitle) || "거짓말 탐지기".equals(codeOrTitle)) return 0xFF4FC3F7;
         if ("POKER_FACE".equals(codeOrTitle) || "무결점 포커페이스".equals(codeOrTitle)) return 0xFFCE93D8;
         if ("IRON_DEFENSE".equals(codeOrTitle) || "철벽 방어".equals(codeOrTitle)) return 0xFF69F0AE;
+        if ("FINISHER".equals(codeOrTitle) || "결정타".equals(codeOrTitle)) return 0xFFFF7043;
         return 0xFFFFD54F;
     }
 
-    /** 계정 프로필 JSON에서 4종 대표 칭호의 누적 획득 횟수를 고정 순서로 파싱한다. */
+    /** 계정 프로필 JSON에서 5종 대표 칭호의 누적 획득 횟수를 고정 순서로 파싱한다. */
     public static List<AwardCount> parseAwards(JSONObject account) {
         java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
         java.util.Map<String, String> titles = new java.util.LinkedHashMap<>();
@@ -116,15 +118,29 @@ public final class MatchHistory {
         public final int bluffSuccesses;
         public final int challengeAttempts;
         public final int challengeHits;
+        public final int mindgameAttempts;
+        public final int mindgameSuccesses;
+        public final int declareAttempts;
+        public final int declareHits;
 
         public Participant(int seat, String nickname, boolean npc, String npcId, String npcTrait,
                            boolean leftBot, int handCount, Map<Virus, Integer> quarantine, List<String> awards) {
-            this(seat, nickname, npc, npcId, npcTrait, leftBot, handCount, quarantine, awards, 0, 0, 0, 0);
+            this(seat, nickname, npc, npcId, npcTrait, leftBot, handCount, quarantine, awards,
+                    0, 0, 0, 0, 0, 0, 0, 0);
         }
 
         public Participant(int seat, String nickname, boolean npc, String npcId, String npcTrait,
                            boolean leftBot, int handCount, Map<Virus, Integer> quarantine, List<String> awards,
                            int bluffAttempts, int bluffSuccesses, int challengeAttempts, int challengeHits) {
+            this(seat, nickname, npc, npcId, npcTrait, leftBot, handCount, quarantine, awards,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits,
+                    bluffAttempts, bluffSuccesses, challengeAttempts, challengeHits);
+        }
+
+        public Participant(int seat, String nickname, boolean npc, String npcId, String npcTrait,
+                           boolean leftBot, int handCount, Map<Virus, Integer> quarantine, List<String> awards,
+                           int bluffAttempts, int bluffSuccesses, int challengeAttempts, int challengeHits,
+                           int mindgameAttempts, int mindgameSuccesses, int declareAttempts, int declareHits) {
             this.seat = seat;
             this.nickname = nickname;
             this.npc = npc;
@@ -138,6 +154,10 @@ public final class MatchHistory {
             this.bluffSuccesses = Math.max(0, bluffSuccesses);
             this.challengeAttempts = Math.max(0, challengeAttempts);
             this.challengeHits = Math.max(0, challengeHits);
+            this.mindgameAttempts = Math.max(0, mindgameAttempts);
+            this.mindgameSuccesses = Math.max(0, mindgameSuccesses);
+            this.declareAttempts = Math.max(0, declareAttempts);
+            this.declareHits = Math.max(0, declareHits);
         }
 
         public int totalQuarantineCards() {
@@ -368,6 +388,14 @@ public final class MatchHistory {
             String npcId = optNullableString(p, "npc_id");
             String npcTrait = optNullableString(p, "npc_trait");
             boolean npc = "npc".equals(kind) || (npcId != null && !npcId.isEmpty());
+            int bluffAttempts = p.optInt("bluff_attempts", 0);
+            int bluffSuccesses = p.optInt("bluff_successes", 0);
+            int challengeAttempts = p.optInt("challenge_attempts", 0);
+            int challengeHits = p.optInt("challenge_hits", 0);
+            int mindgameAttempts = p.has("mindgame_attempts") ? p.optInt("mindgame_attempts", 0) : bluffAttempts;
+            int mindgameSuccesses = p.has("mindgame_successes") ? p.optInt("mindgame_successes", 0) : bluffSuccesses;
+            int declareAttempts = p.has("declare_attempts") ? p.optInt("declare_attempts", 0) : challengeAttempts;
+            int declareHits = p.has("declare_hits") ? p.optInt("declare_hits", 0) : challengeHits;
             out.add(new Participant(
                     p.optInt("seat", i),
                     p.optString("nickname", "플레이어"),
@@ -378,10 +406,14 @@ public final class MatchHistory {
                     p.optInt("hand_count", 0),
                     quarantine,
                     awards,
-                    p.optInt("bluff_attempts", 0),
-                    p.optInt("bluff_successes", 0),
-                    p.optInt("challenge_attempts", 0),
-                    p.optInt("challenge_hits", 0)
+                    bluffAttempts,
+                    bluffSuccesses,
+                    challengeAttempts,
+                    challengeHits,
+                    mindgameAttempts,
+                    mindgameSuccesses,
+                    declareAttempts,
+                    declareHits
             ));
         }
         return out;

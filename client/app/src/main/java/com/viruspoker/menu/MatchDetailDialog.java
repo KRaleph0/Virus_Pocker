@@ -347,9 +347,9 @@ final class MatchDetailDialog {
             alp.topMargin = dp(2);
             info.addView(awardTv, alp);
         }
-        if (p.bluffAttempts > 0 || p.challengeAttempts > 0) {
-            String statLine = "블러핑 " + p.bluffSuccesses + "/" + p.bluffAttempts
-                    + " · 간파 " + p.challengeHits + "/" + p.challengeAttempts;
+        if (p.mindgameAttempts > 0 || p.declareAttempts > 0) {
+            String statLine = "심리전 " + p.mindgameSuccesses + "/" + p.mindgameAttempts
+                    + " · 판정 " + p.declareHits + "/" + p.declareAttempts;
             TextView statTv = text(statLine, 9f, 0xFF90A4AE, false);
             statTv.setMaxLines(1);
             statTv.setEllipsize(TextUtils.TruncateAt.END);
