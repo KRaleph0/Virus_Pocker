@@ -950,7 +950,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             }
             @Override public boolean overlayShowing() { return overlay.isShowing(); }
             @Override public View exploitCard() { return exploitCard; }
-            @Override public void finishTutorial() { showTutorialDone(); }
+            @Override public void finishTutorial() { showTutorialDone(false); }
         }, coach);
         overlay.setOnHidden(() -> tutorial.refresh());
 
@@ -988,7 +988,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         coach.hide();
         tutorial = null;  // 남은 화면 갱신이 대본을 다시 부르지 않게
         overlay.setOnHidden(null);
-        showTutorialDone();
+        showTutorialDone(true);
     }
 
     private void startTutorial() {
@@ -999,9 +999,14 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         client.start();
     }
 
-    private void showTutorialDone() {
-        overlay.show(GameOverlay.Banner.GREEN, "튜토리얼 완료", null,
-                "튜토리얼 프로토콜을 완료했습니다. 혼자 하기에서 실전 시뮬레이션을 진행해 보십시오.", false,
+    /** skipped: 건너뛰기로 끝냈으면 "완료" 대신 건너뛴 것으로 안내한다. */
+    private void showTutorialDone(boolean skipped) {
+        overlay.show(skipped ? GameOverlay.Banner.NONE : GameOverlay.Banner.GREEN,
+                skipped ? null : "튜토리얼 완료",
+                skipped ? "튜토리얼을 건너뛰었습니다" : null,
+                skipped
+                        ? "튜토리얼은 메인 화면에서 언제든 다시 볼 수 있습니다. 혼자 하기에서 바로 연습해 보십시오."
+                        : "튜토리얼 프로토콜을 완료했습니다. 혼자 하기에서 실전 시뮬레이션을 진행해 보십시오.", false,
                 new GameOverlay.Choice("혼자 하기", PixelUi.Tone.BLUE, () -> {
                     startActivity(new Intent(this, com.viruspoker.menu.SoloRoomActivity.class));
                     finish();
