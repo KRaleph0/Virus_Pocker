@@ -157,13 +157,17 @@ class AiActionNotice:
 
 @dataclass
 class AiSeatStats:
-    """판 종료 시 제공되는 AI 좌석별 플레이 통계 (명세 9.2)."""
+    """판 종료 시 제공되는 좌석별 플레이 통계 (사람·NPC 공통)."""
     calls: int = 0
     total_latency_ms: int = 0
     bluff_attempts: int = 0
     bluff_successes: int = 0
     challenge_attempts: int = 0
     challenge_hits: int = 0
+    mindgame_attempts: int = 0
+    mindgame_successes: int = 0
+    declare_attempts: int = 0
+    declare_hits: int = 0
     awards: list[dict[str, str]] = field(default_factory=list)
 
     @property
@@ -187,18 +191,32 @@ class AiSeatStats:
             "bluff_successes": self.bluff_successes,
             "challenge_attempts": self.challenge_attempts,
             "challenge_hits": self.challenge_hits,
+            "mindgame_attempts": self.mindgame_attempts,
+            "mindgame_successes": self.mindgame_successes,
+            "declare_attempts": self.declare_attempts,
+            "declare_hits": self.declare_hits,
             "awards": list(self.awards),
         }
 
 
 def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """판 종료 시 좌석별 통계를 비교해 AI 하이라이트 칭호 배지를 산출하고 각 항목의 awards에도 기록한다."""
+    """판 종료 시 전 좌석(사람·NPC 동등) 통계를 비교해 5종 칭호 배지를 산출하고 각 항목의 awards에도 기록한다."""
     for entry in seat_stats:
         entry.setdefault("awards", [])
 
     awards_out: list[dict[str, Any]] = []
     if not seat_stats:
         return awards_out
+
+    def _mg_pair(entry: dict[str, Any]) -> tuple[int, int, bool]:
+        if "mindgame_attempts" in entry or "mindgame_successes" in entry:
+            return int(entry.get("mindgame_successes", 0)), int(entry.get("mindgame_attempts", 0)), True
+        return int(entry.get("bluff_successes", 0)), int(entry.get("bluff_attempts", 0)), False
+
+    def _dec_pair(entry: dict[str, Any]) -> tuple[int, int, bool]:
+        if "declare_attempts" in entry or "declare_hits" in entry:
+            return int(entry.get("declare_hits", 0)), int(entry.get("declare_attempts", 0)), True
+        return int(entry.get("challenge_hits", 0)), int(entry.get("challenge_attempts", 0)), False
 
     def _grant(entry: dict[str, Any], code: str, title: str, detail: str) -> None:
         badge = {"code": code, "title": title, "detail": detail}
@@ -207,7 +225,8 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
         awards_out.append(
             {
                 "seat": entry.get("seat"),
-                "ai_id": entry.get("ai_id"),
+                "kind": entry.get("kind") or ("npc" if entry.get("ai_id") else "human"),
+                "ai_id": entry.get("ai_id") or "",
                 "nickname": entry.get("nickname"),
                 "code": code,
                 "title": title,
@@ -215,40 +234,55 @@ def compute_post_game_awards(seat_stats: list[dict[str, Any]]) -> list[dict[str,
             }
         )
 
-    # 1. 오늘의 사기꾼 (BEST_BLUFFER): 블러핑 성공 횟수 최다 (최소 1회 이상)
-    bluff_candidates = [e for e in seat_stats if int(e.get("bluff_successes", 0)) >= 1]
+    # 1. 오늘의 사기꾼 (BEST_BLUFFER): 심리전(블러핑+역심리전) 성공 횟수 최다 (최소 1회 이상)
+    bluff_candidates = [e for e in seat_stats if _mg_pair(e)[0] >= 1]
     if bluff_candidates:
         best_bluffer = max(
             bluff_candidates,
             key=lambda e: (
-                int(e.get("bluff_successes", 0)),
-                int(e.get("bluff_successes", 0)) / max(1, int(e.get("bluff_attempts", 1))),
+                _mg_pair(e)[0],
+                _mg_pair(e)[0] / max(1, _mg_pair(e)[1]),
             ),
         )
-        succ = int(best_bluffer.get("bluff_successes", 0))
-        att = int(best_bluffer.get("bluff_attempts", succ))
-        _grant(best_bluffer, "BEST_BLUFFER", "오늘의 사기꾼", f"블러핑 성공 {succ}/{att}회")
+        succ, att, uses_mg = _mg_pair(best_bluffer)
+        label = "심리전 성공" if uses_mg else "블러핑 성공"
+        _grant(best_bluffer, "BEST_BLUFFER", "오늘의 사기꾼", f"{label} {succ}/{max(succ, att)}회")
 
-    # 2. 거짓말 탐지기 (SHARP_DETECTIVE): 의심 적중 횟수 최다 (최소 1회 이상)
-    detective_candidates = [e for e in seat_stats if int(e.get("challenge_hits", 0)) >= 1]
+    # 2. 거짓말 탐지기 (SHARP_DETECTIVE): 판정(진짜+가짜 통합) 적중 횟수 최다 (최소 1회 이상)
+    detective_candidates = [e for e in seat_stats if _dec_pair(e)[0] >= 1]
     if detective_candidates:
         best_detective = max(
             detective_candidates,
             key=lambda e: (
-                int(e.get("challenge_hits", 0)),
-                int(e.get("challenge_hits", 0)) / max(1, int(e.get("challenge_attempts", 1))),
+                _dec_pair(e)[0],
+                _dec_pair(e)[0] / max(1, _dec_pair(e)[1]),
             ),
         )
-        hits = int(best_detective.get("challenge_hits", 0))
-        att = int(best_detective.get("challenge_attempts", hits))
-        _grant(best_detective, "SHARP_DETECTIVE", "거짓말 탐지기", f"거짓말 간파 {hits}/{att}회")
+        hits, att, uses_dec = _dec_pair(best_detective)
+        label = "판정 적중" if uses_dec else "거짓말 간파"
+        _grant(best_detective, "SHARP_DETECTIVE", "거짓말 탐지기", f"{label} {hits}/{max(hits, att)}회")
 
-    # 3. 무결점 포커페이스 (POKER_FACE): 블러핑 시도 2회 이상 & 성공률 100%
+    # 3. 무결점 포커페이스 (POKER_FACE): 심리전 시도 2회 이상 & 성공률 100%
     for entry in seat_stats:
-        att = int(entry.get("bluff_attempts", 0))
-        succ = int(entry.get("bluff_successes", 0))
+        succ, att, uses_mg = _mg_pair(entry)
         if att >= 2 and succ == att:
-            _grant(entry, "POKER_FACE", "무결점 포커페이스", f"블러핑 {succ}전 전승")
+            label = "심리전" if uses_mg else "블러핑"
+            _grant(entry, "POKER_FACE", "무결점 포커페이스", f"{label} {succ}전 전승")
+
+    # 4. 철벽 방어 (IRON_DEFENSE): 판에서 격리된 카드가 1장 이상 나온 뒤, 패배하지 않고 격리소 0장 완주
+    if any(int(e.get("quarantine_count", 0)) > 0 for e in seat_stats):
+        for entry in seat_stats:
+            if "quarantine_count" not in entry:
+                continue
+            if int(entry.get("quarantine_count", 0)) == 0 and not bool(entry.get("loser", False)):
+                _grant(entry, "IRON_DEFENSE", "철벽 방어", "격리소 0장 무감염 생존")
+
+    # 5. 결정타 (FINISHER): 정상 결판에서 패배자에게 마지막 치명 카드를 먹여 게임을 끝낸 참가자
+    for entry in seat_stats:
+        if bool(entry.get("finisher", False)) and not bool(entry.get("loser", False)):
+            victim = str(entry.get("finisher_victim") or "").strip()
+            detail = f"{victim} 탈락 마무리" if victim else "결정적 마무리 일격"
+            _grant(entry, "FINISHER", "결정타", detail)
 
     return awards_out
 

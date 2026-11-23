@@ -150,7 +150,7 @@ class NullHooks:
 
 @dataclass
 class _RoomGameTracker:
-    """판 진행 중 AI 통계(블러핑/의심), NPC 대국 상태, 최근 판단 근거를 추적한다."""
+    """판 진행 중 전 좌석 통계(심리전/판정/막타), NPC 대국 상태, 최근 판단 근거를 추적한다."""
     game_id: str
     reveal: bool = True
     ai_reasons: dict[int, str] = field(default_factory=dict)
@@ -159,6 +159,7 @@ class _RoomGameTracker:
     stats: dict[int, Any] = field(default_factory=dict)       # seat_idx -> AiSeatStats
     npc_states: dict[int, Any] = field(default_factory=dict)  # seat_idx -> NpcGameState
     active_claim: tuple[int, bool] | None = None              # (sender_seat, is_bluff)
+    finisher_seat: int | None = None                          # 정상 결판 시 마지막 치명타를 가한 좌석
 
 
 def _sanitize_error_message(message: str, *secrets_to_redact: str | None) -> str:
@@ -1414,11 +1415,12 @@ class AiLobbyHooks(NullHooks):
         num_players = len(room.seats)
 
         for idx, sid in enumerate(room.seats):
+            # 사람·NPC 구분 없이 전 좌석의 블러핑·의심 통계를 동등하게 집계한다.
+            tracker.stats[idx] = AiSeatStats()
             ai_seat = by_sid.get(sid)
             if ai_seat is None:
                 continue
             ai_seat.status = AiSeatStatus.READY
-            tracker.stats[idx] = AiSeatStats()
             npc_state = init_npc_game_state(
                 npc_id=ai_seat.npc_id,
                 seat=idx,
@@ -1711,33 +1713,79 @@ class AiLobbyHooks(NullHooks):
             if kind in ("play", "pass"):
                 is_bluff = bool(ctx.get("is_bluff"))
                 st_stat = tracker.stats.get(seat)
-                if st_stat is not None and is_bluff:
-                    st_stat.bluff_attempts += 1
+                if st_stat is not None:
+                    if is_bluff:
+                        st_stat.bluff_attempts += 1
+                    if not firewall:
+                        st_stat.mindgame_attempts += 1
                 tracker.active_claim = None if firewall else (seat, is_bluff)
             elif kind == "peek":
                 sender = int(ctx.get("sender", -1))
                 is_bluff = bool(ctx.get("is_bluff"))
-                if is_bluff and sender in tracker.stats:
-                    tracker.stats[sender].bluff_successes += 1
-                    remember_highlight(sender, "상대의 넘기기를 유도한 블러핑")
+                if sender in tracker.stats:
+                    tracker.stats[sender].mindgame_successes += 1
+                    if is_bluff:
+                        tracker.stats[sender].bluff_successes += 1
+                        remember_highlight(sender, "상대의 넘기기를 유도한 블러핑")
                 tracker.active_claim = None
             elif kind == "declare":
                 sender = int(ctx.get("sender", -1))
                 is_bluff = bool(ctx.get("is_bluff"))
                 says_true = bool(ctx.get("says_true"))
+                correct = (not is_bluff and says_true) or (is_bluff and not says_true)
                 tracker.active_claim = None
+                if seat in tracker.stats:
+                    tracker.stats[seat].declare_attempts += 1
+                    if correct:
+                        tracker.stats[seat].declare_hits += 1
+                if not correct and sender in tracker.stats:
+                    # 거짓 블러핑(상대가 진짜 오판) + 진실 역심리전(상대가 가짜 오판) 모두 심리전 성공으로 집계
+                    tracker.stats[sender].mindgame_successes += 1
                 if says_true:
                     # 상대가 내 블러핑을 진실로 믿어 넘어가면 블러핑 성공
                     if is_bluff and sender in tracker.stats:
                         tracker.stats[sender].bluff_successes += 1
                         remember_highlight(sender, "상대를 속인 블러핑")
                 else:
-                    # 의심(challenge) 시도 및 적중 집계
+                    # 의심(challenge) 시도 및 적중 집계 (하위 호환)
                     if seat in tracker.stats:
                         tracker.stats[seat].challenge_attempts += 1
                         if is_bluff:
                             tracker.stats[seat].challenge_hits += 1
                             remember_highlight(seat, "거짓말을 간파한 의심")
+
+        # 정상 결판 시 패배자에게 마지막 치명 카드를 먹인 결정타 좌석 기록 (항복 제외)
+        if tracker is not None:
+            go_ev = next((e for e in events if e.kind == "GAME_OVER"), None)
+            if go_ev is not None:
+                loser_seat = go_ev.data.get("loser")
+                reason = str(go_ev.data.get("reason") or "")
+                finisher: int | None = None
+                if reason != "SURRENDER" and isinstance(loser_seat, int):
+                    hf_ev = next((e for e in events if e.kind == "HOTFIX_MOVED"), None)
+                    if hf_ev is not None:
+                        hf_sender = hf_ev.data.get("sender")
+                        if (
+                            hf_ev.data.get("receiver") == loser_seat
+                            and isinstance(hf_sender, int)
+                            and hf_sender != loser_seat
+                        ):
+                            finisher = hf_sender
+                    elif isinstance(ctx, dict) and ctx.get("kind") == "declare":
+                        sender = ctx.get("sender")
+                        if loser_seat == seat and isinstance(sender, int) and sender != loser_seat:
+                            finisher = sender
+                        elif loser_seat == sender and seat != loser_seat:
+                            finisher = seat
+                    elif reason == "NO_CARDS" and any(
+                        e.kind == "EXPLOIT_USED"
+                        and isinstance(e.data.get("exploit"), dict)
+                        and e.data["exploit"].get("kind") == "FORCE_QUIT"
+                        for e in events
+                    ):
+                        if seat != loser_seat:
+                            finisher = seat
+                tracker.finisher_seat = finisher
 
         # 행동 메시지에 포함된 preset_id 대사 이벤트 부착
         preset_id = msg.get("preset_id")
@@ -1939,6 +1987,7 @@ class AiLobbyHooks(NullHooks):
         ai_seats = self._room_ai_seats.get(room.code, [])
         by_sid = {st.session_id: st for st in ai_seats}
 
+        player_stats_list: list[dict[str, Any]] = []
         ai_stats_list: list[dict[str, Any]] = []
         owner_usage_items: dict[str, list[dict[str, Any]]] = {}
 
@@ -1946,11 +1995,24 @@ class AiLobbyHooks(NullHooks):
         cred_total_calls: dict[str, int] = {}
         seat_merged_stats: dict[int, AiSeatStats] = {}
 
+        finisher_seat = tracker.finisher_seat if tracker is not None else None
+        loser_name = room.seat_names[game.loser] if 0 <= game.loser < len(room.seat_names) else ""
+
         for idx, sid in enumerate(room.seats):
             ai_seat = by_sid.get(sid)
-            if ai_seat is None:
-                continue
             tracked = tracker.stats.get(idx) if tracker is not None else None
+            if ai_seat is None:
+                seat_merged_stats[idx] = AiSeatStats(
+                    bluff_attempts=tracked.bluff_attempts if tracked is not None else 0,
+                    bluff_successes=tracked.bluff_successes if tracked is not None else 0,
+                    challenge_attempts=tracked.challenge_attempts if tracked is not None else 0,
+                    challenge_hits=tracked.challenge_hits if tracked is not None else 0,
+                    mindgame_attempts=tracked.mindgame_attempts if tracked is not None else 0,
+                    mindgame_successes=tracked.mindgame_successes if tracked is not None else 0,
+                    declare_attempts=tracked.declare_attempts if tracked is not None else 0,
+                    declare_hits=tracked.declare_hits if tracked is not None else 0,
+                )
+                continue
             runner_st = self.runner.get_stats(sid) if self.runner is not None else None
             use_runner_calls = runner_st is not None and runner_st.calls > 0
 
@@ -1965,6 +2027,10 @@ class AiLobbyHooks(NullHooks):
                 bluff_successes=tracked.bluff_successes if tracked is not None else 0,
                 challenge_attempts=tracked.challenge_attempts if tracked is not None else 0,
                 challenge_hits=tracked.challenge_hits if tracked is not None else 0,
+                mindgame_attempts=tracked.mindgame_attempts if tracked is not None else 0,
+                mindgame_successes=tracked.mindgame_successes if tracked is not None else 0,
+                declare_attempts=tracked.declare_attempts if tracked is not None else 0,
+                declare_hits=tracked.declare_hits if tracked is not None else 0,
             )
             seat_merged_stats[idx] = merged
             cred_total_calls[ai_seat.credential_id] = (
@@ -1972,11 +2038,53 @@ class AiLobbyHooks(NullHooks):
             )
 
         for idx, sid in enumerate(room.seats):
+            player = game.players[idx]
+            quarantine: dict[str, int] = {}
+            for card in player.quarantine:
+                key = card.virus.value
+                quarantine[key] = quarantine.get(key, 0) + 1
+            quarantine_count = len(player.quarantine)
+            hand_count = len(player.hand)
+            is_loser = idx == game.loser
+            is_finisher = finisher_seat is not None and idx == finisher_seat and not is_loser
+            merged = seat_merged_stats[idx]
+
             ai_seat = by_sid.get(sid)
             if ai_seat is None:
+                human_dict = {
+                    "seat": idx,
+                    "kind": "human",
+                    "ai_id": "",
+                    "nickname": room.seat_names[idx],
+                    "left_bot": idx in room.bots,
+                    "loser": is_loser,
+                    "finisher": is_finisher,
+                    "finisher_victim": loser_name if is_finisher else "",
+                    "hand_count": hand_count,
+                    "quarantine_count": quarantine_count,
+                    "quarantine": quarantine,
+                    "bluff_attempts": merged.bluff_attempts,
+                    "bluff_successes": merged.bluff_successes,
+                    "challenge_attempts": merged.challenge_attempts,
+                    "challenge_hits": merged.challenge_hits,
+                    "mindgame_attempts": merged.mindgame_attempts,
+                    "mindgame_successes": merged.mindgame_successes,
+                    "declare_attempts": merged.declare_attempts,
+                    "declare_hits": merged.declare_hits,
+                    "awards": [],
+                }
+                player_stats_list.append(human_dict)
                 continue
-            merged = seat_merged_stats[idx]
+
             stat_dict = merged.to_dict(idx, ai_seat)
+            stat_dict["kind"] = "npc"
+            stat_dict["left_bot"] = idx in room.bots
+            stat_dict["loser"] = is_loser
+            stat_dict["finisher"] = is_finisher
+            stat_dict["finisher_victim"] = loser_name if is_finisher else ""
+            stat_dict["hand_count"] = hand_count
+            stat_dict["quarantine_count"] = quarantine_count
+            stat_dict["quarantine"] = quarantine
             stat_dict["model_key"] = ai_seat.model_key
             stat_dict["icon_key"] = ai_seat.icon_key
             # 실제 성공 장면을 우선하고, 없으면 마지막 속마음임을 명시한다. 종료 응답에만 공개한다.
@@ -1986,6 +2094,7 @@ class AiLobbyHooks(NullHooks):
             if highlight:
                 stat_dict["highlight_reason"] = highlight["reason"]
                 stat_dict["highlight_label"] = highlight["label"]
+            player_stats_list.append(stat_dict)
             ai_stats_list.append(stat_dict)
 
             g_usage = self.usage.get_game_usage(ai_seat.credential_id, game_id)
@@ -2015,9 +2124,11 @@ class AiLobbyHooks(NullHooks):
                 }
             )
 
-        awards = compute_post_game_awards(ai_stats_list)
+        awards = compute_post_game_awards(player_stats_list)
         if room.last_result is not None:
             room.last_result["result_id"] = result_id
+            room.last_result["player_stats"] = player_stats_list
+            room.last_result["awards"] = awards
             room.last_result["ai_stats"] = ai_stats_list
             room.last_result["ai_awards"] = awards
 

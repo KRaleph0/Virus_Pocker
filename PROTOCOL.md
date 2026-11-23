@@ -237,8 +237,10 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
   - 오프라인 로그아웃은 앱에서 계정·자리 복귀 토큰과 화면 캐시를 즉시 비운다. 폐기할 로그인 토큰만 암호화하여 다음 `hello.logout_token`에 싣고 `logout_ack: true` 확인 후 삭제한다. 네트워크 단절 중에는 서버에 즉시 전달할 수 없으므로 연결 복구 시 처리한다.
   - `ai_requires_account: true`인 서버에서는 게스트의 AI 지갑 열기를 거부한다. 게스트 게임·관전·공개 모델 목록은 유지한다. 같은 서버의 같은 계정은 여러 기기에서 지갑 목록을 공유한다.
   - 서버에 `VP_GOOGLE_CLIENT_ID`가 없으면 구글 로그인은 `error`로 거부된다 (게스트는 그대로 가능).
-- **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}}`
-- **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별). 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 기록하지 않는다.
+- **프로필** (`welcome.account`, `profile`): `{"guest": false, "nickname", "games", "losses", "loss_reasons": {"SAME_VIRUS", "HIGHLANDER", "NO_CARDS"}, "recent_matches": [...]}`
+  - `recent_matches` *(최신순 최대 5건, 구버전 서버에서는 생략 가능)*: 각 원소는 `{"match_id", "played_at", "duration_s", "room_name", "num_players", "turns", "exploits", "my_seat", "won", "loser_seat", "loss_reason", "participants"}`.
+  - `participants`: 각 좌석의 `{"seat", "nickname", "kind" ("human"|"npc"), "npc_id", "npc_trait", "left_bot", "hand_count", "quarantine": {<Virus>: 장수}, "awards": [<칭호 제목>]}` 스냅샷 (이메일·계정 ID 미포함).
+- **전적**: 판이 끝나면 로그인한 참가자 전원 `games +1`, 진 사람 `losses +1`(사유별), 그리고 참가한 로그인 계정마다 최근 5판 상세 전적을 저장한다. 중간에 나가 AI가 대신 둔 자리도 그 사람 판으로 센다. 게스트·AI 좌석은 계정 전적으로 기록하지 않는다.
 
 | 서버 환경 변수 | 설명 |
 |---|---|
@@ -280,8 +282,11 @@ start_game → room(PLAYING) + game_event… + game_state (좌석별) + spectato
 | `room.reveal_to_spectators` | 방 전원 | `bool` — 하위 호환용 필드(블록 11부터 항상 `true`, 모든 관전은 전체 공개로 동작) |
 | `room.estimated_wait_s` | 방 전원 | 같은 자격 증명·키를 공유하는 AI 수와 순차 호출 대기 기반 1수당 예상 대기 시간(초) |
 | `room.last_result.ai` | 방 전원 | 패배한 좌석이 AI 참가자인지 여부 (`bool`) |
-| `room.last_result.ai_stats` | 방 전원 | 판 종료 시 NPC 좌석별 통계: `[{seat, ai_id, nickname, npc_id, npc_trait, model_label, reasoning, persona, persona_label, calls, avg_latency_ms, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, awards}]` |
-| `room.last_result.ai_awards` | 방 전원 | 판 종료 하이라이트 칭호 배지 목록 (`BEST_BLUFFER`[오늘의 사기꾼], `SHARP_DETECTIVE`[거짓말 탐지기], `POKER_FACE`[무결점 포커페이스] — 블록 6에서 `SPEED_DEMON` 제거 및 명칭 반영) |
+| `room.last_result.player_stats` | 방 전원 | 판 종료 시 전 참가자(사람·NPC 동등) 좌석별 통계: `[{seat, kind("human"/"npc"), ai_id, nickname, left_bot, loser, hand_count, quarantine_count, quarantine, bluff_attempts, bluff_successes, challenge_attempts, challenge_hits, mindgame_attempts, mindgame_successes, declare_attempts, declare_hits, finisher, awards, npc_id?, npc_trait?}]` |
+| `room.last_result.awards` | 방 전원 | 판 종료 전 참가자(사람·NPC 동등) 5종 칭호 배지 목록 (`BEST_BLUFFER`[오늘의 사기꾼], `SHARP_DETECTIVE`[거짓말 탐지기], `POKER_FACE`[무결점 포커페이스], `IRON_DEFENSE`[철벽 방어], `FINISHER`[결정타]) |
+| `room.last_result.ai_stats` | 방 전원 | 하위 호환용 NPC 좌석별 통계 부분집합 (`player_stats` 중 NPC 항목) |
+| `room.last_result.ai_awards` | 방 전원 | 하위 호환용 칭호 배지 목록 (`awards`와 동일) |
+| `welcome.account.awards`, `profile.awards` | 본인 | 로그인 계정이 누적 획득한 칭호별 횟수 목록: `[{code, title, count}]` |
 | `room.last_result.result_id` | 방 전원 | 종료된 판의 식별 문자열. 같은 판의 `ai_usage.result_id`와 일치하며 새 판마다 달라짐 |
 | `room.last_result.ai_stats[].model_key`, `icon_key` | 방 전원 | 종료 당시의 모델·브랜드 식별값. 현재 대기실 설정과 별개로 보관 |
 | `room.last_result.ai_stats[].highlight_reason`, `highlight_label` | 방 전원 | 선택적 대표 속마음(판단 근거)과 장면 설명. 블러핑 성공·가짜 선언 적중을 우선하며 없으면 `마지막 속마음`(블록 6 반영). 판 종료 후에만 공개, 한 줄 최대 240자, 근거 없는 대리 행동은 이전 근거 재사용 안 함 |
