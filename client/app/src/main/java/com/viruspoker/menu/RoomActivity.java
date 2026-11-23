@@ -495,6 +495,7 @@ public class RoomActivity extends AppCompatActivity implements ServerConnection.
             if (aiRoom.canAdd() && conn.state() == ServerConnection.State.CONNECTED) empty.setOnClickListener(v -> openAiSheet(null));
             seatGrid.addView(empty);
         }
+        MenuUi.fitSeatRow(findViewById(R.id.seatScroll), seatGrid);  // 6칸이 잘리지 않게 (요청서 025)
     }
 
     private String spectatorNames() {

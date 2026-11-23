@@ -217,6 +217,7 @@ public class SoloRoomActivity extends AppCompatActivity implements ServerConnect
             });
             seatRow.addView(card);
         }
+        MenuUi.fitSeatRow(findViewById(R.id.seatScroll), seatRow);  // 6칸이 잘리지 않게
     }
 
     private void say(String text) {
