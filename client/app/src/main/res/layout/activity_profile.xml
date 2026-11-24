@@ -145,7 +145,7 @@
                         android:layout_height="33dp"
                         android:layout_weight="1"
                         android:hint="1~12자"
-                        android:imeOptions="actionDone"
+                        android:imeOptions="actionDone|flagNoExtractUi|flagNoFullscreen"
                         android:inputType="text"
                         android:maxLength="12"
                         android:paddingStart="8dp"
