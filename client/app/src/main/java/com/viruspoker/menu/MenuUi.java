@@ -97,7 +97,8 @@ public final class MenuUi {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         int vPad = dp(c, portraitRes != 0 ? 6 : 8);
-        card.setPadding(dp(c, 8), vPad, dp(c, 8), vPad);
+        int hPad = dp(c, 5);
+        card.setPadding(hPad, vPad, hPad, vPad);
         card.setAlpha(alpha);
         if (!PixelUi.apply(card, PixelUi.seat(c.getResources(), tone))) card.setBackgroundColor(0xE61E2A33);
 
@@ -111,7 +112,9 @@ public final class MenuUi {
             card.addView(portrait, plp);
         }
 
-        TextView n = cardText(c, name, portraitRes != 0 ? 14 : 15, 0xFFFFFFFF);
+        float nameSp = portraitRes != 0 ? 14f : 15f;
+        TextView n = cardText(c, name, nameSp, 0xFFFFFFFF);
+        n.setTag(nameSp);
         PixelUi.boldText(n);
         n.setMaxLines(1);
         n.setEllipsize(TextUtils.TruncateAt.END);
@@ -126,7 +129,9 @@ public final class MenuUi {
         }
 
         if (!TextUtils.isEmpty(tag)) {
-            TextView t = cardText(c, tag, portraitRes != 0 ? 11 : 12, tagColor);
+            float tagSp = portraitRes != 0 ? 11f : 12f;
+            TextView t = cardText(c, tag, tagSp, tagColor);
+            t.setTag(tagSp);
             t.setMaxLines(1);
             t.setEllipsize(TextUtils.TruncateAt.END);
             t.setIncludeFontPadding(false);
@@ -136,7 +141,9 @@ public final class MenuUi {
             card.addView(t, tlp);
         }
         if (!TextUtils.isEmpty(status)) {
-            TextView s = cardText(c, status, portraitRes != 0 ? 11 : 12, statusColor);
+            float statusSp = portraitRes != 0 ? 11f : 12f;
+            TextView s = cardText(c, status, statusSp, statusColor);
+            s.setTag(statusSp);
             s.setMaxLines(1);
             s.setEllipsize(TextUtils.TruncateAt.END);
             s.setIncludeFontPadding(false);
@@ -146,7 +153,7 @@ public final class MenuUi {
             card.addView(s, slp);
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 132), LinearLayout.LayoutParams.MATCH_PARENT);
-        lp.setMargins(dp(c, 4), 0, dp(c, 4), 0);
+        lp.setMargins(dp(c, 3), 0, dp(c, 3), 0);
         card.setLayoutParams(lp);
         return card;
     }
@@ -172,22 +179,61 @@ public final class MenuUi {
         });
     }
 
-    /** 좌석 카드 폭을 맞춘다. 하나라도 바꿨으면 true. */
+    /** 좌석 카드 폭과 내부 글자 크기를 줄 너비에 맞춘다. 하나라도 바꿨으면 true. */
     private static boolean applySeatWidth(android.view.View scroll, LinearLayout row) {
         int n = row.getChildCount();
         int avail = scroll.getWidth() - scroll.getPaddingLeft() - scroll.getPaddingRight();
         if (n == 0 || avail <= 0) return false;
         boolean changed = false;
         Context c = row.getContext();
-        int margin = dp(c, 4);
+        int margin = dp(c, 3);
         int w = Math.min(dp(c, 132), avail / n - margin * 2);
         for (int i = 0; i < n; i++) {
             android.view.View card = row.getChildAt(i);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) card.getLayoutParams();
-            if (lp.width == w) continue;
-            lp.width = w;
-            card.setLayoutParams(lp);
-            changed = true;
+            if (lp.width != w) {
+                lp.width = w;
+                card.setLayoutParams(lp);
+                changed = true;
+            }
+            if (card instanceof LinearLayout && fitSeatCardTexts((LinearLayout) card, w)) {
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** 크게(1.15x) 배율 등으로 카드 폭이 좁아졌을 때 '+ NPC 추가'·성향·상태 문구가 말줄임되지 않게 자동 축소한다. */
+    private static boolean fitSeatCardTexts(LinearLayout card, int cardWidthPx) {
+        Context c = card.getContext();
+        int innerW = cardWidthPx - card.getPaddingLeft() - card.getPaddingRight() - dp(c, 2);
+        if (innerW <= 0) return false;
+        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        boolean changed = false;
+        for (int i = 0; i < card.getChildCount(); i++) {
+            View child = card.getChildAt(i);
+            if (!(child instanceof TextView)) continue;
+            Object tag = child.getTag();
+            if (!(tag instanceof Float)) continue;
+            TextView tv = (TextView) child;
+            CharSequence text = tv.getText();
+            if (TextUtils.isEmpty(text)) continue;
+            float baseSp = (Float) tag;
+            float basePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, baseSp, dm);
+            float prevPx = tv.getTextSize();
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, basePx);
+            float measured = tv.getPaint().measureText(text.toString());
+            float targetPx = basePx;
+            if (measured > innerW) {
+                float minPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Math.min(baseSp, 9.5f), dm);
+                targetPx = Math.max(minPx, basePx * (innerW / measured) * 0.98f);
+            }
+            if (Math.abs(targetPx - basePx) > 0.25f) {
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetPx);
+            }
+            if (Math.abs(targetPx - prevPx) > 0.25f) {
+                changed = true;
+            }
         }
         return changed;
     }
