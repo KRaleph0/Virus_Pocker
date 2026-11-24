@@ -141,7 +141,7 @@
                     style="@style/MenuInput"
                     android:layout_width="200dp"
                     android:hint="닉네임 (1~12자)"
-                    android:imeOptions="actionDone"
+                    android:imeOptions="actionDone|flagNoExtractUi|flagNoFullscreen"
                     android:inputType="text"
                     android:maxLength="12" />
 

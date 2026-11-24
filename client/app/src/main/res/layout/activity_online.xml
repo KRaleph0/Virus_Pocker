@@ -128,7 +128,7 @@
                         style="@style/MenuInput"
                         android:layout_width="220dp"
                         android:hint="방 코드 6자리 (예: K7M2QX)"
-                        android:imeOptions="actionGo"
+                        android:imeOptions="actionGo|flagNoExtractUi|flagNoFullscreen"
                         android:inputType="textCapCharacters|textNoSuggestions"
                         android:maxLength="6" />
 

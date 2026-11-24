@@ -2,6 +2,8 @@ package com.viruspoker.ai.settings;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import com.viruspoker.BuildConfig;
 import android.graphics.Color;
@@ -18,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
@@ -139,7 +142,9 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         insetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, insets) -> {
             Insets cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(cut.left, cut.top, cut.right, cut.bottom);
+            // 키보드가 뜨면 그 높이만큼 아래를 비워 화면을 줄인다 (입력칸이 키보드 뒤로 숨지 않게)
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            v.setPadding(cut.left, cut.top, cut.right, Math.max(cut.bottom, ime.bottom));
             return insets;
         });
     }
@@ -397,7 +402,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         secretRow.setOrientation(LinearLayout.HORIZONTAL);
         secretRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        secretInput = new EditText(this);
+        secretInput = noFullscreenKeyboard(new EditText(this));
         secretInput.setHint("API 키 입력 (AQ.…, AIza…, sk-…) 또는 JSON 선택");
         secretInput.setHintTextColor(COLOR_TEXT_DIM);
         secretInput.setTextColor(COLOR_TEXT);
@@ -427,6 +432,15 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         inputLp.rightMargin = dp(6);
         secretRow.addView(secretInput, inputLp);
 
+        // 클립보드에서 키를 바로 붙여넣는 버튼 (입력칸을 길게 누르지 않아도 되게)
+        Button pasteBtn = makePixelButton("붙여넣기", PixelUi.Tone.TEAL);
+        pasteBtn.setOnClickListener(v -> pasteSecretFromClipboard());
+        LinearLayout.LayoutParams pasteLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        pasteLp.rightMargin = dp(6);
+        secretRow.addView(pasteBtn, pasteLp);
+
         Button fileBtn = makePixelButton("JSON 파일", PixelUi.Tone.PURPLE);
         fileBtn.setOnClickListener(v -> openVertexJsonFilePicker());
         secretRow.addView(fileBtn);
@@ -452,7 +466,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         metaLp.topMargin = dp(4);
         metaRow.setLayoutParams(metaLp);
 
-        aliasInput = new EditText(this);
+        aliasInput = noFullscreenKeyboard(new EditText(this));
         aliasInput.setHint("별칭 (선택, 예: 내 AI 키)");
         aliasInput.setHintTextColor(COLOR_TEXT_DIM);
         aliasInput.setTextColor(COLOR_TEXT);
@@ -469,7 +483,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         aliasLp.rightMargin = dp(6);
         metaRow.addView(aliasInput, aliasLp);
 
-        locationInput = new EditText(this);
+        locationInput = noFullscreenKeyboard(new EditText(this));
         locationInput.setHint("리전 (기본 global)");
         locationInput.setHintTextColor(COLOR_TEXT_DIM);
         locationInput.setTextColor(COLOR_TEXT);
@@ -542,6 +556,35 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
     }
 
     // ---- 파일 선택기 (Vertex AI 서비스 계정 JSON) ----
+
+    /**
+     * 가로 화면에서 키보드가 화면 전체를 덮는 전체 화면 입력 모드를 끈다.
+     * 키보드는 아래쪽에만 뜨고, 입력칸과 버튼이 그 위로 계속 보인다.
+     */
+    private static EditText noFullscreenKeyboard(EditText input) {
+        input.setImeOptions(input.getImeOptions()
+                | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        return input;
+    }
+
+    /** 클립보드의 글자를 키 입력칸에 넣는다. 입력칸 감시자가 공급자·모델 자동 감지를 이어서 처리한다. */
+    private void pasteSecretFromClipboard() {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        ClipData clip = cm != null ? cm.getPrimaryClip() : null;
+        CharSequence text = clip != null && clip.getItemCount() > 0
+                ? clip.getItemAt(0).coerceToText(this) : null;
+        String value = text != null ? text.toString().trim() : "";
+        if (value.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("붙여넣을 키가 없습니다")
+                    .setMessage("클립보드가 비어 있습니다. API 키를 먼저 복사한 뒤 다시 눌러 주세요.")
+                    .setPositiveButton("확인", null)
+                    .show();
+            return;
+        }
+        secretInput.setText(value);
+        secretInput.setSelection(secretInput.length());
+    }
 
     private void openVertexJsonFilePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -741,7 +784,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         );
         box.addView(guide);
 
-        final EditText modelIdInput = new EditText(this);
+        final EditText modelIdInput = noFullscreenKeyboard(new EditText(this));
         modelIdInput.setHint("모델 ID 입력 (예: gemini-4-hydrogen)");
         modelIdInput.setSingleLine(true);
         box.addView(modelIdInput);
@@ -775,7 +818,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
             box.addView(picker);
         }
 
-        final EditText locInput = new EditText(this);
+        final EditText locInput = noFullscreenKeyboard(new EditText(this));
         locInput.setHint("Vertex AI 리전 (기본 global, 선택)");
         locInput.setSingleLine(true);
         String currentLoc = cred.publicMeta.get("location");
@@ -806,7 +849,7 @@ public final class AiSettingsActivity extends AppCompatActivity implements AiSet
         int pad = dp(16);
         box.setPadding(pad, pad, pad, pad);
 
-        final EditText aliasEdit = new EditText(this);
+        final EditText aliasEdit = noFullscreenKeyboard(new EditText(this));
         aliasEdit.setHint("별칭 (최대 20자)");
         aliasEdit.setText(cred.alias);
         aliasEdit.setSingleLine(true);
