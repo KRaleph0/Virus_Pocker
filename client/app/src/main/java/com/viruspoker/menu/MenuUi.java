@@ -156,21 +156,40 @@ public final class MenuUi {
      * 넓은 화면에서는 원래 폭(132dp)을 넘지 않는다. 좌석을 다시 그린 뒤 부른다.
      */
     static void fitSeatRow(android.view.View scroll, LinearLayout row) {
-        scroll.post(() -> {
-            int n = row.getChildCount();
-            int avail = scroll.getWidth() - scroll.getPaddingLeft() - scroll.getPaddingRight();
-            if (n == 0 || avail <= 0) return;
-            Context c = row.getContext();
-            int margin = dp(c, 4);
-            int w = Math.min(dp(c, 132), avail / n - margin * 2);
-            for (int i = 0; i < n; i++) {
-                android.view.View card = row.getChildAt(i);
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) card.getLayoutParams();
-                if (lp.width == w) continue;
-                lp.width = w;
-                card.setLayoutParams(lp);
+        // 폭을 이미 알면 바로 맞춘다: 다음 프레임으로 미루면 넓은 카드로 한 번 그려졌다가 줄어들어 화면이 1프레임 뒤틀린다.
+        // 화면이 처음 열려 아직 폭이 0이면 첫 배치가 끝난 뒤, 그리기 직전에 맞추고 그 프레임은 건너뛴다.
+        if (scroll.getWidth() > 0) {
+            applySeatWidth(scroll, row);
+            return;
+        }
+        scroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (scroll.getWidth() <= 0) return true;
+                scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                return !applySeatWidth(scroll, row);  // 폭을 바꿨으면 이 프레임은 그리지 않고 다시 배치한다
             }
         });
+    }
+
+    /** 좌석 카드 폭을 맞춘다. 하나라도 바꿨으면 true. */
+    private static boolean applySeatWidth(android.view.View scroll, LinearLayout row) {
+        int n = row.getChildCount();
+        int avail = scroll.getWidth() - scroll.getPaddingLeft() - scroll.getPaddingRight();
+        if (n == 0 || avail <= 0) return false;
+        boolean changed = false;
+        Context c = row.getContext();
+        int margin = dp(c, 4);
+        int w = Math.min(dp(c, 132), avail / n - margin * 2);
+        for (int i = 0; i < n; i++) {
+            android.view.View card = row.getChildAt(i);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) card.getLayoutParams();
+            if (lp.width == w) continue;
+            lp.width = w;
+            card.setLayoutParams(lp);
+            changed = true;
+        }
+        return changed;
     }
 
     private static TextView cardText(Context c, String s, float sp, int color) {
