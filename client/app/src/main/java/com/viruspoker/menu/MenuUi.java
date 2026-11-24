@@ -151,6 +151,28 @@ public final class MenuUi {
         return card;
     }
 
+    /**
+     * 좌석 줄의 카드 폭을 줄 너비에 맞춘다: 6칸이 옆 스크롤 없이 한 화면에 다 보이게.
+     * 넓은 화면에서는 원래 폭(132dp)을 넘지 않는다. 좌석을 다시 그린 뒤 부른다.
+     */
+    static void fitSeatRow(android.view.View scroll, LinearLayout row) {
+        scroll.post(() -> {
+            int n = row.getChildCount();
+            int avail = scroll.getWidth() - scroll.getPaddingLeft() - scroll.getPaddingRight();
+            if (n == 0 || avail <= 0) return;
+            Context c = row.getContext();
+            int margin = dp(c, 4);
+            int w = Math.min(dp(c, 132), avail / n - margin * 2);
+            for (int i = 0; i < n; i++) {
+                android.view.View card = row.getChildAt(i);
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) card.getLayoutParams();
+                if (lp.width == w) continue;
+                lp.width = w;
+                card.setLayoutParams(lp);
+            }
+        });
+    }
+
     private static TextView cardText(Context c, String s, float sp, int color) {
         TextView tv = new TextView(c);
         tv.setText(s);

@@ -104,10 +104,11 @@ public final class CardCodexActivity extends AppCompatActivity implements Server
                 renderCards(false);
             }
         });
-        cardBody.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
+        // 카드 목록(4열)은 40%면 충분하다. 설명 칸을 넓혀야 줄바꿈이 줄어 패널 안에 다 들어간다 (요청서 025)
+        cardBody.addView(grid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.40f));
 
         View detail = buildDetail();
-        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.54f);
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.60f);
         detailLp.leftMargin = dp(8);
         cardBody.addView(detail, detailLp);
 
@@ -306,6 +307,9 @@ public final class CardCodexActivity extends AppCompatActivity implements Server
 
         detailScroll = new ScrollView(this);
         detailScroll.setVerticalScrollBarEnabled(false);
+        // 그래도 넘치는 긴 설명은 아래 끝을 흐리게: 글자 줄이 테두리에 잘린 것처럼 보이지 않고 "더 있다"로 읽힌다
+        detailScroll.setVerticalFadingEdgeEnabled(true);
+        detailScroll.setFadingEdgeLength(dp(18));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(10), 0, dp(2), 0);
@@ -336,7 +340,7 @@ public final class CardCodexActivity extends AppCompatActivity implements Server
         PixelUi.boldText(t);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
+        lp.topMargin = dp(8);
         col.addView(t, lp);
         return t;
     }

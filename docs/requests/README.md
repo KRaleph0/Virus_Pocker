@@ -32,3 +32,4 @@ AI 참가자 및 NPC 기능을 진행하면서 게임·로비·클라이언트 �
 | 022 | 블록 16 프로필 최근 5판 전적 카드 · 경기 상세 창 · 보조 화면 `UiScale` 고정 | semplicevita | semplicevita, KRaleph0 | 완료 |
 | 023 | 블록 17 판정 창 Z-순서 · 상태 문구 통일 · 게임 결산 통합 및 칭호 수집 | semplicevita | semplicevita, KRaleph0 | 완료 |
 | 024 | 블록 18 익스플로잇 카드 선택 창 개편 · 심리전/판정 지표 개선 및 결정타 칭호 | semplicevita | semplicevita, KRaleph0 | 완료 |
+| 025 | 카드 도감 설명 패널·대기실 좌석 줄 잘림 수정 (수정 완료 알림) | KRaleph0 | KRaleph0, semplicevita | 완료 (semplicevita 확인 대기) |

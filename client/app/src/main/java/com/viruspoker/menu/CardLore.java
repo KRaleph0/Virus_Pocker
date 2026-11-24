@@ -107,16 +107,16 @@ final class CardLore {
 
     /** 익스플로잇 사용 조건: 짧은 줄 여러 개. 카드별 조건이 먼저, 공통 조건이 뒤. */
     static String exploitNote(Exploit e) {
-        String common = "· 격리소 " + Exploit.DRAW_EVERY + "장마다 1장 획득 (최대 " + Exploit.MAX_HELD + "장)\n"
-                + "· 내 턴에 1장까지 사용\n"
-                + "· 판마다 몇 종류만 등장";
+        // 설명 칸 한 줄(약 22자)에 맞춰 짧게, 카드별 조건까지 합쳐 최대 3줄 (설명 패널에서 넘치지 않게)
+        String common = "· 격리소 " + Exploit.DRAW_EVERY + "장마다 1장 (최대 " + Exploit.MAX_HELD + "장)\n"
+                + "· 내 턴에 1장 · 판마다 일부만 등장";
         switch (e) {
             case FORCE_QUIT:
-                return "· 턴 시작 때 손패 0장이면 쓰기 전에 패배\n" + common;
+                return "· 턴 시작 때 손패 0장이면 패배\n" + common;
             case CAPTCHA:
-                return "· 받은 사람은 넘기기 불가, 진짜/가짜만 선택\n" + common;
+                return "· 받은 사람은 넘기기 불가\n" + common;
             case FIREWALL:
-                return "· 1번 발동하면 소멸\n· 2인 판에서는 안 나옴\n" + common;
+                return "· 1번 발동하면 소멸 · 2인 판 제외\n" + common;
             default:
                 return common;
         }
