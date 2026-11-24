@@ -30,8 +30,8 @@ android {
         applicationId = "com.viruspoker"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // 구글 로그인용 OAuth "웹" 클라이언트 ID (서버의 VP_GOOGLE_CLIENT_ID와 같은 값).
         // 비밀 값은 아니지만 계정마다 달라 local.properties의 google.webClientId에 둔다. 비어 있으면 구글 로그인 버튼이 안내만 한다.
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
