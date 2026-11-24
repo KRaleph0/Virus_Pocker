@@ -101,7 +101,6 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
         blink.setDuration(700);
         blink.setRepeatMode(ValueAnimator.REVERSE);
         blink.setRepeatCount(ValueAnimator.INFINITE);
-        blink.setEvaluator(steps(3));  // 레트로 깜빡임: 3단계로 끊어 그 순간에만 다시 그린다
         findViewById(R.id.btnGuestStart).setOnClickListener(v -> startAsGuest());
         findViewById(R.id.btnGuestBack).setOnClickListener(v -> showGuest(false));
         nickname.setOnEditorActionListener((v, actionId, e) -> {
@@ -247,18 +246,9 @@ public class TitleActivity extends AppCompatActivity implements ServerConnection
             bob.setRepeatMode(ValueAnimator.REVERSE);
             bob.setRepeatCount(ValueAnimator.INFINITE);
             bob.setInterpolator(new AccelerateDecelerateInterpolator());
-            bob.setEvaluator(steps(3));  // 도트처럼 3칸씩 끊어 움직여, 타이틀에 머무는 동안 60fps로 그리지 않게
             bob.setStartDelay(i * 120L);
             floating.add(bob);
         }
-    }
-
-    /**
-     * 애니메이션 값을 n단계로 끊는다. View 속성은 같은 값이면 다시 그리지 않으므로,
-     * 단계가 바뀔 때만 화면을 그리게 된다 (가만히 있는 타이틀에서 계속 그리던 것을 줄임).
-     */
-    private static android.animation.TypeEvaluator<Float> steps(int n) {
-        return (t, from, to) -> from + (to - from) * (Math.round(t * (n - 1)) / (float) (n - 1));
     }
 
     // ---- 동작 ----

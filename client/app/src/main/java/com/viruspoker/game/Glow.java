@@ -80,11 +80,7 @@ final class Glow {
         blink.setRepeatMode(ValueAnimator.REVERSE);
         blink.setRepeatCount(ValueAnimator.INFINITE);
         blink.addUpdateListener(a -> {
-            // 6단계로 끊어서, 단계가 바뀔 때만 다시 그린다 (대상 고르는 동안 60fps로 계속 그리지 않게)
-            int v = (int) a.getAnimatedValue();
-            int stepped = 70 + Math.round((v - 70) / 37f) * 37;
-            if (stepped == ring.getAlpha()) return;
-            ring.setAlpha(stepped);
+            ring.setAlpha((int) a.getAnimatedValue());
             target.invalidate();
         });
         blink.start();
