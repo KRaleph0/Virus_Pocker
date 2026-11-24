@@ -60,14 +60,17 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/btnBack">
 
-            <!-- 좌측(40%): 내 프로필 · 닉네임 변경 · 누적 전적 · 수집한 칭호 -->
+            <!-- 좌측(41%): 내 프로필 · 닉네임 변경 · 누적 전적 · 수집한 칭호 -->
             <LinearLayout
                 android:id="@+id/panel"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="0.41"
                 android:orientation="vertical"
-                android:padding="10dp">
+                android:paddingStart="9dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="10dp">
 
                 <!-- 아바타 + 닉네임 + 계정 버튼 -->
                 <LinearLayout
@@ -140,18 +143,25 @@
 
                     <EditText
                         android:id="@+id/nickname"
-                        style="@style/MenuInput"
                         android:layout_width="0dp"
-                        android:layout_height="33dp"
+                        android:layout_height="34dp"
                         android:layout_weight="1"
+                        android:background="@color/input_bg"
+                        android:gravity="center_vertical"
                         android:hint="1~12자"
                         android:imeOptions="actionDone|flagNoExtractUi|flagNoFullscreen"
+                        android:includeFontPadding="false"
                         android:inputType="text"
                         android:maxLength="12"
+                        android:maxLines="1"
                         android:paddingStart="8dp"
-                        android:paddingTop="3dp"
+                        android:paddingTop="0dp"
                         android:paddingEnd="8dp"
-                        android:paddingBottom="3dp"
+                        android:paddingBottom="0dp"
+                        android:scrollbars="none"
+                        android:singleLine="true"
+                        android:textColor="@color/text"
+                        android:textColorHint="@color/text_dim"
                         android:textSize="12.5sp" />
 
                     <Button
@@ -162,7 +172,7 @@
                         android:layout_marginEnd="0dp"
                         android:layout_marginBottom="0dp"
                         android:minWidth="0dp"
-                        android:minHeight="33dp"
+                        android:minHeight="34dp"
                         android:paddingStart="11dp"
                         android:paddingTop="3dp"
                         android:paddingEnd="11dp"

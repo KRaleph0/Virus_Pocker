@@ -263,7 +263,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.HORIZONTAL);
         cell.setGravity(Gravity.CENTER_VERTICAL);
-        cell.setPadding(dp(7), dp(4), dp(6), dp(4));
+        cell.setPadding(dp(5), dp(4), dp(5), dp(4));
         int bg = earned ? withAlpha(aw.color, 0x24) : 0x77101A22;
         int border = earned ? withAlpha(aw.color, 0xAA) : 0x33546E7A;
         cell.setBackground(roundedBox(bg, border, dp(5), dp(1)));
@@ -272,21 +272,21 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         if (wide && "FINISHER".equals(aw.code)) {
             label += " · 마무리 일격";
         }
-        TextView titleTv = text(label, 9.6f,
+        TextView titleTv = text(label, 8.9f,
                 earned ? 0xFFF5F8FA : 0xFF78909C, earned);
         titleTv.setMaxLines(1);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         cell.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView countTv = text(earned ? "×" + aw.count : "0", 9.3f,
+        TextView countTv = text(earned ? "×" + aw.count : "0", 8.8f,
                 earned ? aw.color : 0xFF546E7A, true);
-        countTv.setPadding(dp(5), dp(1), dp(5), dp(1));
+        countTv.setPadding(dp(4), dp(1), dp(4), dp(1));
         if (earned) {
             countTv.setBackground(roundedBox(withAlpha(aw.color, 0x2E), withAlpha(aw.color, 0x99), dp(3), dp(1)));
         }
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = dp(4);
+        clp.leftMargin = dp(3);
         cell.addView(countTv, clp);
         return cell;
     }
@@ -500,7 +500,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
                 TextView pView = pill(b.label, b.color);
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) plp.leftMargin = dp(4);
+                if (i > 0) plp.leftMargin = dp(3);
                 badgeRow.addView(pView, plp);
             }
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
@@ -515,7 +515,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         View roster = buildRosterGrid(record);
         boolean twoCols = record.participants.size() >= 4;
         card.addView(roster, new LinearLayout.LayoutParams(
-                dp(twoCols ? 132 : 76), ViewGroup.LayoutParams.WRAP_CONTENT));
+                dp(twoCols ? 144 : 84), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 5. 맨 우측 상세 액션 스트립
         TextView arrow = new TextView(this);
@@ -527,7 +527,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         actBg.setColor(won ? WIN_ACTION_BG : LOSS_ACTION_BG);
         actBg.setCornerRadii(new float[]{0, 0, r, r, r, r, 0, 0});
         arrow.setBackground(actBg);
-        card.addView(arrow, new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT));
+        card.addView(arrow, new LinearLayout.LayoutParams(dp(16), ViewGroup.LayoutParams.MATCH_PARENT));
 
         return card;
     }
@@ -540,7 +540,7 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.HORIZONTAL);
         outer.setGravity(Gravity.CENTER_VERTICAL);
-        outer.setPadding(dp(4), dp(4), dp(4), dp(4));
+        outer.setPadding(dp(3), dp(4), dp(3), dp(4));
 
         int cols = twoCols ? 2 : 1;
         for (int col = 0; col < cols; col++) {
@@ -555,9 +555,10 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
                 if (i > start) elp.topMargin = dp(2);
                 colBox.addView(entry, elp);
             }
+            float colWeight = twoCols ? (col == 0 ? 1.15f : 0.85f) : 1f;
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (col > 0) clp.leftMargin = dp(4);
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, colWeight);
+            if (col > 0) clp.leftMargin = dp(3);
             outer.addView(colBox, clp);
         }
         return outer;
@@ -582,44 +583,46 @@ public class ProfileActivity extends AppCompatActivity implements ServerConnecti
                 iv.setPadding(dp(1), dp(1), dp(1), dp(1));
                 iv.setBackground(roundedBox(0x44FF5252, LOSS_STRIPE, dp(2), dp(1)));
             }
-            row.addView(iv, new LinearLayout.LayoutParams(dp(14), dp(14)));
+            row.addView(iv, new LinearLayout.LayoutParams(dp(13), dp(13)));
         } else {
             TextView av = new TextView(this);
             av.setGravity(Gravity.CENTER);
             av.setTextColor(0xFF0B1014);
-            av.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
+            av.setTextSize(TypedValue.COMPLEX_UNIT_SP, 7.5f);
             av.setIncludeFontPadding(false);
             PixelUi.boldText(av);
             MenuUi.avatar(av, p.nickname, false, 2.5f);
             if (isLoser && av.getBackground() instanceof GradientDrawable) {
                 ((GradientDrawable) av.getBackground()).setStroke(dp(1), LOSS_STRIPE);
             }
-            row.addView(av, new LinearLayout.LayoutParams(dp(14), dp(14)));
+            row.addView(av, new LinearLayout.LayoutParams(dp(13), dp(13)));
         }
 
         int color = isLoser ? 0xFFFF8A80 : (isMe ? 0xFFFFFFFF : 0xFFCFD8DC);
-        TextView tv = text(p.nickname, 9f, color, isMe || isLoser);
+        TextView tv = text(p.nickname, 8.5f, color, isMe || isLoser);
         tv.setMaxLines(1);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = dp(3);
+        tlp.leftMargin = dp(2.5f);
         row.addView(tv, tlp);
 
         if (isLoser) {
             // 긴 닉네임이 말줄임되어도 패배자 표식(✕)은 잘리지 않게 별도 뷰로 붙인다.
-            TextView mark = text("✕", 9f, LOSS_STRIPE, true);
+            TextView mark = text("✕", 8.5f, LOSS_STRIPE, true);
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            mlp.leftMargin = dp(2);
+            mlp.leftMargin = dp(1.5f);
             row.addView(mark, mlp);
         }
         return row;
     }
 
     private TextView pill(String label, int color) {
-        TextView tv = text(label, 8.5f, color, true);
-        tv.setPadding(dp(4), dp(1), dp(4), dp(1));
+        TextView tv = text(label, 8.2f, color, true);
+        tv.setMaxLines(1);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setPadding(dp(3.5f), dp(1), dp(3.5f), dp(1));
         tv.setBackground(roundedBox((color & 0x00FFFFFF) | 0x26000000,
                 (color & 0x00FFFFFF) | 0x88000000, dp(3), dp(1)));
         return tv;
