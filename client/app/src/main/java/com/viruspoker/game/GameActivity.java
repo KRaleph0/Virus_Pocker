@@ -315,6 +315,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         btnPlayerTalk.setPadding((int) dp(7), (int) dp(7), (int) dp(7), (int) dp(7));
         btnPlayerTalk.setOnClickListener(v -> showTalk());
         bindMySeatTouch(myProfile, () -> { if (view != null) showPlayerDetail(view.you); });
+        // 내 격리소 줄(손패 수·격리소 칩·위험도)을 눌러도 격리소를 크게 본다
+        bindMySeatTouch(findViewById(R.id.myStatusTray), () -> { if (view != null && !busy()) showPlayerDetail(view.you); });
         View btnSettings = findViewById(R.id.btnGameSettings);
         PixelUi.apply(btnSettings, PixelUi.button(getResources(), PixelUi.Tone.WHITE));
         btnSettings.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
@@ -2029,13 +2031,33 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             overlay.show(GameOverlay.Banner.NONE, null, mine.kind.displayName, mine.kind.description, true,
                     new GameOverlay.Choice("사용", PixelUi.Tone.PURPLE, () -> beginExploit(mine.kind)),
                     new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+            overlay.setHeaderIcon(exploitIcon(mine.kind), 44);
         } else {
             String when = view.canPlay() && view.exploits.used ? "이번 턴에는 이미 익스플로잇을 썼습니다"
                     : "내 턴에, 카드를 내기 전에 쓸 수 있습니다";
             overlay.show(GameOverlay.Banner.NONE, null, mine.kind.displayName,
                     mine.kind.description + "\n\n" + when, true,
                     new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+            overlay.setHeaderIcon(exploitIcon(mine.kind), 44);
         }
+    }
+
+    /** 익스플로잇 안내창 제목 위에 놓는 아이콘: 카드 얼굴색 바탕 위에 카드와 같은 픽셀 엠블럼만. */
+    private View exploitIcon(Exploit kind) {
+        return new View(this) {
+            private final android.graphics.Paint paint = new android.graphics.Paint();
+            private final android.graphics.RectF rect = new android.graphics.RectF();
+
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                float r = dp(6);
+                rect.set(0, 0, getWidth(), getHeight());
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(GameColors.darker(kind.color, 0.82f));
+                canvas.drawRoundRect(rect, r, r, paint);
+                CardPixelArt.drawExploitEmblem(canvas, paint, rect, kind);
+            }
+        };
     }
 
     /** 사용 확정 후: 바로 쓰거나, 더 고를 것(격리소 카드 / 상대)을 고르게 한다. */
@@ -2410,20 +2432,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         if (npc != null && !npc.intro.isEmpty()) sb.append("\n“").append(npc.intro).append("”");
         String speech = presentation.speech(id, SystemClock.elapsedRealtime());
         if (!speech.isEmpty()) sb.append("\n“").append(speech).append("”");
-        sb.append("\n\n격리소: ");
-        if (p.quarantine.isEmpty()) {
-            sb.append("(비어 있음)");
-        } else {
-            int qIndex = 0;
-            for (Virus virus : Virus.values()) {
-                int count = p.countOf(virus);
-                if (count > 0) {
-                    if (qIndex > 0) sb.append(qIndex % 3 == 0 ? "\n" : " · ");
-                    sb.append(virus.displayName).append(" × ").append(count);
-                    qIndex++;
-                }
-            }
-        }
+        // 격리소는 본문 아래 카드 줄로 크게 보여 준다 (비어 있을 때만 글자로)
+        sb.append("\n격리소").append(p.quarantine.isEmpty() ? ": (비어 있음)" : "");
         if (isSpectator() && spectatorFrame != null
                 && id >= 0 && id < spectatorFrame.state.players.size()) {
             sb.append("\n\n손패: ");
@@ -2438,6 +2448,53 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         overlay.show(GameOverlay.Banner.NONE, null, nameOf(id), sb.toString().trim(), true,
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+        // 창 폭은 고정하지 않고 카드 수에 맞춘다 (적으면 좁게, 8종이면 넓게)
+        if (!p.quarantine.isEmpty()) overlay.addContentRow(quarantineCardsRow(p));
+    }
+
+    /** 격리소를 종류별 카드 묶음(장수 배지)으로 크게 늘어놓은 줄. 8종이 다 차도 넘치면 옆으로 민다. */
+    private View quarantineCardsRow(GameView.PlayerView p) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setPadding(0, 0, 0, Math.round(dp(2)));
+        for (Virus virus : Virus.values()) {
+            Card first = null;
+            for (Card c : p.quarantine) {
+                if (c.virus == virus) { first = c; break; }
+            }
+            if (first == null) continue;
+            // 카드 한 장 + 밑에 장수 (카드 안에 배지를 겹치지 않는다)
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            CardView card = new CardView(this);
+            card.showFront(first);
+            cell.addView(card, new LinearLayout.LayoutParams(Math.round(dp(38)), Math.round(dp(53))));
+            TextView count = new TextView(this);
+            count.setText("×" + p.countOf(virus));
+            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            count.setTextColor(0xFFFFFFFF);
+            count.setGravity(android.view.Gravity.CENTER);
+            count.setIncludeFontPadding(false);
+            PixelUi.boldText(count);
+            LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            countLp.topMargin = Math.round(dp(2));
+            cell.addView(count, countLp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = lp.rightMargin = Math.round(dp(5));
+            row.addView(cell, lp);
+        }
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        scroll.setClipChildren(false);
+        scroll.addView(row, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
     }
 
     private void showGameOver() {
