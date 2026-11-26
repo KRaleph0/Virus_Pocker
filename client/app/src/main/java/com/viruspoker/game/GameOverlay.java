@@ -245,6 +245,35 @@ public class GameOverlay extends FrameLayout {
         addWideRow(row, 480, false);
     }
 
+    /**
+     * 내용 크기대로 줄을 더한다: 창 최소 폭을 잡지 않아 줄이 좁으면 창도 좁고, 넓으면 화면 폭까지 넓어진다.
+     * 본문과 줄 사이 여백도 줄여 세로로 빈 공간이 덜 남게 한다.
+     */
+    public void addContentRow(View row) {
+        rows.addView(row);
+        rows.setVisibility(VISIBLE);
+        LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) bodyScroll.getLayoutParams();
+        if (blp != null) {
+            blp.bottomMargin = dp(6);
+            bodyScroll.setLayoutParams(blp);
+        }
+        // 창이 세로로 길쭉해지지 않게: 처음 그리기 직전에 폭이 높이보다 좁으면 정사각형까지 넓히고 그 프레임은 건너뛴다.
+        // 내용이 더 넓으면 그대로 넓어진다 (1:1에서 시작해 카드 수만큼 늘어남).
+        panel.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (panel.getHeight() <= 0) return true;
+                panel.getViewTreeObserver().removeOnPreDrawListener(this);
+                int maxW = getWidth() - dp(32);
+                int target = Math.min(panel.getHeight(), maxW > 0 ? maxW : panel.getHeight());
+                if (panel.getWidth() >= target) return true;
+                panel.setMinimumWidth(target);
+                panel.requestLayout();
+                return false;
+            }
+        });
+    }
+
     /** 좌·우 2열 카드 선택 창처럼 폭이 넓고 세로 여유가 필요한 커스텀 줄을 추가한다. */
     public void addWideRow(View row, int minWidthDp, boolean compactVertical) {
         rows.addView(row);

@@ -2433,7 +2433,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         String speech = presentation.speech(id, SystemClock.elapsedRealtime());
         if (!speech.isEmpty()) sb.append("\n“").append(speech).append("”");
         // 격리소는 본문 아래 카드 줄로 크게 보여 준다 (비어 있을 때만 글자로)
-        sb.append("\n\n격리소").append(p.quarantine.isEmpty() ? ": (비어 있음)" : "");
+        sb.append("\n격리소").append(p.quarantine.isEmpty() ? ": (비어 있음)" : "");
         if (isSpectator() && spectatorFrame != null
                 && id >= 0 && id < spectatorFrame.state.players.size()) {
             sb.append("\n\n손패: ");
@@ -2448,7 +2448,8 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         }
         overlay.show(GameOverlay.Banner.NONE, null, nameOf(id), sb.toString().trim(), true,
                 new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
-        if (!p.quarantine.isEmpty()) overlay.addWideRow(quarantineCardsRow(p), 520, true);
+        // 창 폭은 고정하지 않고 카드 수에 맞춘다 (적으면 좁게, 8종이면 넓게)
+        if (!p.quarantine.isEmpty()) overlay.addContentRow(quarantineCardsRow(p));
     }
 
     /** 격리소를 종류별 카드 묶음(장수 배지)으로 크게 늘어놓은 줄. 8종이 다 차도 넘치면 옆으로 민다. */
@@ -2458,7 +2459,7 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
         row.setGravity(android.view.Gravity.CENTER);
         row.setClipChildren(false);
         row.setClipToPadding(false);
-        row.setPadding(0, Math.round(dp(4)), 0, Math.round(dp(4)));
+        row.setPadding(0, 0, 0, Math.round(dp(2)));
         for (Virus virus : Virus.values()) {
             Card first = null;
             for (Card c : p.quarantine) {
@@ -2471,17 +2472,17 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
             CardView card = new CardView(this);
             card.showFront(first);
-            cell.addView(card, new LinearLayout.LayoutParams(Math.round(dp(52)), Math.round(dp(73))));
+            cell.addView(card, new LinearLayout.LayoutParams(Math.round(dp(38)), Math.round(dp(53))));
             TextView count = new TextView(this);
             count.setText("×" + p.countOf(virus));
-            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             count.setTextColor(0xFFFFFFFF);
             count.setGravity(android.view.Gravity.CENTER);
             count.setIncludeFontPadding(false);
             PixelUi.boldText(count);
             LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            countLp.topMargin = Math.round(dp(4));
+            countLp.topMargin = Math.round(dp(2));
             cell.addView(count, countLp);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
