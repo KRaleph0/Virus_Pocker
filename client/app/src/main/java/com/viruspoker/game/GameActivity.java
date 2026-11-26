@@ -2031,13 +2031,33 @@ public class GameActivity extends AppCompatActivity implements GameListener, Ser
             overlay.show(GameOverlay.Banner.NONE, null, mine.kind.displayName, mine.kind.description, true,
                     new GameOverlay.Choice("사용", PixelUi.Tone.PURPLE, () -> beginExploit(mine.kind)),
                     new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+            overlay.setHeaderIcon(exploitIcon(mine.kind), 44);
         } else {
             String when = view.canPlay() && view.exploits.used ? "이번 턴에는 이미 익스플로잇을 썼습니다"
                     : "내 턴에, 카드를 내기 전에 쓸 수 있습니다";
             overlay.show(GameOverlay.Banner.NONE, null, mine.kind.displayName,
                     mine.kind.description + "\n\n" + when, true,
                     new GameOverlay.Choice("닫기", PixelUi.Tone.WHITE, null));
+            overlay.setHeaderIcon(exploitIcon(mine.kind), 44);
         }
+    }
+
+    /** 익스플로잇 안내창 제목 위에 놓는 아이콘: 카드 얼굴색 바탕 위에 카드와 같은 픽셀 엠블럼만. */
+    private View exploitIcon(Exploit kind) {
+        return new View(this) {
+            private final android.graphics.Paint paint = new android.graphics.Paint();
+            private final android.graphics.RectF rect = new android.graphics.RectF();
+
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                float r = dp(6);
+                rect.set(0, 0, getWidth(), getHeight());
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(GameColors.darker(kind.color, 0.82f));
+                canvas.drawRoundRect(rect, r, r, paint);
+                CardPixelArt.drawExploitEmblem(canvas, paint, rect, kind);
+            }
+        };
     }
 
     /** 사용 확정 후: 바로 쓰거나, 더 고를 것(격리소 카드 / 상대)을 고르게 한다. */

@@ -58,6 +58,8 @@ public class GameOverlay extends FrameLayout {
     private final LinearLayout panel;
     private final TextView banner;
     private final TextView title;
+    /** 제목 위 아이콘 자리 (익스플로잇 안내 등). show 할 때마다 비운다. */
+    private final android.widget.FrameLayout headerIcon;
     private final TextView body;
     private final ScrollView bodyScroll;
     private final LinearLayout buttons;
@@ -92,6 +94,10 @@ public class GameOverlay extends FrameLayout {
         banner.setGravity(Gravity.CENTER);
         banner.setPadding(dp(34), dp(6), dp(34), dp(8));
         panel.addView(banner, wrap(0, dp(10)));
+
+        headerIcon = new android.widget.FrameLayout(context);
+        headerIcon.setVisibility(GONE);
+        panel.addView(headerIcon, wrap(0, dp(6)));
 
         title = text(context, 17, 0xFFFFD54F, true);
         title.setGravity(Gravity.CENTER);
@@ -146,6 +152,8 @@ public class GameOverlay extends FrameLayout {
         applyTheme(theme);
         rows.removeAllViews();
         rows.setVisibility(GONE);
+        headerIcon.removeAllViews();
+        headerIcon.setVisibility(GONE);
         panel.setMinimumWidth(0);
         LayoutParams plp = (LayoutParams) panel.getLayoutParams();
         if (plp != null && plp.width != LayoutParams.WRAP_CONTENT) {
@@ -223,6 +231,13 @@ public class GameOverlay extends FrameLayout {
                 new Choice("닫기", PixelUi.Tone.WHITE, null));
         body.setGravity(Gravity.START);
         bodyScroll.post(() -> bodyScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    /** 방금 띄운 안내창의 제목 위에 아이콘을 놓는다 (show 다음에 부른다). */
+    public void setHeaderIcon(View icon, int sizeDp) {
+        headerIcon.removeAllViews();
+        headerIcon.addView(icon, new android.widget.FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        headerIcon.setVisibility(VISIBLE);
     }
 
     /** 방금 띄운 안내창의 본문 아래에 설정 줄을 하나 더한다 (show 다음에 부른다). */
